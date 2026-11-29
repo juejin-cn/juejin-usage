@@ -5,7 +5,6 @@ import { Share2 } from 'lucide-react';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { RankModelCascadeSelect } from '@/components/RankModelCascadeSelect';
 import { RankShareModal } from '@/components/RankShareModal';
-import { ThemeToggle } from '@/components/ThemeToggle';
 import { GITHUB_REPO_URL } from '@/lib/downloads';
 import type {
   LeaderboardBoard,
@@ -74,6 +73,78 @@ export function RankFilter({
       aria-label="排行榜筛选"
       className="mb-4 flex w-full min-w-0 select-none items-center gap-1.5 sm:gap-2"
     >
+      <RankRangeControl value={value} onChange={onChange} />
+
+      <RankToolSelect tools={tools} value={tool} onChange={onToolChange} />
+      <RankModelCascadeSelect
+        models={modelOptions.map((item) => item.model)}
+        value={model}
+        onChange={onModelChange}
+      />
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <RankGithubButton />
+        <Tooltip closeDelay={80} delay={100}>
+          <Button
+            aria-label="分享排行榜"
+            className="size-8 min-h-8 min-w-8 shrink-0 p-0"
+            isIconOnly
+            onPress={() => setIsShareOpen(true)}
+            size="sm"
+            variant="tertiary"
+          >
+            <Share2 className="size-4" />
+          </Button>
+          <Tooltip.Content placement="bottom">
+            <p>分享</p>
+          </Tooltip.Content>
+        </Tooltip>
+      </div>
+
+      <RankShareModal
+        board={board}
+        hideFromLeaderboard={hideFromLeaderboard}
+        isSignedIn={isSignedIn}
+        loading={loading}
+        metric={metric}
+        modelLabel={modelLabel}
+        onOpenChange={setIsShareOpen}
+        open={isShareOpen}
+        profiles={profiles}
+        toolLabel={toolLabel}
+      />
+    </div>
+  );
+}
+
+export function RankGithubButton() {
+  return (
+    <Tooltip closeDelay={80} delay={100}>
+      <Button
+        aria-label="GitHub 仓库"
+        className="size-8 min-h-8 min-w-8 shrink-0 p-0"
+        isIconOnly
+        onPress={openGithubRepository}
+        size="sm"
+        variant="tertiary"
+      >
+        <LogoGithub className="size-4" />
+      </Button>
+      <Tooltip.Content placement="bottom">
+        <p>GitHub 仓库</p>
+      </Tooltip.Content>
+    </Tooltip>
+  );
+}
+
+export function RankRangeControl({
+  value,
+  onChange,
+}: {
+  value: RankRange;
+  onChange: (value: RankRange) => void;
+}) {
+  return (
+    <>
       {/* Mobile: compact range select. Desktop: tabs. */}
       <div className="shrink-0 sm:hidden">
         <RankSelect
@@ -99,7 +170,7 @@ export function RankFilter({
             className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:data-[selected=true]:text-accent-foreground"
           >
             {RANGE_OPTIONS.map((option) => (
-              <Tabs.Tab id={option.id} key={option.id}>
+              <Tabs.Tab className="cursor-pointer" id={option.id} key={option.id}>
                 <span className="text-xs font-normal">{option.label}</span>
                 <Tabs.Indicator className="bg-accent" />
               </Tabs.Tab>
@@ -107,64 +178,11 @@ export function RankFilter({
           </Tabs.List>
         </Tabs.ListContainer>
       </Tabs>
-
-      <ToolSelect tools={tools} value={tool} onChange={onToolChange} />
-      <RankModelCascadeSelect
-        models={modelOptions.map((item) => item.model)}
-        value={model}
-        onChange={onModelChange}
-      />
-      <div className="ml-auto flex shrink-0 items-center gap-1">
-        <Tooltip closeDelay={80} delay={100}>
-          <Button
-            aria-label="GitHub 仓库"
-            className="size-8 min-h-8 min-w-8 shrink-0 p-0"
-            isIconOnly
-            onPress={openGithubRepository}
-            size="sm"
-            variant="tertiary"
-          >
-            <LogoGithub className="size-4" />
-          </Button>
-          <Tooltip.Content placement="bottom">
-            <p>GitHub 仓库</p>
-          </Tooltip.Content>
-        </Tooltip>
-        <Tooltip closeDelay={80} delay={100}>
-          <Button
-            aria-label="分享排行榜"
-            className="size-8 min-h-8 min-w-8 shrink-0 p-0"
-            isIconOnly
-            onPress={() => setIsShareOpen(true)}
-            size="sm"
-            variant="tertiary"
-          >
-            <Share2 className="size-4" />
-          </Button>
-          <Tooltip.Content placement="bottom">
-            <p>分享</p>
-          </Tooltip.Content>
-        </Tooltip>
-        <ThemeToggle />
-      </div>
-
-      <RankShareModal
-        board={board}
-        hideFromLeaderboard={hideFromLeaderboard}
-        isSignedIn={isSignedIn}
-        loading={loading}
-        metric={metric}
-        modelLabel={modelLabel}
-        onOpenChange={setIsShareOpen}
-        open={isShareOpen}
-        profiles={profiles}
-        toolLabel={toolLabel}
-      />
-    </div>
+    </>
   );
 }
 
-function ToolSelect({
+export function RankToolSelect({
   onChange,
   tools,
   value,
