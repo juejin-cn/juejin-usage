@@ -1,3 +1,5 @@
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { localEvidence, mergeLocalEvidence } from '../local-metrics.js';
 import { resolveLocalCollectSince, setLastSyncAt } from '../config.js';
 import type { CursorsFile, QueueBucket, TudConfig } from '../types.js';
@@ -19,7 +21,11 @@ import { parseTraeIncremental } from '../parsers/trae.js';
 import { parseGeminiIncremental } from '../parsers/gemini.js';
 import { parseOpencodeIncremental } from '../parsers/opencode.js';
 import { parseDevecoIncremental } from '../parsers/deveco.js';
-import { parseCopilotIncremental } from '../parsers/copilot.js';
+import {
+  COPILOT_COLLECTOR,
+  findCopilotEventFiles,
+  parseCopilotIncremental,
+} from '../parsers/copilot.js';
 import { parseAntigravityIncremental } from '../parsers/antigravity.js';
 import { parseOpenclawIncremental } from '../parsers/openclaw.js';
 import { parseAutoclawIncremental } from '../parsers/autoclaw.js';
@@ -88,6 +94,39 @@ export interface SyncSourceOptions {
   sharedCursors?: CursorsFile;
   /** Passed to the cursor channel: minimum interval between remote fetches. */
   cursorMinFetchIntervalMs?: number;
+}
+
+const COPILOT_HISTORY_REBUILD_FLOOR = '1970-01-01T00:00:00.000Z';
+// Kept outside cursors.json: range backfills clear cursors.json and must not
+// trigger another destructive rebuild when older Copilot logs were removed.
+const COPILOT_ACCOUNTING_FILE = 'copilot-accounting.json';
+const COPILOT_ACCOUNTING_VERSION = 1;
+
+async function hasCopilotAccountingVersion(dataDir: string): Promise<boolean> {
+  try {
+    const raw = await readFile(join(dataDir, COPILOT_ACCOUNTING_FILE), 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    return parsed?.version === COPILOT_ACCOUNTING_VERSION;
+  } catch {
+    return false;
+  }
+}
+
+async function saveCopilotAccountingVersion(
+  dataDir: string,
+  status: 'rebuilt' | 'skipped',
+): Promise<void> {
+  const filePath = join(dataDir, COPILOT_ACCOUNTING_FILE);
+  const data = `${JSON.stringify({ version: COPILOT_ACCOUNTING_VERSION, status })}\n`;
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
+  await mkdir(dataDir, { recursive: true });
+  try {
+    await writeFile(tmpPath, data, 'utf8');
+    await rename(tmpPath, filePath);
+  } catch {
+    await unlink(tmpPath).catch(() => {});
+    await writeFile(filePath, data, 'utf8');
+  }
 }
 
 function mergeBuckets(a: QueueBucket, b: QueueBucket): QueueBucket {
@@ -355,7 +394,102 @@ export async function syncCodeartsAgent(dataDir: string, config: TudConfig, opts
 }
 
 export async function syncCopilot(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
-  return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: opts?.sharedCursors });
+  const shared = opts?.sharedCursors;
+  if (await hasCopilotAccountingVersion(dataDir)) {
+    return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: shared });
+  }
+  const cursors = shared ?? (await loadCursors(dataDir));
+
+  const availableFiles = findCopilotEventFiles();
+  const availablePaths = new Set(availableFiles.map(({ filePath }) => filePath));
+  const previousPaths = Object.keys(cursors.copilot?.files ?? {});
+  if (previousPaths.some((filePath) => !availablePaths.has(filePath))) {
+    await saveCopilotAccountingVersion(dataDir, 'skipped');
+    return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: shared });
+  }
+
+  const existing = await loadRecentBuckets(dataDir, COPILOT_HISTORY_REBUILD_FLOOR);
+  const existingCopilot = existing.filter(
+    (row) => row.source === 'copilot' && (!row.collector || row.collector === COPILOT_COLLECTOR),
+  );
+  if (previousPaths.length === 0) {
+    if (existingCopilot.length > 0) {
+      await saveCopilotAccountingVersion(dataDir, 'skipped');
+      return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: shared });
+    }
+    if (availableFiles.length === 0) {
+      return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: shared });
+    }
+    const freshResult = await syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, {
+      sharedCursors: shared,
+    });
+    if (!freshResult.skipped) {
+      await saveCopilotAccountingVersion(dataDir, 'rebuilt');
+    }
+    return freshResult;
+  }
+
+  const collectSince = resolveLocalCollectSince(config);
+  const rebuildSince = existingCopilot.reduce(
+    (since, row) => row.hour_start < since ? row.hour_start : since,
+    collectSince,
+  );
+  const scanCursors: CursorsFile = {
+    ...cursors,
+    copilot: { files: {} },
+  };
+  const { result, cursors: rebuiltCursors } = await parseCopilotIncremental(scanCursors, rebuildSince);
+  if (
+    result.skipped ||
+    !result.rebuildComplete ||
+    result.filesProcessed !== availableFiles.length
+  ) {
+    return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: shared });
+  }
+
+  const previousByKey = new Map(existing.map((row) => [bucketKey(row), row]));
+  const replacementByKey = new Map(result.buckets.map((row) => [bucketKey(row), row]));
+  for (const row of existingCopilot) {
+    const key = bucketKey(row);
+    if (replacementByKey.has(key)) continue;
+    replacementByKey.set(key, {
+      ...row,
+      input_tokens: 0,
+      output_tokens: 0,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 0,
+      conversation_count: 0,
+      ...(row.local_metrics ? { local_metrics: localEvidence(0) } : {}),
+      ...(row.reported_cost_usd != null ? { reported_cost_usd: 0 } : {}),
+    });
+  }
+
+  const toAppend: QueueBucket[] = [];
+  for (const [key, row] of replacementByKey) {
+    const previous = previousByKey.get(key);
+    if (!previous || bucketChanged(previous, row)) toAppend.push(row);
+  }
+  if (toAppend.length > 0) await appendBuckets(dataDir, toAppend);
+
+  if (!rebuiltCursors.copilot) rebuiltCursors.copilot = { files: {} };
+  if (shared) {
+    shared.copilot = rebuiltCursors.copilot;
+    await saveCursors(dataDir, shared);
+  } else {
+    await saveCursors(dataDir, rebuiltCursors);
+  }
+  await saveCopilotAccountingVersion(dataDir, 'rebuilt');
+  await setLastSyncAt(dataDir, config);
+
+  return {
+    source: 'copilot',
+    eventsParsed: result.eventsParsed,
+    filesProcessed: result.filesProcessed,
+    bucketsWritten: toAppend.length,
+    writtenBuckets: toAppend,
+  };
 }
 
 export async function syncAntigravity(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
