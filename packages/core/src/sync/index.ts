@@ -407,6 +407,9 @@ export async function syncCopilot(dataDir: string, config: TudConfig, opts?: Syn
     await saveCopilotAccountingVersion(dataDir, 'skipped');
     return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: shared });
   }
+  if (previousPaths.length === 0 && availableFiles.length === 0) {
+    return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: shared });
+  }
 
   const existing = await loadRecentBuckets(dataDir, COPILOT_HISTORY_REBUILD_FLOOR);
   const existingCopilot = existing.filter(
@@ -415,9 +418,6 @@ export async function syncCopilot(dataDir: string, config: TudConfig, opts?: Syn
   if (previousPaths.length === 0) {
     if (existingCopilot.length > 0) {
       await saveCopilotAccountingVersion(dataDir, 'skipped');
-      return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: shared });
-    }
-    if (availableFiles.length === 0) {
       return syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, { sharedCursors: shared });
     }
     const freshResult = await syncSourceBuckets(dataDir, config, 'copilot', parseCopilotIncremental, {
