@@ -124,6 +124,35 @@ export interface CodexSessionIndexEntry {
   forkedFrom?: string | null;
 }
 
+/** Raw cumulative usage fields of one model in a Copilot `session.shutdown`. */
+export interface CopilotUsageFields {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
+export interface CopilotFileCursor extends ClaudeFileCursor {
+  /**
+   * `native` books every `session.usage_record`; `legacy` diffs cumulative
+   * `session.shutdown` snapshots. Missing on cursors written before the split.
+   */
+  mode?: 'legacy' | 'native';
+  /** Legacy mode: per-model cumulative watermark of the shutdowns read. */
+  baselines?: Record<string, CopilotUsageFields>;
+  /**
+   * Native mode: up to 32 latest booked requests as `[id, timestampMs]` sorted
+   * by time (kept only on the most recently active files to bound cursors.json).
+   * A reread from byte 0 skips these ids.
+   */
+  recentEvents?: Array<[string, number]>;
+  /**
+   * Native mode: latest timestamp among booked requests not in `recentEvents`
+   * (evicted, folded from inactive files, or replayed from a pre-upgrade prefix).
+   */
+  recentFloorMs?: number;
+}
+
 export interface CursorsFile {
   minimaxCode?: {
     databases: Record<string, number>;
@@ -209,8 +238,11 @@ export interface CursorsFile {
   deveco?: CursorsFile['opencode'];
   copilot?: {
     /** Per events.jsonl byte cursors. */
-    files?: Record<string, ClaudeFileCursor>;
-    /** sessionId|shutdown|stamp|model dedup keys. */
+    files?: Record<string, CopilotFileCursor>;
+    /**
+     * @deprecated sessionId|shutdown|stamp|model keys written by the
+     * shutdown-sum parser. No longer read or extended.
+     */
     seenHashes?: string[];
   };
   qwenwork?: {
