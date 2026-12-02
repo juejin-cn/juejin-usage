@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { IconBrandJuejin, IconCheck, IconCopy, IconDownload, IconPrinter } from '@tabler/icons-react';
 import { useShareSnapshot } from '@/hooks/ShareSnapshotContext';
 import { useJuejinAuth } from '@/hooks/JuejinAuthContext';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
@@ -7,12 +6,10 @@ import { ProviderSvgIcon } from '@/components/ProviderIcon';
 import { StyledShareQrCode } from '@/components/ShareCardCarousel';
 import { formatTokens } from '@/lib/format';
 import { blobToDataUrl, copyShareCardPng, downloadShareCardPng } from '@/lib/share-card-image';
-import ioskeleyRegularUrl from '@/assets/fonts/IoskeleyMono-Regular.woff2?url&inline';
-import ioskeleyMediumUrl from '@/assets/fonts/IoskeleyMono-Medium.woff2?url&inline';
-import ioskeleyBoldUrl from '@/assets/fonts/IoskeleyMono-Bold.woff2?url&inline';
-import { cn } from '@web/lib/utils';
-import { Button } from './ui/button';
-import { Checkbox } from './ui/checkbox';
+import ioskeleyRegularUrl from '../assets/fonts/IoskeleyMono-Regular.woff2?url&inline';
+import ioskeleyMediumUrl from '../assets/fonts/IoskeleyMono-Medium.woff2?url&inline';
+import ioskeleyBoldUrl from '../assets/fonts/IoskeleyMono-Bold.woff2?url&inline';
+import { cn } from '@/lib/utils';
 import {
   getReceiptTheme,
   hexToRgb01,
@@ -20,7 +17,7 @@ import {
   RECEIPT_THEMES,
   type ReceiptTheme,
   type ReceiptThemeId,
-} from '@/components/receipt-themes';
+} from './receipt-themes';
 
 const RECEIPT_WIDTH = 400;
 const EXPORT_SCALE = 3;
@@ -39,7 +36,7 @@ const SIGNPAINTER_SIGNATURE_PATH =
   + 'M33.7 23.0C31.7 27.7 29.1 31.2 28.7 30.6C28.1 29.8 29.5 25.4 33.7 23.0Z'
   + 'M50.0 5.3C49.6 4.4 48.6 4.0 48.1 4.6C47.6 5.1 47.5 6.1 48.0 7.0C48.5 7.8 49.4 7.9 49.8 7.4C50.2 7.0 50.4 6.1 50.0 5.3Z'
   + 'M44.8 20.5C46.6 20.5 48.6 19.1 49.5 17.1C49.9 16.3 50.0 15.7 49.8 15.2C49.6 14.9 49.4 14.9 49.3 15.2C48.3 17.4 46.5 19.5 45.1 19.5C44.1 19.6 44.0 18.4 44.8 16.5C45.4 14.9 46.8 12.7 47.5 11.3C48.2 9.7 48.0 8.3 47.5 7.8C47.2 7.5 47.0 7.6 46.7 8.0C45.5 9.7 43.4 13.5 42.6 15.8C41.7 18.4 42.3 20.5 44.8 20.5Z'
-  + 'M54.1 10.6C54.5 9.4 54.5 8.3 54.0 7.5C53.8 7.2 53.6 7.2 53.4 7.5C51.3 10.5 48.9 15.0 48.2 17.0C47.7 18.6 47.9 19.6 48.6 20.3C48.8 20.6 49.0 20.4 49.2 20.1C50.5 17.1 51.9 14.1 53.8 12.0C55.9 9.8 57.7 8.9 58.1 9.0C58.6 9.3 55.8 12.7 54.8 15.8C53.8 18.6 54.5 20.6 57.2 20.6C59.0 20.6 61.1 18.9 61.9 17.1C62.4 16.2 62.4 15.5 62.2 15.1C62.1 14.9 61.8 14.9 61.7 15.2C60.5 17.4 58.9 19.5 57.6 19.6C56.4 19.6 56.2 18.1 57.1 16.3C57.8 14.6 59.4 12.2 60.0 10.8C60.8 9.2 59.8 7.6 58.8 7.4C57.7 7.3 55.6 9.0 54.1 10.6Z'
+  + 'M54.1 10.6C54.5 9.4 54.5 8.3 54.0 7.5C53.8 7.2 53.6 7.2 53.4 7.5C51.3 10.5 48.9 15.0 48.2 17.0C47.7 18.6 47.9 19.6 48.6 20.3C48.8 20.6 49.0 20.4 49.2 20.1C50.5 17.1 51.9 14.1 53.8 12.0C55.9 9.8 57.7 8.9 58.1 9.0C58.6 9.3 55.8 12.7 54.8 15.8C53.8 18.6 54.5 20.6 57.2 20.6C59.0 20.6 61.1 18.9 61.9 17.1C62.4 16.2 62.4 15.4 62.2 15.1C62.1 14.9 61.8 14.9 61.7 15.2C60.5 17.1 58.9 19.5 57.6 19.6C56.4 19.6 56.2 18.1 57.1 16.3C57.8 14.6 59.4 12.2 60.0 10.8C60.8 9.2 59.8 7.6 58.8 7.4C57.7 7.3 55.6 9.0 54.1 10.6Z'
   + 'M70.8 20.4C73.0 21.3 75.8 20.5 78.1 17.3C80.2 14.4 84.2 7.0 85.3 4.5C86.2 2.7 86.1 1.2 85.7 0.6C85.5 0.2 85.2 0.1 85.0 0.5C83.2 3.3 79.7 9.6 78.0 13.1C75.7 17.4 73.2 20.2 71.2 19.4C70.3 19.1 70.2 17.9 70.6 16.2C71.4 12.8 74.6 8.1 76.2 5.0C77.4 2.6 77.3 1.4 76.8 0.6C76.6 0.2 76.3 0.2 76.0 0.6C73.1 5.0 69.5 11.0 68.6 14.6C67.7 18.1 69.2 19.7 70.8 20.4Z'
   + 'M83.7 14.7C83.6 14.5 83.6 14.2 83.6 14.0C83.6 13.5 83.3 13.3 82.9 13.6C81.8 14.5 81.7 16.7 82.5 18.1C83.6 20.1 85.4 20.6 87.2 20.5C89.5 20.4 91.7 19.2 92.9 17.0C93.4 16.0 93.5 15.2 93.4 14.9C93.2 14.6 92.9 14.5 92.7 14.9C91.9 16.6 90.6 18.5 88.5 19.3C89.6 18.5 89.8 17.2 89.9 16.0C90.0 13.7 89.4 11.2 89.6 8.3C89.7 8.1 89.8 7.9 90.0 7.7C90.4 7.0 90.5 6.6 90.2 6.3C89.9 6.0 89.2 6.1 88.5 6.8C87.8 7.4 87.5 8.0 87.3 9.2C86.4 10.9 85.0 12.9 83.7 14.7Z'
   + 'M87.3 11.3C87.4 13.8 87.9 18.9 86.4 19.3C85.4 19.6 84.4 18.3 83.9 16.5C85.2 14.7 86.3 13.0 87.3 11.3Z'
@@ -75,189 +72,12 @@ const EMBEDDED_FONT_CSS = `
   }
 `;
 
-async function inlineSvgImages(artwork: SVGSVGElement) {
-  const images = Array.from(artwork.querySelectorAll<SVGImageElement>('image'));
-  await Promise.all(images.map(async img => {
-    const href = img.getAttribute('href') || img.getAttribute('xlink:href') || '';
-    if (!href || href.startsWith('data:')) return;
-    try {
-      const response = await fetch(href);
-      if (!response.ok) throw new Error('图片加载失败');
-      img.setAttribute('href', await blobToDataUrl(await response.blob()));
-      img.removeAttribute('xlink:href');
-    } catch {
-      img.remove();
-    }
-  }));
-}
-
-async function renderReceiptPng(svg: SVGSVGElement) {
-  // Standalone SVG omits the page stylesheet, so embed Ioskeley Mono & finish print state.
-  const artwork = svg.cloneNode(true) as SVGSVGElement;
-  artwork.removeAttribute('class');
-  artwork.style.background = 'transparent';
-  artwork.querySelectorAll('.usage-receipt-paper, .usage-receipt-led-printing').forEach(node => {
-    node.removeAttribute('class');
-  });
-  const statusEl = artwork.querySelector<SVGTextElement>('[data-printer-status]');
-  if (statusEl) statusEl.textContent = 'Printer';
-  const defs = artwork.querySelector('defs') ?? artwork.insertBefore(
-    document.createElementNS('http://www.w3.org/2000/svg', 'defs'),
-    artwork.firstChild,
-  );
-  const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-  styleEl.textContent = EMBEDDED_FONT_CSS;
-  defs.appendChild(styleEl);
-
-  await inlineSvgImages(artwork);
-
-  const width = svg.viewBox.baseVal.width || RECEIPT_WIDTH;
-  const height = svg.viewBox.baseVal.height;
-  // Scale intrinsic SVG dimensions before rasterizing so browsers render at 3x directly.
-  artwork.setAttribute('width', String(width * EXPORT_SCALE));
-  artwork.setAttribute('height', String(height * EXPORT_SCALE));
-
-  const source = new XMLSerializer().serializeToString(artwork);
-  const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }));
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = width * EXPORT_SCALE;
-    canvas.height = height * EXPORT_SCALE;
-    const context = canvas.getContext('2d', { alpha: true });
-    if (!context) throw new Error('无法生成小票');
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法导出图片')), 'image/png');
-    });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 });
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-const illustrativeCnyPerUsd = 7;
-
-function charUnits(char: string) {
-  return char.codePointAt(0)! > 127 ? 2 : 1;
-}
-
-function truncateText(text: string, maxUnits: number) {
-  let out = '';
-  let width = 0;
-  for (const char of text) {
-    const units = charUnits(char);
-    if (width + units > maxUnits) return `${out.trimEnd()}…`;
-    out += char;
-    width += units;
-  }
-  return out;
-}
-
-function formatReceiptTime(date: Date) {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function prefersReducedMotion() {
-  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function ReceiptTextureDefs({ id, theme }: { id: string; theme: ReceiptTheme }) {
-  if (theme.texture === 'paper') {
-    return (
-      <pattern id={`${id}-texture`} width="64" height="64" patternUnits="userSpaceOnUse">
-        <circle cx="9" cy="13" r="0.8" fill="#8b7355" opacity="0.12" />
-        <circle cx="37" cy="7" r="0.6" fill="#6f5a42" opacity="0.1" />
-        <circle cx="52" cy="24" r="0.9" fill="#a89070" opacity="0.11" />
-        <circle cx="21" cy="39" r="0.7" fill="#7d674c" opacity="0.1" />
-        <circle cx="46" cy="53" r="0.8" fill="#6f5a42" opacity="0.12" />
-        <circle cx="11" cy="57" r="0.6" fill="#9c8669" opacity="0.1" />
-        <path d="M4 26c4-1 8 1 11 0M32 45c5 1 9-1 13 0M44 14c3 1 6 0 8-1" stroke="#8a7459" strokeWidth="0.6" opacity="0.09" fill="none" />
-        <path d="M18 11c2 2 5 2 7 1M54 36c-2 2-5 3-7 2" stroke="#ffffff" strokeWidth="0.6" opacity="0.3" fill="none" />
-      </pattern>
-    );
-  }
-  if (theme.texture === 'kraft') {
-    return (
-      <pattern id={`${id}-texture`} width="72" height="72" patternUnits="userSpaceOnUse">
-        {/* Organic kraft pulp fibers & warm flecks */}
-        <path d="M5 10l9 2M24 6l6-2M47 14l11-3M14 29l12 1M41 31l8 3M60 24l7-2M8 49l10-3M29 53l13 2M54 47l9-2M17 65l8 2M44 64l11-2" stroke="#7c542b" strokeWidth="0.9" strokeLinecap="round" opacity="0.16" />
-        <path d="M19 18l7-2M36 22l9 1M6 38l8 2M51 39l8-3M23 44l6-2M39 58l7 1M62 60l6-2" stroke="#f6e6c8" strokeWidth="0.8" strokeLinecap="round" opacity="0.22" />
-        <circle cx="12" cy="18" r="1.1" fill="#5e3c1b" opacity="0.14" />
-        <circle cx="33" cy="12" r="0.8" fill="#4f3116" opacity="0.15" />
-        <circle cx="58" cy="18" r="1" fill="#6e4923" opacity="0.13" />
-        <circle cx="26" cy="36" r="1.2" fill="#5b3a1b" opacity="0.12" />
-        <circle cx="64" cy="42" r="0.9" fill="#4d2f14" opacity="0.15" />
-        <circle cx="15" cy="56" r="1" fill="#6b4724" opacity="0.14" />
-        <circle cx="48" cy="68" r="0.8" fill="#4c2e13" opacity="0.14" />
-      </pattern>
-    );
-  }
-  if (theme.texture === 'grid') {
-    return (
-      <pattern id={`${id}-texture`} width="20" height="20" patternUnits="userSpaceOnUse">
-        <path d="M20 0H0V20" fill="none" stroke="#1f80ff" strokeWidth="0.6" opacity="0.09" />
-      </pattern>
-    );
-  }
-  if (theme.texture === 'carbon') {
-    return (
-      <pattern id={`${id}-texture`} width="16" height="16" patternUnits="userSpaceOnUse">
-        <circle cx="4" cy="4" r="0.7" fill="#ffffff" opacity="0.045" />
-        <circle cx="12" cy="12" r="0.7" fill="#ffffff" opacity="0.045" />
-      </pattern>
-    );
-  }
-  return null;
-}
-
-function ThemeSwatchThumbnail({ theme, active }: { theme: ReceiptTheme; active?: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="relative grid size-6 shrink-0 place-items-center overflow-hidden rounded-[5px] border"
-      style={{
-        backgroundColor: theme.swatchBg,
-        borderColor: active ? 'var(--primary)' : theme.swatchBorder,
-      }}
-    >
-      {theme.texture === 'grid' && (
-        <span
-          className="absolute inset-0"
-          style={{
-            backgroundImage: 'linear-gradient(to right, rgba(31,128,255,0.14) 1px, transparent 1px), linear-gradient(to bottom, rgba(31,128,255,0.14) 1px, transparent 1px)',
-            backgroundSize: '6px 6px',
-          }}
-        />
-      )}
-      {theme.texture === 'kraft' && (
-        <span
-          className="absolute inset-0 opacity-30"
-          style={{
-            backgroundImage: 'radial-gradient(#5c3818 0.6px, transparent 0.6px)',
-            backgroundSize: '5px 5px',
-          }}
-        />
-      )}
-      <span className="relative flex flex-col gap-0.5">
-        <span className="h-[2px] w-3 rounded-full" style={{ backgroundColor: theme.swatchAccent }} />
-        <span className="h-[1.5px] w-2 rounded-full opacity-55" style={{ backgroundColor: theme.swatchAccent }} />
-      </span>
-    </span>
-  );
-}
-
-function isBoolean(value: unknown): value is boolean {
-  return typeof value === 'boolean';
-}
-
+/**
+ * Shared usage receipt. Rendered by the web app and by the desktop/CLI panel,
+ * so it may only rely on design tokens that both builds define and must not
+ * import a component library (the web app ships shadcn/Base UI, the panel
+ * ships HeroUI).
+ */
 export function UsageReceipt() {
   const { snapshot } = useShareSnapshot();
   const { userName, avatarLarge } = useJuejinAuth();
@@ -378,7 +198,7 @@ export function UsageReceipt() {
   return (
     <div className="flex max-h-[calc(100svh-2rem)] flex-col overflow-hidden md:flex-row">
       {/* Desktop Left Column: Paper Themes + Bottom Actions (no vertical divider border) */}
-      <aside className="hidden w-[276px] shrink-0 flex-col bg-popover p-5 md:flex">
+      <aside className="hidden w-[276px] shrink-0 flex-col bg-surface p-5 md:flex">
         <h2 className="text-base font-semibold text-foreground">打印小票</h2>
 
         <div className="mt-5">
@@ -398,10 +218,10 @@ export function UsageReceipt() {
                   aria-checked={active}
                   onClick={() => setThemeId(item.id)}
                   className={cn(
-                    'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
                     active
-                      ? 'border-primary bg-(--web-primary-soft) text-primary'
-                      : 'border-border/80 bg-surface text-foreground hover:border-foreground/20 hover:bg-surface-secondary/70',
+                      ? 'border-accent bg-accent-soft text-accent'
+                      : 'border-border bg-surface text-foreground hover:border-foreground/20 hover:bg-surface-secondary/70',
                   )}
                 >
                   <ThemeSwatchThumbnail theme={item} active={active} />
@@ -412,34 +232,44 @@ export function UsageReceipt() {
           </div>
         </div>
 
-        <label className="mt-4 flex cursor-pointer items-center gap-2.5 rounded-lg border border-border/80 bg-surface px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/20 hover:bg-surface-secondary/70">
-          <Checkbox
+        <label className="mt-4 flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/20 hover:bg-surface-secondary/70">
+          <input
             checked={showPrinter}
-            onCheckedChange={(checked) => handleShowPrinterChange(checked === true)}
+            type="checkbox"
+            className="size-4 shrink-0 accent-accent"
+            onChange={(event) => handleShowPrinterChange(event.currentTarget.checked)}
           />
           <span>展示打印机</span>
         </label>
 
         {/* Actions pinned at the bottom of the left control column */}
         <div className="mt-auto flex flex-col gap-2 pt-6">
-          <Button className="w-full" disabled={busy} onClick={() => void save('download')}>
-            {doneAction === 'download' ? <IconCheck aria-hidden="true" /> : <IconDownload aria-hidden="true" />}
+          <ReceiptButton
+            disabled={busy}
+            onClick={() => void save('download')}
+            variant="primary"
+          >
+            {doneAction === 'download' ? <CheckGlyph /> : <DownloadGlyph />}
             {doneAction === 'download' ? '已保存' : '下载图片'}
-          </Button>
+          </ReceiptButton>
           <div className={cn('grid gap-2', showPrinter ? 'grid-cols-2' : 'grid-cols-1')}>
-            <Button variant="secondary" disabled={busy} onClick={() => void save('copy')}>
-              {doneAction === 'copy' ? <IconCheck aria-hidden="true" /> : <IconCopy aria-hidden="true" />}
+            <ReceiptButton
+              disabled={busy}
+              onClick={() => void save('copy')}
+              variant="secondary"
+            >
+              {doneAction === 'copy' ? <CheckGlyph /> : <CopyGlyph />}
               {doneAction === 'copy' ? '已复制' : '复制'}
-            </Button>
+            </ReceiptButton>
             {showPrinter && (
-              <Button variant="secondary" onClick={replay}>
-                <IconPrinter aria-hidden="true" />
+              <ReceiptButton onClick={replay} variant="secondary">
+                <PrinterGlyph />
                 重播
-              </Button>
+              </ReceiptButton>
             )}
           </div>
           {errorStatus && (
-            <p className="text-center text-xs text-destructive">{errorStatus}</p>
+            <p className="text-center text-xs text-danger">{errorStatus}</p>
           )}
         </div>
       </aside>
@@ -449,9 +279,11 @@ export function UsageReceipt() {
         <div className="flex items-center justify-between gap-2 pr-8">
           <div className="text-base font-semibold text-foreground">打印小票</div>
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-foreground">
-            <Checkbox
+            <input
               checked={showPrinter}
-              onCheckedChange={(checked) => handleShowPrinterChange(checked === true)}
+              type="checkbox"
+              className="size-3.5 accent-accent"
+              onChange={(event) => handleShowPrinterChange(event.currentTarget.checked)}
             />
             <span>展示打印机</span>
           </label>
@@ -473,7 +305,7 @@ export function UsageReceipt() {
                 className={cn(
                   'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors',
                   active
-                    ? 'border-primary bg-(--web-primary-soft) text-primary'
+                    ? 'border-accent bg-accent-soft text-accent'
                     : 'border-border bg-surface text-foreground hover:bg-surface-secondary',
                 )}
               >
@@ -654,14 +486,23 @@ export function UsageReceipt() {
                 {/* Top-left Juejin brand mark + SignPainter handwritten vector signature */}
                 <g role="img" aria-label="Juejin Usage">
                   <title>Juejin Usage</title>
-                  <IconBrandJuejin
+                  <svg
+                    aria-hidden="true"
                     x={48}
                     y={signatureTop - 4}
-                    size={30}
-                    stroke={1.75}
-                    color={theme.inkAccent}
-                    aria-hidden="true"
-                  />
+                    width={30}
+                    height={30}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke={theme.inkAccent}
+                    strokeWidth={1.75}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M2 12l10 7.422l10 -7.422" />
+                    <path d="M7 9l5 4l5 -4" />
+                    <path d="M11 6l1 .8l1 -.8l-1 -.8l-1 .8" />
+                  </svg>
                   <g transform={`translate(85 ${signatureTop}) scale(0.95)`}>
                     <path d={SIGNPAINTER_SIGNATURE_PATH} fill={theme.inkAccent} />
                   </g>
@@ -800,29 +641,335 @@ export function UsageReceipt() {
       </div>
 
       {/* Mobile Sticky Bottom Action Bar */}
-      <div className="shrink-0 bg-popover px-4 py-3 md:hidden">
+      <div className="shrink-0 bg-surface px-4 py-3 md:hidden">
         <div className="flex items-center gap-2">
           {showPrinter && (
-            <Button variant="secondary" size="sm" onClick={replay}>
-              <IconPrinter aria-hidden="true" />
+            <ReceiptButton onClick={replay} size="sm" variant="secondary">
+              <PrinterGlyph />
               重播
-            </Button>
+            </ReceiptButton>
           )}
-          <Button variant="secondary" size="sm" className="flex-1" disabled={busy} onClick={() => void save('copy')}>
-            {doneAction === 'copy' ? <IconCheck aria-hidden="true" /> : <IconCopy aria-hidden="true" />}
+          <ReceiptButton
+            className="flex-1"
+            disabled={busy}
+            onClick={() => void save('copy')}
+            size="sm"
+            variant="secondary"
+          >
+            {doneAction === 'copy' ? <CheckGlyph /> : <CopyGlyph />}
             {doneAction === 'copy' ? '已复制' : '复制'}
-          </Button>
-          <Button size="sm" className="flex-1" disabled={busy} onClick={() => void save('download')}>
-            {doneAction === 'download' ? <IconCheck aria-hidden="true" /> : <IconDownload aria-hidden="true" />}
+          </ReceiptButton>
+          <ReceiptButton
+            className="flex-1"
+            disabled={busy}
+            onClick={() => void save('download')}
+            size="sm"
+            variant="primary"
+          >
+            {doneAction === 'download' ? <CheckGlyph /> : <DownloadGlyph />}
             {doneAction === 'download' ? '已保存' : '下载图片'}
-          </Button>
+          </ReceiptButton>
         </div>
         {errorStatus && (
-          <p className="mt-1.5 text-center text-xs text-destructive">{errorStatus}</p>
+          <p className="mt-1.5 text-center text-xs text-danger">{errorStatus}</p>
         )}
       </div>
 
       <span role="status" className="sr-only">{liveStatus}</span>
     </div>
   );
+}
+
+/**
+ * Action button shared by both builds. Uses plain elements and design tokens
+ * so the panel (HeroUI) and the web app (shadcn) render the same control.
+ */
+function ReceiptButton({
+  children,
+  className,
+  disabled,
+  onClick,
+  size = 'md',
+  variant,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  disabled?: boolean;
+  onClick: () => void;
+  size?: 'sm' | 'md';
+  variant: 'primary' | 'secondary';
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:pointer-events-none disabled:opacity-50',
+        size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-9 px-3',
+        variant === 'primary'
+          ? 'bg-accent text-accent-foreground hover:opacity-90'
+          : 'bg-surface-secondary text-foreground hover:bg-surface-tertiary',
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function CheckGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M5 12l5 5l10 -10" />
+    </svg>
+  );
+}
+
+function CopyGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" />
+      <path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" />
+    </svg>
+  );
+}
+
+function DownloadGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
+      <path d="M7 11l5 5l5 -5" />
+      <path d="M12 4l0 12" />
+    </svg>
+  );
+}
+
+function PrinterGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M17 17h2a2 2 0 0 0 2 -2v-4a2 2 0 0 0 -2 -2h-14a2 2 0 0 0 -2 2v4a2 2 0 0 0 2 2h2" />
+      <path d="M17 9v-4a2 2 0 0 0 -2 -2h-6a2 2 0 0 0 -2 2v4" />
+      <path d="M7 15a2 2 0 0 1 2 -2h6a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2l0 -4" />
+    </svg>
+  );
+}
+
+async function inlineSvgImages(artwork: SVGSVGElement) {
+  const images = Array.from(artwork.querySelectorAll<SVGImageElement>('image'));
+  await Promise.all(images.map(async img => {
+    const href = img.getAttribute('href') || img.getAttribute('xlink:href') || '';
+    if (!href || href.startsWith('data:')) return;
+    try {
+      const response = await fetch(href);
+      if (!response.ok) throw new Error('图片加载失败');
+      img.setAttribute('href', await blobToDataUrl(await response.blob()));
+      img.removeAttribute('xlink:href');
+    } catch {
+      img.remove();
+    }
+  }));
+}
+
+async function renderReceiptPng(svg: SVGSVGElement) {
+  // Standalone SVG omits the page stylesheet, so embed Ioskeley Mono & finish print state.
+  const artwork = svg.cloneNode(true) as SVGSVGElement;
+  artwork.removeAttribute('class');
+  artwork.style.background = 'transparent';
+  artwork.querySelectorAll('.usage-receipt-paper, .usage-receipt-led-printing').forEach(node => {
+    node.removeAttribute('class');
+  });
+  const statusEl = artwork.querySelector<SVGTextElement>('[data-printer-status]');
+  if (statusEl) statusEl.textContent = 'Printer';
+  const defs = artwork.querySelector('defs') ?? artwork.insertBefore(
+    document.createElementNS('http://www.w3.org/2000/svg', 'defs'),
+    artwork.firstChild,
+  );
+  const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+  styleEl.textContent = EMBEDDED_FONT_CSS;
+  defs.appendChild(styleEl);
+
+  await inlineSvgImages(artwork);
+
+  const width = svg.viewBox.baseVal.width || RECEIPT_WIDTH;
+  const height = svg.viewBox.baseVal.height;
+  // Scale intrinsic SVG dimensions before rasterizing so browsers render at 3x directly.
+  artwork.setAttribute('width', String(width * EXPORT_SCALE));
+  artwork.setAttribute('height', String(height * EXPORT_SCALE));
+
+  const source = new XMLSerializer().serializeToString(artwork);
+  const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = width * EXPORT_SCALE;
+    canvas.height = height * EXPORT_SCALE;
+    const context = canvas.getContext('2d', { alpha: true });
+    if (!context) throw new Error('无法生成小票');
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法导出图片')), 'image/png');
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 });
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const illustrativeCnyPerUsd = 7;
+
+function charUnits(char: string) {
+  return char.codePointAt(0)! > 127 ? 2 : 1;
+}
+
+function truncateText(text: string, maxUnits: number) {
+  let out = '';
+  let width = 0;
+  for (const char of text) {
+    const units = charUnits(char);
+    if (width + units > maxUnits) return `${out.trimEnd()}…`;
+    out += char;
+    width += units;
+  }
+  return out;
+}
+
+function formatReceiptTime(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function ReceiptTextureDefs({ id, theme }: { id: string; theme: ReceiptTheme }) {
+  if (theme.texture === 'paper') {
+    return (
+      <pattern id={`${id}-texture`} width="64" height="64" patternUnits="userSpaceOnUse">
+        <circle cx="9" cy="13" r="0.8" fill="#8b7355" opacity="0.12" />
+        <circle cx="37" cy="7" r="0.6" fill="#6f5a42" opacity="0.1" />
+        <circle cx="52" cy="24" r="0.9" fill="#a89070" opacity="0.11" />
+        <circle cx="21" cy="39" r="0.7" fill="#7d674c" opacity="0.1" />
+        <circle cx="46" cy="53" r="0.8" fill="#6f5a42" opacity="0.12" />
+        <circle cx="11" cy="57" r="0.6" fill="#9c8669" opacity="0.1" />
+        <path d="M4 26c4-1 8 1 11 0M32 45c5 1 9-1 13 0M44 14c3 1 6 0 8-1" stroke="#8a7459" strokeWidth="0.6" opacity="0.09" fill="none" />
+        <path d="M18 11c2 2 5 2 7 1M54 36c-2 2-5 3-7 2" stroke="#ffffff" strokeWidth="0.6" opacity="0.3" fill="none" />
+      </pattern>
+    );
+  }
+  if (theme.texture === 'kraft') {
+    return (
+      <pattern id={`${id}-texture`} width="72" height="72" patternUnits="userSpaceOnUse">
+        {/* Organic kraft pulp fibers & warm flecks */}
+        <path d="M5 10l9 2M24 6l6-2M47 14l11-3M14 29l12 1M41 31l8 3M60 24l7-2M8 49l10-3M29 53l13 2M54 47l9-2M17 65l8 2M44 64l11-2" stroke="#7c542b" strokeWidth="0.9" strokeLinecap="round" opacity="0.16" />
+        <path d="M19 18l7-2M36 22l9 1M6 38l8 2M51 39l8-3M23 44l6-2M39 58l7 1M62 60l6-2" stroke="#f6e6c8" strokeWidth="0.8" strokeLinecap="round" opacity="0.22" />
+        <circle cx="12" cy="18" r="1.1" fill="#5e3c1b" opacity="0.14" />
+        <circle cx="33" cy="12" r="0.8" fill="#4f3116" opacity="0.15" />
+        <circle cx="58" cy="18" r="1" fill="#6e4923" opacity="0.13" />
+        <circle cx="26" cy="36" r="1.2" fill="#5b3a1b" opacity="0.12" />
+        <circle cx="64" cy="42" r="0.9" fill="#4d2f14" opacity="0.15" />
+        <circle cx="15" cy="56" r="1" fill="#6b4724" opacity="0.14" />
+        <circle cx="48" cy="68" r="0.8" fill="#4c2e13" opacity="0.14" />
+      </pattern>
+    );
+  }
+  if (theme.texture === 'grid') {
+    return (
+      <pattern id={`${id}-texture`} width="20" height="20" patternUnits="userSpaceOnUse">
+        <path d="M20 0H0V20" fill="none" stroke="#1f80ff" strokeWidth="0.6" opacity="0.09" />
+      </pattern>
+    );
+  }
+  if (theme.texture === 'carbon') {
+    return (
+      <pattern id={`${id}-texture`} width="16" height="16" patternUnits="userSpaceOnUse">
+        <circle cx="4" cy="4" r="0.7" fill="#ffffff" opacity="0.045" />
+        <circle cx="12" cy="12" r="0.7" fill="#ffffff" opacity="0.045" />
+      </pattern>
+    );
+  }
+  return null;
+}
+
+function ThemeSwatchThumbnail({ theme, active }: { theme: ReceiptTheme; active?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="relative grid size-6 shrink-0 place-items-center overflow-hidden rounded-[5px] border"
+      style={{
+        backgroundColor: theme.swatchBg,
+        borderColor: active ? 'var(--accent)' : theme.swatchBorder,
+      }}
+    >
+      {theme.texture === 'grid' && (
+        <span
+          className="absolute inset-0"
+          style={{
+            backgroundImage: 'linear-gradient(to right, rgba(31,128,255,0.14) 1px, transparent 1px), linear-gradient(to bottom, rgba(31,128,255,0.14) 1px, transparent 1px)',
+            backgroundSize: '6px 6px',
+          }}
+        />
+      )}
+      {theme.texture === 'kraft' && (
+        <span
+          className="absolute inset-0 opacity-30"
+          style={{
+            backgroundImage: 'radial-gradient(#5c3818 0.6px, transparent 0.6px)',
+            backgroundSize: '5px 5px',
+          }}
+        />
+      )}
+      <span className="relative flex flex-col gap-0.5">
+        <span className="h-[2px] w-3 rounded-full" style={{ backgroundColor: theme.swatchAccent }} />
+        <span className="h-[1.5px] w-2 rounded-full opacity-55" style={{ backgroundColor: theme.swatchAccent }} />
+      </span>
+    </span>
+  );
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean';
 }

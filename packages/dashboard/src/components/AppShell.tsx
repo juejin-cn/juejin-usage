@@ -15,11 +15,13 @@ import { BackendConfigModal } from './BackendConfigModal';
 // import { MobileActionBubble } from './MobileActionBubble';
 import { ServerLoginGate } from './ServerLoginGate';
 import { ServerTopNav } from './ServerTopNav';
+import { UsageReceiptModal } from './UsageReceiptModal';
 import {
   InstallGuideUiProvider,
   type InstallGuideUiContextValue,
 } from '@/hooks/InstallGuideUiContext';
 import { JuejinAuthProvider } from '@/hooks/JuejinAuthContext';
+import { ShareSnapshotProvider } from '@/hooks/ShareSnapshotContext';
 import { useJuejinClientLinkFlow } from '@/hooks/useJuejinClientLinkFlow';
 import {
   fetchConfig,
@@ -207,97 +209,100 @@ export function AppShell() {
         avatarLarge={avatarLarge}
       >
         <InstallGuideUiProvider value={installGuideUiValue}>
-          <div className={cn('flex h-svh min-w-0 max-w-full flex-col overflow-hidden bg-background text-foreground', tauriDesktop && 'tauri-desktop')}>
-            <ToastProvider placement="top end" queue={toastQueue} />
-            <TauriTitleBar />
-            <TauriRuntimeStatus />
-            <TauriUpdateNotice />
-            {showScrollShade && (
-              <div
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none fixed inset-x-0 top-0 z-40 h-8',
-                  'transition-colors duration-150',
-                  hasScrolled ? 'bg-white/35 dark:bg-black/30' : 'bg-transparent',
-                )}
-              />
-            )}
-            {!cliBackend && (
-              <ServerTopNav
-                authStatus={authStatus}
-                avatarLarge={avatarLarge}
-                pathname={pathname}
-                userName={userName}
-              />
-            )}
-            <div
-              ref={scrollContainerRef}
-              className={cn(
-                'relative min-h-0 flex-1 overflow-x-hidden overscroll-contain',
-                pathname === '/pricing' ? 'overflow-y-hidden' : 'overflow-y-auto',
-              )}
-            >
+          <ShareSnapshotProvider>
+            <div className={cn('flex h-svh min-w-0 max-w-full flex-col overflow-hidden bg-background text-foreground', tauriDesktop && 'tauri-desktop')}>
+              <ToastProvider placement="top end" queue={toastQueue} />
+              <TauriTitleBar />
+              <TauriRuntimeStatus />
+              <TauriUpdateNotice />
               {showScrollShade && (
                 <div
                   aria-hidden="true"
-                  ref={scrollMarkerRef}
-                  className="pointer-events-none absolute inset-x-0 top-0 h-[4px]"
+                  className={cn(
+                    'pointer-events-none fixed inset-x-0 top-0 z-40 h-8',
+                    'transition-colors duration-150',
+                    hasScrolled ? 'bg-white/35 dark:bg-black/30' : 'bg-transparent',
+                  )}
                 />
               )}
-              {/* {cliBackend ? (
-            <aside
-              className="fixed top-1/2 z-30 hidden -translate-x-full -translate-y-1/2 min-[1488px]:block"
-              style={{
-                left: `max(0.75rem, calc(50% - ${CONTENT_HALF_PX}px - ${SIDEBAR_CONTENT_GAP}))`,
-              }}
-            >
-              <AppSidebar
-                collapsed={sidebarCollapsed}
-                onToggleCollapsed={toggleSidebarCollapsed}
-              />
-            </aside>
-          ) : null} */}
-
+              {!cliBackend && (
+                <ServerTopNav
+                  authStatus={authStatus}
+                  avatarLarge={avatarLarge}
+                  pathname={pathname}
+                  userName={userName}
+                />
+              )}
               <div
+                ref={scrollContainerRef}
                 className={cn(
-                  'relative mx-auto w-full px-4 py-4 sm:px-4 sm:py-6 md:px-8',
-                  pathname === '/download' ? 'max-w-328' : 'max-w-240',
-                  cliBackend ? 'pb-12 min-[1040px]:pb-10' : 'pb-10',
+                  'relative min-h-0 flex-1 overflow-x-hidden overscroll-contain',
+                  pathname === '/pricing' ? 'overflow-y-hidden' : 'overflow-y-auto',
                 )}
               >
-                <main
-                  key={pathname}
-                  data-panel-content
-                  className={cn('min-w-0 w-full', (pathname === '/dashboard' || pathname === '/gateway') && 'panel-fade-in')}
-                >
-                  {!cliBackend && authStatus === 'unauthenticated' && pathname === '/dashboard' ? (
-                    <ServerLoginGate
-                      loading={false}
-                      onDownload={() => {
-                        void navigate({ to: '/download' });
-                      }}
-                      onRetry={refreshAuth}
-                    />
-                  ) : (
-                    <Outlet />
+                {showScrollShade && (
+                  <div
+                    aria-hidden="true"
+                    ref={scrollMarkerRef}
+                    className="pointer-events-none absolute inset-x-0 top-0 h-[4px]"
+                  />
+                )}
+                {/* {cliBackend ? (
+              <aside
+                className="fixed top-1/2 z-30 hidden -translate-x-full -translate-y-1/2 min-[1488px]:block"
+                style={{
+                  left: `max(0.75rem, calc(50% - ${CONTENT_HALF_PX}px - ${SIDEBAR_CONTENT_GAP}))`,
+                }}
+              >
+                <AppSidebar
+                  collapsed={sidebarCollapsed}
+                  onToggleCollapsed={toggleSidebarCollapsed}
+                />
+              </aside>
+            ) : null} */}
+
+                <div
+                  className={cn(
+                    'relative mx-auto w-full px-4 py-4 sm:px-4 sm:py-6 md:px-8',
+                    pathname === '/download' ? 'max-w-328' : 'max-w-240',
+                    cliBackend ? 'pb-12 min-[1040px]:pb-10' : 'pb-10',
                   )}
-                </main>
+                >
+                  <main
+                    key={pathname}
+                    data-panel-content
+                    className={cn('min-w-0 w-full', (pathname === '/dashboard' || pathname === '/gateway') && 'panel-fade-in')}
+                  >
+                    {!cliBackend && authStatus === 'unauthenticated' && pathname === '/dashboard' ? (
+                      <ServerLoginGate
+                        loading={false}
+                        onDownload={() => {
+                          void navigate({ to: '/download' });
+                        }}
+                        onRetry={refreshAuth}
+                      />
+                    ) : (
+                      <Outlet />
+                    )}
+                  </main>
+                </div>
+
+                {/* {cliBackend ? <MobileActionBubble /> : null} */}
+
+                <BackendConfigModal
+                  hideTrigger
+                  isOpen={settingsOpen}
+                  onOpenChange={setSettingsOpen}
+                />
+                <AboutModal
+                  hideTrigger
+                  isOpen={aboutOpen}
+                  onOpenChange={setAboutOpen}
+                />
+                <UsageReceiptModal />
               </div>
-
-              {/* {cliBackend ? <MobileActionBubble /> : null} */}
-
-              <BackendConfigModal
-                hideTrigger
-                isOpen={settingsOpen}
-                onOpenChange={setSettingsOpen}
-              />
-              <AboutModal
-                hideTrigger
-                isOpen={aboutOpen}
-                onOpenChange={setAboutOpen}
-              />
             </div>
-          </div>
+          </ShareSnapshotProvider>
         </InstallGuideUiProvider>
       </JuejinAuthProvider>
     </AppToastProvider>

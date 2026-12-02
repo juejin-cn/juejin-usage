@@ -21,11 +21,13 @@ import { ToolModelUsagePanel } from '@/components/ToolModelUsagePanel';
 import { UsageDistributionCard } from '@/components/UsageDistributionCard';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { useShareSnapshot } from '@/hooks/ShareSnapshotContext';
 import { isCliBackend } from '@/lib/api';
 import { projectDashboardForDate } from '@/lib/dashboard-data';
 import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { localDateNow } from '@/lib/stats-timezone';
+import { sourceLabel } from '@/lib/tokens';
 import {
   buildVisibleMetricTrends,
   buildToolModelDistributions,
@@ -35,6 +37,13 @@ import {
   filterTrendRowsBySources,
   summarizeTrendRows,
 } from '@/lib/usage-filter';
+
+const SHARE_RANGE_LABELS: Record<DashboardRange, string> = {
+  today: '今天',
+  'last-7-days': '近 7 天',
+  'last-30-days': '近 30 天',
+  'last-90-days': '近 90 天',
+};
 
 /**
  * Tabs `range` updates immediately; data fetch waits until after paint so
@@ -63,6 +72,7 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
+  const { publishSnapshot } = useShareSnapshot();
   const dataRange = useDeferredDashboardRange(range);
   const rangeDays = DASHBOARD_RANGE_DAYS[dataRange];
   const { data, error, loading, refreshing, reload, source } =
@@ -73,6 +83,12 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
   );
   const dayScoped = selectedDate != null;
   const isHourly = dayScoped || rangeDays === 1;
+  const shareRangeLabel = selectedDate
+    ? formatFilterDayLabel(selectedDate)
+    : SHARE_RANGE_LABELS[range];
+  const shareToolLabel = selectedTools.length > 0
+    ? selectedTools.map(sourceLabel).join('、')
+    : '全部工具';
   const showProjectDistribution = isCliBackend();
 
   useEffect(() => {
@@ -196,6 +212,33 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     () => filterModelRowsBySources(data.modelRows, selectedTools),
     [data.modelRows, selectedTools],
   );
+
+  // Publish the visible usage so the receipt modal can render the same
+  // range, tool selection and totals the dashboard is showing.
+  useEffect(() => {
+    if (loading || refreshing) return;
+    publishSnapshot({
+      rangeLabel: shareRangeLabel,
+      summary: visibleSummary,
+      toolLabel: shareToolLabel,
+      tools: visibleToolRows
+        .filter((row) => row.tokens > 0 || row.costUsd > 0)
+        .map((row) => ({
+          source: row.source,
+          label: sourceLabel(row.source),
+          tokens: row.tokens,
+          costUsd: row.costUsd,
+        })),
+    });
+  }, [
+    loading,
+    publishSnapshot,
+    refreshing,
+    shareRangeLabel,
+    shareToolLabel,
+    visibleSummary,
+    visibleToolRows,
+  ]);
 
   const handleSelectDate = (date: string) => {
     setSelectedDate((current) => (current === date ? null : date));

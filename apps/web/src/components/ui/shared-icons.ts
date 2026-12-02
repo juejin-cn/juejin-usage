@@ -13,6 +13,7 @@ export {
   IconHeadset as Headset,
   IconMoon as MoonIcon,
   IconPhoto as CopyPicture,
+  IconPrinter as Printer,
   IconPlus as Plus,
   IconRefresh as ArrowsRotateRight,
   IconRipple as AlmostEqual,
