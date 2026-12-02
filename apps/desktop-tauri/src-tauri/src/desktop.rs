@@ -276,7 +276,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         ],
     )?;
     #[cfg(target_os = "macos")]
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
+    let icon = tauri::image::Image::from_bytes(TRAY_ICON_PNG)?;
     #[cfg(not(target_os = "macos"))]
     let icon = app.default_window_icon().expect("bundled icon").clone();
     TrayIconBuilder::with_id("main")
@@ -535,7 +535,7 @@ pub fn theme_set(app: tauri::AppHandle, mode: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compact_tokens, parse_theme, sync_succeeded, usage_title};
+    use super::{compact_tokens, parse_theme, sync_succeeded, usage_display, TrayUsageDisplay};
     #[test]
     fn tray_does_not_report_failed_sync_as_success() {
         assert!(sync_succeeded(
@@ -553,19 +553,36 @@ mod tests {
     }
 
     #[test]
-    fn menu_bar_usage_matches_electron_formats_and_modes() {
+    fn menu_bar_usage_matches_formats_and_modes() {
         let body = serde_json::json!({"todayTokens": 1500, "todayCostUsd": 0.005});
-        assert_eq!(usage_title(&body, "both"), "1.5K Token · <$0.01");
-        assert_eq!(usage_title(&body, "tokens"), "1.5K Token");
-        assert_eq!(usage_title(&body, "cost"), "<$0.01");
         assert_eq!(
-            usage_title(
+            usage_display(&body, "both"),
+            TrayUsageDisplay::Stacked {
+                top: "<$0.01".into(),
+                bottom: "1.5K".into(),
+            }
+        );
+        assert_eq!(
+            usage_display(&body, "tokens"),
+            TrayUsageDisplay::Single("1.5K".into())
+        );
+        assert_eq!(
+            usage_display(&body, "cost"),
+            TrayUsageDisplay::Single("<$0.01".into())
+        );
+        assert_eq!(
+            usage_display(
                 &serde_json::json!({"todayTokens": 0, "todayCostUsd": 0}),
                 "both"
             ),
-            "0 Token · $0.00"
+            TrayUsageDisplay::Stacked {
+                top: "$0.00".into(),
+                bottom: "0".into(),
+            }
         );
         assert_eq!(compact_tokens(1e6), "1M");
+        assert_eq!(compact_tokens(3.9e9), "3.9B");
+        assert_eq!(compact_tokens(1.25e12), "1.2T");
         assert_eq!(compact_tokens(-1.0), "0");
     }
 
@@ -578,13 +595,22 @@ mod tests {
     }
 }
 
+#[cfg(target_os = "macos")]
+const TRAY_ICON_PNG: &[u8] = include_bytes!("../icons/tray-template.png");
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TrayUsageDisplay {
+    Single(String),
+    Stacked { top: String, bottom: String },
+}
+
 fn compact_tokens(tokens: f64) -> String {
     let tokens = if tokens.is_finite() {
         tokens.max(0.0)
     } else {
         0.0
     };
-    for (scale, suffix) in [(1e9, "B"), (1e6, "M"), (1e3, "K")] {
+    for (scale, suffix) in [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")] {
         if tokens >= scale {
             return format!(
                 "{}{}",
@@ -595,23 +621,188 @@ fn compact_tokens(tokens: f64) -> String {
     }
     format!("{tokens:.0}")
 }
-fn usage_title(body: &serde_json::Value, mode: &str) -> String {
-    let tokens = format!(
-        "{} Token",
-        compact_tokens(body["todayTokens"].as_f64().unwrap_or(0.0))
-    );
-    let cost = body["todayCostUsd"].as_f64().unwrap_or(0.0).max(0.0);
-    let cost = if cost > 0.0 && cost < 0.01 {
+
+fn format_usage_cost(cost: f64) -> String {
+    let cost = if cost.is_finite() {
+        cost.max(0.0)
+    } else {
+        0.0
+    };
+    if cost > 0.0 && cost < 0.01 {
         "<$0.01".into()
     } else {
         format!("${cost:.2}")
-    };
-    match mode {
-        "tokens" => tokens,
-        "cost" => cost,
-        _ => format!("{tokens} · {cost}"),
     }
 }
+
+fn usage_display(body: &serde_json::Value, mode: &str) -> TrayUsageDisplay {
+    let tokens = compact_tokens(body["todayTokens"].as_f64().unwrap_or(0.0));
+    let cost = format_usage_cost(body["todayCostUsd"].as_f64().unwrap_or(0.0));
+    match mode {
+        "tokens" => TrayUsageDisplay::Single(tokens),
+        "cost" => TrayUsageDisplay::Single(cost),
+        _ => TrayUsageDisplay::Stacked {
+            top: cost,
+            bottom: tokens,
+        },
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn render_stacked_tray_icon(
+    top_line: &str,
+    bottom_line: &str,
+) -> Result<tauri::image::Image<'static>, String> {
+    use objc2::{runtime::AnyObject, AnyThread};
+    use objc2_app_kit::{
+        NSAttributedStringNSStringDrawing, NSBitmapFormat, NSBitmapImageRep,
+        NSCalibratedRGBColorSpace, NSColor, NSCompositingOperation, NSFont, NSFontAttributeName,
+        NSFontWeightSemibold, NSForegroundColorAttributeName, NSGraphicsContext, NSImage,
+    };
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_foundation::{NSAttributedString, NSData, NSDictionary, NSString};
+
+    const SCALE: f64 = 2.0;
+    const ICON_PT: f64 = 18.0;
+    const GAP_PT: f64 = 4.0;
+    const RIGHT_PAD_PT: f64 = 1.0;
+    const FONT_SIZE_PT: f64 = 9.0;
+    const LINE_GAP_PT: f64 = 2.0;
+
+    unsafe {
+        let font = NSFont::monospacedSystemFontOfSize_weight(FONT_SIZE_PT, NSFontWeightSemibold);
+        let color = NSColor::blackColor();
+        let font_obj: &AnyObject = &*(&*font as *const NSFont as *const AnyObject);
+        let color_obj: &AnyObject = &*(&*color as *const NSColor as *const AnyObject);
+        let attrs = NSDictionary::from_slices(
+            &[NSFontAttributeName, NSForegroundColorAttributeName],
+            &[font_obj, color_obj],
+        );
+
+        let top_attr = NSAttributedString::initWithString_attributes(
+            NSAttributedString::alloc(),
+            &NSString::from_str(top_line),
+            Some(&attrs),
+        );
+        let bottom_attr = NSAttributedString::initWithString_attributes(
+            NSAttributedString::alloc(),
+            &NSString::from_str(bottom_line),
+            Some(&attrs),
+        );
+
+        let top_size = top_attr.size();
+        let bottom_size = bottom_attr.size();
+        let text_width = top_size.width.max(bottom_size.width).ceil();
+        let width_pt = ICON_PT + GAP_PT + text_width + RIGHT_PAD_PT;
+        let width_px = (width_pt * SCALE).ceil() as usize;
+        let height_px = (ICON_PT * SCALE).round() as usize;
+
+        let rep = NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bitmapFormat_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(),
+            std::ptr::null_mut(),
+            width_px as isize,
+            height_px as isize,
+            8,
+            4,
+            true,
+            false,
+            NSCalibratedRGBColorSpace,
+            NSBitmapFormat(0),
+            (width_px * 4) as isize,
+            32,
+        )
+        .ok_or_else(|| "failed to allocate NSBitmapImageRep".to_string())?;
+        rep.setSize(CGSize::new(width_pt, ICON_PT));
+
+        let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)
+            .ok_or_else(|| "failed to create NSGraphicsContext".to_string())?;
+        let previous = NSGraphicsContext::currentContext();
+        NSGraphicsContext::setCurrentContext(Some(&ctx));
+
+        let icon_data = NSData::with_bytes(TRAY_ICON_PNG);
+        if let Some(icon_image) = NSImage::initWithData(NSImage::alloc(), &icon_data) {
+            icon_image.drawInRect_fromRect_operation_fraction(
+                CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(ICON_PT, ICON_PT)),
+                CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(0.0, 0.0)),
+                NSCompositingOperation::SourceOver,
+                1.0,
+            );
+        }
+
+        let cap = font.capHeight();
+        let desc = font.descender();
+        let block_height = cap * 2.0 + LINE_GAP_PT;
+        let bottom_baseline = ((ICON_PT - block_height) / 2.0).max(0.5);
+        let top_baseline = bottom_baseline + cap + LINE_GAP_PT;
+        let text_x = ICON_PT + GAP_PT;
+
+        top_attr.drawAtPoint(CGPoint::new(text_x, top_baseline + desc));
+        bottom_attr.drawAtPoint(CGPoint::new(text_x, bottom_baseline + desc));
+
+        ctx.flushGraphics();
+        NSGraphicsContext::setCurrentContext(previous.as_deref());
+
+        let ptr = rep.bitmapData();
+        if ptr.is_null() {
+            return Err("NSBitmapImageRep bitmapData is null".into());
+        }
+        let byte_len = width_px * height_px * 4;
+        let mut rgba = std::slice::from_raw_parts(ptr, byte_len).to_vec();
+        for pixel in rgba.chunks_exact_mut(4) {
+            let alpha = pixel[3] as u16;
+            if alpha > 0 && alpha < 255 {
+                pixel[0] = ((pixel[0] as u16 * 255) / alpha).min(255) as u8;
+                pixel[1] = ((pixel[1] as u16 * 255) / alpha).min(255) as u8;
+                pixel[2] = ((pixel[2] as u16 * 255) / alpha).min(255) as u8;
+            }
+        }
+        Ok(tauri::image::Image::new_owned(
+            rgba,
+            width_px as u32,
+            height_px as u32,
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn apply_tray_display(app: &tauri::AppHandle, display: Option<TrayUsageDisplay>) {
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(tray) = app_handle.tray_by_id("main") else {
+            return;
+        };
+        let restore_default_icon = || {
+            if let Ok(icon) = tauri::image::Image::from_bytes(TRAY_ICON_PNG) {
+                let _ = tray.set_icon(Some(icon));
+                let _ = tray.set_icon_as_template(true);
+            }
+        };
+        match display {
+            None => {
+                restore_default_icon();
+                let _ = tray.set_title(None::<&str>);
+            }
+            Some(TrayUsageDisplay::Single(title)) => {
+                restore_default_icon();
+                let _ = tray.set_title(Some(title));
+            }
+            Some(TrayUsageDisplay::Stacked { top, bottom }) => {
+                match render_stacked_tray_icon(&top, &bottom) {
+                    Ok(image) => {
+                        let _ = tray.set_icon(Some(image));
+                        let _ = tray.set_icon_as_template(true);
+                        let _ = tray.set_title(None::<&str>);
+                    }
+                    Err(_) => {
+                        restore_default_icon();
+                        let _ = tray.set_title(Some(format!("{top} · {bottom}")));
+                    }
+                }
+            }
+        }
+    });
+}
+
 pub(crate) fn refresh_usage(app: tauri::AppHandle) {
     let prefs = app.state::<crate::pet::PetState>().snapshot();
     let items = app.state::<UsageState>().items.lock().unwrap().clone();
@@ -636,9 +827,7 @@ pub(crate) fn refresh_usage(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let prefs = app.state::<crate::pet::PetState>().snapshot();
         if !prefs.show_tray_usage {
-            if let Some(tray) = app.tray_by_id("main") {
-                let _ = tray.set_title(None::<&str>);
-            }
+            apply_tray_display(&app, None);
             return;
         }
         let result = async {
@@ -671,17 +860,15 @@ pub(crate) fn refresh_usage(app: tauri::AppHandle) {
         }
         // Read preferences again: a delayed request must not undo a menu change.
         let prefs = app.state::<crate::pet::PetState>().snapshot();
-        if let Some(tray) = app.tray_by_id("main") {
-            let title = if !prefs.show_tray_usage {
-                String::new()
-            } else {
-                match result {
-                    Ok(body) => usage_title(&body["data"], &prefs.tray_usage_mode),
-                    Err(_) => "用量暂不可用".into(),
-                }
-            };
-            let _ = tray.set_title(Some(title));
-        }
+        let display = if !prefs.show_tray_usage {
+            None
+        } else {
+            Some(match result {
+                Ok(body) => usage_display(&body["data"], &prefs.tray_usage_mode),
+                Err(_) => TrayUsageDisplay::Single("用量暂不可用".into()),
+            })
+        };
+        apply_tray_display(&app, display);
     });
     #[cfg(not(target_os = "macos"))]
     let _ = (app, sequence);

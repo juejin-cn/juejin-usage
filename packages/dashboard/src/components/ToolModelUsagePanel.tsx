@@ -84,7 +84,10 @@ export function ToolModelUsagePanel({
                   aria-label={
                     hasScrollableRows ? '平台用量列表，可纵向滚动' : undefined
                   }
-                  className="min-w-0 overscroll-contain overflow-y-auto pr-1 focus:[outline:none]"
+                  className={cn(
+                    'min-w-0 pr-1 focus:[outline:none]',
+                    hasScrollableRows && 'overflow-y-auto',
+                  )}
                   style={{
                     maxHeight: TOOL_ROW_HEIGHT * MAX_VISIBLE_TOOL_ROWS,
                   }}

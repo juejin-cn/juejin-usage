@@ -17,7 +17,7 @@ interface LeaderboardDataState {
   error: string | null;
 }
 
-/** Foreground poll interval; rAF pauses when the tab is backgrounded. */
+/** Foreground poll interval. */
 const POLL_MS = 10_000;
 
 function requestKey(range: LeaderboardRange, filters: LeaderboardFilters) {
@@ -115,33 +115,23 @@ export function useLeaderboardData(
     };
   }, [range, revision, mockEnabled, cliBackend, authStatus, filters.model, filters.tool]);
 
-  // CLI local API has no push to the browser; rAF ~10s poll + focus reload.
   useEffect(() => {
-    if (!isCliBackend()) return;
-
-    let rafId = 0;
-    let last = performance.now();
-
-    const tick = (now: number) => {
-      if (now - last >= POLL_MS) {
-        last = now;
-        reload({ silent: true });
-      }
-      rafId = requestAnimationFrame(tick);
+    if (!cliBackend) return;
+    const poll = () => {
+      if (!document.hidden) reload({ silent: true });
     };
-    rafId = requestAnimationFrame(tick);
-
+    let timer = window.setInterval(poll, POLL_MS);
     const onFocus = () => {
-      last = performance.now();
-      reload({ silent: true });
+      window.clearInterval(timer);
+      timer = window.setInterval(poll, POLL_MS);
+      poll();
     };
     window.addEventListener('focus', onFocus);
-
     return () => {
-      cancelAnimationFrame(rafId);
+      window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, [reload]);
+  }, [cliBackend, reload]);
 
   return {
     ...state,

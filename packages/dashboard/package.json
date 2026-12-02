@@ -25,6 +25,7 @@
     "@lobehub/icons": "^5.18.0",
     "@lobehub/icons-static-svg": "^1.94.0",
     "@nivo/heatmap": "^0.99.0",
+    "@number-flow/react": "^0.6.2",
     "@tailwindcss/vite": "^4.3.2",
     "@tanstack/react-router": "^1.170.18",
     "clsx": "^2.1.1",

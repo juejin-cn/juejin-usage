@@ -25,15 +25,18 @@ export function DashboardOverviewSlotSkeleton() {
     <div aria-hidden="true" className="w-full">
       <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 4 }, (_, index) => (
-          <Card className="h-[5.5rem] min-h-[5.5rem] min-w-0 overflow-hidden rounded-2xl p-3" key={index}>
-            <Card.Content className="grid grid-rows-[auto_auto] gap-4 p-0">
-              <div className="flex items-center justify-between gap-2">
+          <Card className="min-h-[5.5rem] min-w-0 overflow-hidden rounded-2xl px-3.5 py-2.5" key={index}>
+            <Card.Content className="flex h-full flex-col gap-1.5 p-0">
+              <div className="flex h-5 items-center justify-between gap-2">
                 <Skeleton className="h-3 w-16 rounded-md" />
                 <Skeleton className="h-5 w-14 rounded-full" />
               </div>
-              <div className="grid grid-cols-[minmax(0,1fr)_64px] items-end gap-2">
-                <Skeleton className="h-7 w-24 rounded-md" />
-                <Skeleton className="h-6 w-16 justify-self-end rounded-md" />
+              <div className="flex flex-col gap-0.5">
+                <div className="grid grid-cols-[minmax(0,1fr)_4.5rem] items-end gap-2">
+                  <Skeleton className="h-6 w-24 rounded-md" />
+                  <Skeleton className="h-6 w-[4.5rem] justify-self-end rounded-md" />
+                </div>
+                <Skeleton className="h-4 w-20 rounded-md" />
               </div>
             </Card.Content>
           </Card>

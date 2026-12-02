@@ -60,6 +60,8 @@ const {
 } = ACTIVITY_HEATMAP_LAYOUT;
 /** ~full year so the grid spans like BoardUI activity chart. */
 const HEATMAP_WEEKS = 52;
+const EMPTY_MODELS: ModelBreakdownRow[] = [];
+const EMPTY_TOOLS: DashboardToolUsageRow[] = [];
 const TOOLTIP_HIDE_DELAY_MS = 80;
 /** Approximate max tooltip height — flip below the cell when space above is short. */
 const TOOLTIP_FLIP_THRESHOLD_PX = 340;
@@ -350,8 +352,8 @@ interface TooltipAnchor {
 
 export function ActivityHeatmap({
   days,
-  models = [],
-  toolRows = [],
+  models = EMPTY_MODELS,
+  toolRows = EMPTY_TOOLS,
   embedded = false,
   edgePadding = EDGE_PADDING,
   hidePlatformFilter = false,

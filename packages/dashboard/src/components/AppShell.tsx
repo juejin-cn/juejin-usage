@@ -15,13 +15,11 @@ import { BackendConfigModal } from './BackendConfigModal';
 // import { MobileActionBubble } from './MobileActionBubble';
 import { ServerLoginGate } from './ServerLoginGate';
 import { ServerTopNav } from './ServerTopNav';
-import { ShareActivityModal } from './ShareActivityModal';
 import {
   InstallGuideUiProvider,
   type InstallGuideUiContextValue,
 } from '@/hooks/InstallGuideUiContext';
 import { JuejinAuthProvider } from '@/hooks/JuejinAuthContext';
-import { ShareSnapshotProvider } from '@/hooks/ShareSnapshotContext';
 import { useJuejinClientLinkFlow } from '@/hooks/useJuejinClientLinkFlow';
 import {
   fetchConfig,
@@ -47,7 +45,7 @@ export function AppShell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [hasScrolled, setHasScrolled] = useState(false);
-  const hasScrolledRef = useRef(false);
+  const scrollMarkerRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [installGuide, setInstallGuide] = useState<InstallGuideResponse | null>(
     null,
@@ -55,6 +53,7 @@ export function AppShell() {
   const [installGuideReady, setInstallGuideReady] = useState(false);
   const cliBackend = isCliBackend();
   const tauriDesktop = Boolean(getTauriDesktopBridge());
+  const showScrollShade = cliBackend && !tauriDesktop;
   const {
     authStatus,
     userId,
@@ -97,11 +96,22 @@ export function AppShell() {
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (container) container.scrollTop = 0;
-    if (hasScrolledRef.current) {
-      hasScrolledRef.current = false;
-      setHasScrolled(false);
-    }
   }, [pathname]);
+
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    const marker = scrollMarkerRef.current;
+    if (!root || !marker) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry) setHasScrolled(!entry.isIntersecting);
+      },
+      { root },
+    );
+    observer.observe(marker);
+    return () => observer.disconnect();
+  }, [showScrollShade]);
 
   // Preserve the existing client association flow: on a fresh CLI launch,
   // prompt once when no linked Juejin account exists.
@@ -196,29 +206,23 @@ export function AppShell() {
         userName={userName}
         avatarLarge={avatarLarge}
       >
-        <ShareSnapshotProvider>
         <InstallGuideUiProvider value={installGuideUiValue}>
           <div className={cn('flex h-svh min-w-0 max-w-full flex-col overflow-hidden bg-background text-foreground', tauriDesktop && 'tauri-desktop')}>
             <ToastProvider placement="top end" queue={toastQueue} />
             <TauriTitleBar />
             <TauriRuntimeStatus />
             <TauriUpdateNotice />
-            {cliBackend ? (
+            {showScrollShade && (
               <div
                 aria-hidden="true"
                 className={cn(
                   'pointer-events-none fixed inset-x-0 top-0 z-40 h-8',
-                  tauriDesktop
-                    ? 'transition-colors duration-150'
-                    : 'transition-[background-color,backdrop-filter] duration-200',
-                  hasScrolled
-                    ? tauriDesktop
-                      ? 'border-b border-border/40 bg-background/92'
-                      : 'bg-white/35 backdrop-blur-xl dark:bg-black/30'
-                    : 'bg-transparent',
+                  'transition-colors duration-150',
+                  hasScrolled ? 'bg-white/35 dark:bg-black/30' : 'bg-transparent',
                 )}
               />
-            ) : (
+            )}
+            {!cliBackend && (
               <ServerTopNav
                 authStatus={authStatus}
                 avatarLarge={avatarLarge}
@@ -232,14 +236,14 @@ export function AppShell() {
                 'relative min-h-0 flex-1 overflow-x-hidden overscroll-contain',
                 pathname === '/pricing' ? 'overflow-y-hidden' : 'overflow-y-auto',
               )}
-              onScroll={(event) => {
-                const next = event.currentTarget.scrollTop > 4;
-                if (next !== hasScrolledRef.current) {
-                  hasScrolledRef.current = next;
-                  setHasScrolled(next);
-                }
-              }}
             >
+              {showScrollShade && (
+                <div
+                  aria-hidden="true"
+                  ref={scrollMarkerRef}
+                  className="pointer-events-none absolute inset-x-0 top-0 h-[4px]"
+                />
+              )}
               {/* {cliBackend ? (
             <aside
               className="fixed top-1/2 z-30 hidden -translate-x-full -translate-y-1/2 min-[1488px]:block"
@@ -292,11 +296,9 @@ export function AppShell() {
                 isOpen={aboutOpen}
                 onOpenChange={setAboutOpen}
               />
-              <ShareActivityModal />
             </div>
           </div>
         </InstallGuideUiProvider>
-        </ShareSnapshotProvider>
       </JuejinAuthProvider>
     </AppToastProvider>
   );

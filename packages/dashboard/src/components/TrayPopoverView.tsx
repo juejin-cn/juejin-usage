@@ -25,10 +25,12 @@ import {
 } from './DashboardFilter';
 import { DashboardRangeSyncOverlay } from './DashboardRangeSyncOverlay';
 import { DailyUsageTrendCard } from './DailyUsageTrendCard';
+import { MetricSparkline } from './MetricSparkline';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { fetchSyncStatus } from '@/lib/api';
 import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { localDateNow } from '@/lib/stats-timezone';
@@ -278,12 +280,27 @@ export function TrayPopoverView() {
       const trendValues = buildUsageMetricTrendValues(trendRows);
       const trendPeriodLabel =
         range === 'today' ? '今日小时' : `近 ${rangeDays} 日`;
+      const requestCount =
+        visibleSummary.requestCount ?? visibleSummary.knownRequestCount;
+      const requestCaption =
+        requestCount == null
+          ? null
+          : `${requestCount.toLocaleString('zh-CN')} 次请求`;
+      const cacheDenom =
+        visibleSummary.inputTokens +
+        visibleSummary.cachedInputTokens +
+        visibleSummary.cacheCreationInputTokens;
+      const cacheHitCaption =
+        cacheDenom > 0
+          ? `缓存命中率 ${((visibleSummary.cachedInputTokens / cacheDenom) * 100).toFixed(1)}%`
+          : null;
 
       return [
         {
           id: 'cost' as const,
           label: '预估费用',
           value: visibleSummary.totalCostUsd,
+          caption: null as string | null,
           trend: visibleMetricTrends.totalCostUsd,
           trendDisplay: 'percent' as const,
           format: formatUsd,
@@ -295,6 +312,7 @@ export function TrayPopoverView() {
           id: 'totalTokens' as const,
           label: '总 Token',
           value: visibleSummary.totalTokens,
+          caption: requestCaption,
           trend: visibleMetricTrends.totalTokens,
           trendDisplay: 'percent' as const,
           format: formatTokens,
@@ -306,6 +324,7 @@ export function TrayPopoverView() {
           id: 'inputTokens' as const,
           label: '输入 Token',
           value: visibleSummary.inputTokens,
+          caption: cacheHitCaption,
           trend: visibleMetricTrends.inputTokens,
           trendDisplay: 'tokens' as const,
           format: formatTokens,
@@ -317,6 +336,7 @@ export function TrayPopoverView() {
           id: 'outputTokens' as const,
           label: '输出 Token',
           value: visibleSummary.outputTokens,
+          caption: null as string | null,
           trend: visibleMetricTrends.outputTokens,
           trendDisplay: 'tokens' as const,
           format: formatTokens,
@@ -562,16 +582,25 @@ export function TrayPopoverView() {
             ) : (
               <div className="relative isolate grid gap-3.5">
                 <DashboardRangeSyncOverlay visible={refreshing} />
-                {metrics.some((metric) => visibility[metric.id]) && (
-                  <section aria-label="用量指标" className="grid grid-cols-2 gap-2.5">
-                    {metrics
-                      .filter((metric) => visibility[metric.id])
-                      .map((metric) => (
+                {metrics.some((metric) => visibility[metric.id]) && (() => {
+                  const visibleMetrics = metrics.filter(
+                    (metric) => visibility[metric.id],
+                  );
+                  const reserveCaption = visibleMetrics.some(
+                    (metric) => metric.caption != null,
+                  );
+
+                  return (
+                    <section aria-label="用量指标" className="grid grid-cols-2 gap-2.5">
+                      {visibleMetrics.map((metric) => (
                         <Card
                           key={metric.label}
-                          className="h-[5.5rem] min-h-[5.5rem] min-w-0 overflow-hidden rounded-2xl p-3"
+                          className={cn(
+                            'h-full min-w-0 overflow-hidden rounded-2xl px-3.5 py-2.5',
+                            reserveCaption ? 'min-h-[5.5rem]' : 'min-h-[4.5rem]',
+                          )}
                         >
-                          <Card.Content className="grid h-full grid-rows-[1.25rem_1fr] content-start gap-3 p-0">
+                          <Card.Content className="flex h-full flex-col gap-1.5 p-0">
                             <div className="flex h-5 min-w-0 items-center justify-between gap-2">
                               <p className="min-w-0 truncate text-xs font-medium leading-5 text-muted">
                                 {metric.label}
@@ -585,24 +614,41 @@ export function TrayPopoverView() {
                                 ) : null}
                               </div>
                             </div>
-                            <div className="grid grid-cols-[minmax(0,1fr)_64px] items-end gap-2">
-                              <AnimatedMetricValue
-                                exactFormat={metric.exactFormat}
-                                format={metric.format}
-                                label={metric.label}
-                                value={metric.value}
-                              />
+                            <div className="grid grid-cols-[minmax(0,1fr)_4rem] items-end gap-2">
+                              <div className="flex min-w-0 flex-col gap-0.5">
+                                <AnimatedMetricValue
+                                  exactFormat={metric.exactFormat}
+                                  format={metric.format}
+                                  label={metric.label}
+                                  value={metric.value}
+                                />
+                                {metric.caption ? (
+                                  <p className="truncate text-[11px]/3.5 text-muted tabular-nums">
+                                    {metric.caption}
+                                  </p>
+                                ) : null}
+                              </div>
                               <MetricSparkline
-                                isIncrease={(metric.trend?.changeValue ?? 0) >= 0}
+                                className={cn(
+                                  'pointer-events-none w-16 justify-self-end',
+                                  metric.caption ? 'h-7' : 'h-6',
+                                )}
                                 label={metric.trendLabel}
+                                smooth
+                                stroke={
+                                  (metric.trend?.changeValue ?? 0) >= 0
+                                    ? 'var(--chart-2)'
+                                    : 'var(--chart-5)'
+                                }
                                 values={metric.trendValues}
                               />
                             </div>
                           </Card.Content>
                         </Card>
                       ))}
-                  </section>
-                )}
+                    </section>
+                  );
+                })()}
 
                 {visibility.trend && (
                   <DailyUsageTrendCard
@@ -682,17 +728,27 @@ function TrayLoadingSkeleton({
         <section aria-hidden="true" className="grid grid-cols-2 gap-2.5">
           {Array.from({ length: metricCount }, (_, index) => (
             <Card
-              className="h-[5.5rem] min-h-[5.5rem] min-w-0 overflow-hidden rounded-2xl p-3"
+              className={cn(
+                'min-w-0 overflow-hidden rounded-2xl px-3.5 py-2.5',
+                visibility.totalTokens || visibility.inputTokens
+                  ? 'min-h-[5.5rem]'
+                  : 'min-h-[4.5rem]',
+              )}
               key={index}
             >
-              <Card.Content className="grid grid-rows-[auto_auto] content-start gap-4 p-0">
-                <div className="flex items-center justify-between gap-2">
+              <Card.Content className="flex h-full flex-col gap-1.5 p-0">
+                <div className="flex h-5 items-center justify-between gap-2">
                   <Skeleton className="h-3 w-14 rounded-md" />
                   <Skeleton className="h-5 w-12 rounded-full" />
                 </div>
-                <div className="grid grid-cols-[minmax(0,1fr)_64px] items-end gap-2">
-                  <Skeleton className="h-6 w-20 rounded-md" />
-                  <Skeleton className="h-6 w-16 justify-self-end rounded-md" />
+                <div className="flex flex-col gap-0.5">
+                  <div className="grid grid-cols-[minmax(0,1fr)_4rem] items-end gap-2">
+                    <Skeleton className="h-6 w-20 rounded-md" />
+                    <Skeleton className="h-6 w-16 justify-self-end rounded-md" />
+                  </div>
+                  {visibility.totalTokens || visibility.inputTokens ? (
+                    <Skeleton className="h-4 w-20 rounded-md" />
+                  ) : null}
                 </div>
               </Card.Content>
             </Card>
@@ -764,13 +820,13 @@ function MetricTrend({
   const direction = isIncrease ? '上涨' : '下降';
   const label =
     display === 'tokens'
-      ? `${isIncrease ? '+' : '−'}${formatTokens(Math.abs(trend.changeValue))}`
+      ? formatTokens(Math.abs(trend.changeValue))
       : `${Math.abs(trend.changePct).toFixed(1)}%`;
 
   return (
     <Chip
       aria-label={`${direction} ${label}`}
-      className="shrink-0"
+      className="h-5 shrink-0 gap-0.5 px-1.5 text-[11px] font-medium leading-4"
       color={isIncrease ? 'success' : 'danger'}
       size="sm"
       variant="soft"
@@ -797,90 +853,11 @@ function AnimatedMetricValue({
   return (
     <span
       aria-label={`${label} ${exactFormat(value)}`}
-      className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums"
+      className="block min-w-0 truncate font-[family-name:var(--font-dashboard-din)] text-[20px]/5 font-bold tracking-tight text-foreground tabular-nums"
       title={exactFormat(value)}
     >
       {format(animatedValue)}
     </span>
-  );
-}
-
-/** Compact, non-interactive trend cue for metric cards. */
-function MetricSparkline({
-  isIncrease,
-  label,
-  values,
-}: {
-  isIncrease: boolean;
-  label: string;
-  values: number[];
-}) {
-  const gradientId = useId().replace(/:/g, '');
-  const points = useMemo(
-    () => values.filter((value) => Number.isFinite(value)),
-    [values],
-  );
-
-  if (points.length < 2) {
-    return (
-      <div
-        aria-hidden="true"
-        className="h-6 w-16 justify-self-end"
-      />
-    );
-  }
-
-  const width = 64;
-  const height = 24;
-  const padding = 2;
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const span = max - min || 1;
-  const stroke = isIncrease ? 'var(--chart-2)' : 'var(--chart-5)';
-  const path = points
-    .map((value, index) => {
-      const x =
-        padding +
-        (index / Math.max(points.length - 1, 1)) * (width - padding * 2);
-      const y =
-        height -
-        padding -
-        ((value - min) / span) * (height - padding * 2);
-      return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
-    })
-    .join(' ');
-
-  return (
-    <div
-      aria-label={label}
-      className="pointer-events-none h-6 w-16 justify-self-end"
-      role="img"
-    >
-      <svg
-        aria-hidden="true"
-        className="h-full w-full overflow-visible"
-        viewBox={`0 0 ${width} ${height}`}
-      >
-        <defs>
-          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor={stroke} stopOpacity={0.24} />
-            <stop offset="100%" stopColor={stroke} stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <path
-          d={`${path} L ${width - padding} ${height} L ${padding} ${height} Z`}
-          fill={`url(#${gradientId})`}
-        />
-        <path
-          d={path}
-          fill="none"
-          stroke={stroke}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.5"
-        />
-      </svg>
-    </div>
   );
 }
 

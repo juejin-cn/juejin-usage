@@ -6,7 +6,6 @@ import {
   CopyPicture,
   Gear,
   LogoGithub,
-  NodesRight,
 } from '@gravity-ui/icons';
 import { Button, Tooltip } from '@heroui/react';
 import { useNavigate } from '@tanstack/react-router';
@@ -27,7 +26,6 @@ import {
   OPEN_SETTINGS_EVENT,
   dispatchDataSynced,
   dispatchOpenSettings,
-  shareCurrentPage,
 } from '@/lib/shell-events';
 import { cn } from '@/lib/utils';
 
@@ -72,7 +70,7 @@ function JuejinMark({ className }: { className?: string }) {
 }
 
 /**
- * Filter-bar chrome: link / share / refresh / settings + theme toggle.
+ * Filter-bar chrome: link / refresh / settings + theme toggle.
  * Public web includes the embed-card entry; CLI also shows refresh / settings / 关联掘金.
  */
 export function FilterChromeActions() {
@@ -219,13 +217,6 @@ export function FilterChromeActions() {
         icon={<LogoGithub className="size-4" />}
         label="GitHub 仓库"
         onPress={openGithubRepository}
-      />
-      <ChromeAction
-        icon={<NodesRight className="size-4" />}
-        label="分享"
-        onPress={() => {
-          void shareCurrentPage();
-        }}
       />
       {!cliBackend && (
         <ChromeAction

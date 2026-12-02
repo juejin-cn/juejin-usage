@@ -31,6 +31,7 @@
 
 :root {
   --font-dashboard-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-dashboard-din: "DIN Alternate", "Arial Narrow", Arial, sans-serif;
   --font-dashboard-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   --chart-1: #0485f7;
   --chart-2: #4fbd91;
@@ -259,21 +260,21 @@
     outline: none;
   }
 
-  *::-webkit-scrollbar {
+  :root:not(.tauri-darwin) *::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
 
-  *::-webkit-scrollbar-thumb {
+  :root:not(.tauri-darwin) *::-webkit-scrollbar-thumb {
     background: rgb(0 0 0 / 10%);
     border-radius: 9999px;
   }
 
-  *::-webkit-scrollbar-track {
+  :root:not(.tauri-darwin) *::-webkit-scrollbar-track {
     background: transparent;
   }
 
-  /* WKWebView ignores ::-webkit-scrollbar once the standard properties are set. */
+  /* Use native overlay scrollbars in the macOS WebView. */
   .tauri-darwin * {
     scrollbar-width: auto;
     scrollbar-color: auto;

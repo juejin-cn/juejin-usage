@@ -18,6 +18,7 @@ import {
   type DashboardMockData,
 } from '@/lib/dashboard-mock-data';
 import { isMockDataEnabled } from '@/lib/env';
+import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
 import { fingerprintUsageDataset } from '@/lib/usage-dataset-fingerprint';
 
 export type DashboardDataSource = 'api' | 'sample';
@@ -36,6 +37,8 @@ export { resolveDashboardFetchDays } from '@/lib/dashboard-fetch-days';
 
 /** Foreground poll interval; use setInterval (not rAF) to avoid 60Hz wakeups. */
 const POLL_MS = 10_000;
+// Tauri pushes data-synced on changes. Keep a slower retry for missed events.
+const DESKTOP_FALLBACK_POLL_MS = 120_000;
 
 /**
  * Load the same usage snapshot as the root page.
@@ -331,7 +334,10 @@ export function useDashboardData(
       if (rangeFetchInFlightRef.current) return;
       reload();
     };
-    const timer = window.setInterval(poll, POLL_MS);
+    const timer = window.setInterval(
+      poll,
+      getTauriDesktopBridge() ? DESKTOP_FALLBACK_POLL_MS : POLL_MS,
+    );
 
     const onFocus = () => {
       if (document.visibilityState === 'hidden') return;
