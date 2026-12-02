@@ -7,9 +7,9 @@ import { ProviderSvgIcon } from '@/components/ProviderIcon';
 import { StyledShareQrCode } from '@/components/ShareCardCarousel';
 import { formatTokens } from '@/lib/format';
 import { blobToDataUrl, copyShareCardPng, downloadShareCardPng } from '@/lib/share-card-image';
-import ioskeleyRegularUrl from '../assets/fonts/IoskeleyMono-Regular.woff2?url&inline';
-import ioskeleyMediumUrl from '../assets/fonts/IoskeleyMono-Medium.woff2?url&inline';
-import ioskeleyBoldUrl from '../assets/fonts/IoskeleyMono-Bold.woff2?url&inline';
+import ioskeleyRegularUrl from '@/assets/fonts/IoskeleyMono-Regular.woff2?url&inline';
+import ioskeleyMediumUrl from '@/assets/fonts/IoskeleyMono-Medium.woff2?url&inline';
+import ioskeleyBoldUrl from '@/assets/fonts/IoskeleyMono-Bold.woff2?url&inline';
 import { cn } from '@web/lib/utils';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
@@ -20,7 +20,7 @@ import {
   RECEIPT_THEMES,
   type ReceiptTheme,
   type ReceiptThemeId,
-} from './receipt-themes';
+} from '@/components/receipt-themes';
 
 const RECEIPT_WIDTH = 400;
 const EXPORT_SCALE = 3;
