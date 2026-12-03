@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card } from '@heroui/react';
+import { Alert, Button, Surface } from '@heroui/react';
 import { useAppToastQueue } from './AppToastContext';
 import { useTauriUpdateStatus } from '@/hooks/useTauriUpdateStatus';
 import {
@@ -48,42 +48,40 @@ export function TauriUpdateSettings() {
   };
 
   return (
-    <Card className="rounded-xl shadow-none" variant="tertiary">
-      <Card.Header>
-        <div className="flex w-full items-center justify-between gap-4">
-          <Card.Title>应用更新</Card.Title>
-          <div className="flex shrink-0 items-center gap-2">
+    <Surface className="rounded-xl p-4" variant="secondary">
+      <div className="mb-3 flex items-center justify-between gap-4">
+        <h3 className="text-sm font-medium text-foreground">应用更新</h3>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            className="shrink-0 bg-surface"
+            isDisabled={!status || phase === 'disabled' || busy || installPending}
+            isPending={phase === 'checking'}
+            onPress={() => {
+              void check();
+            }}
+            size="sm"
+            variant="outline"
+          >
+            检查更新
+          </Button>
+          {updateAction ? (
             <Button
+              aria-busy={installPending || updateAction.request === null}
               className="shrink-0"
-              isDisabled={!status || phase === 'disabled' || busy || installPending}
-              isPending={phase === 'checking'}
+              isDisabled={installPending || updateAction.request === null}
               onPress={() => {
-                void check();
+                if (updateAction.request === 'install') void install();
+                if (updateAction.request === 'check') void check();
               }}
               size="sm"
-              variant="outline"
+              variant="primary"
             >
-              检查更新
+              {updateAction.label}
             </Button>
-            {updateAction ? (
-              <Button
-                aria-busy={installPending || updateAction.request === null}
-                className="shrink-0"
-                isDisabled={installPending || updateAction.request === null}
-                onPress={() => {
-                  if (updateAction.request === 'install') void install();
-                  if (updateAction.request === 'check') void check();
-                }}
-                size="sm"
-                variant="primary"
-              >
-                {updateAction.label}
-              </Button>
-            ) : null}
-          </div>
+          ) : null}
         </div>
-      </Card.Header>
-      <Card.Content className="flex flex-col gap-3">
+      </div>
+      <div className="flex flex-col gap-2.5">
         <SettingsInfoRow label="当前版本" value={`v${status?.currentVersion ?? '—'}`} />
         {latestVersion ? (
           <SettingsInfoRow label="最新版本" value={`v${latestVersion}`} />
@@ -102,8 +100,8 @@ export function TauriUpdateSettings() {
         {statusMessage ? (
           <p className="text-xs text-muted">{statusMessage}</p>
         ) : null}
-      </Card.Content>
-    </Card>
+      </div>
+    </Surface>
   );
 }
 
