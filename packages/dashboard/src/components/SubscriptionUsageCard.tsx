@@ -113,7 +113,7 @@ function SubscriptionUsageCardContent({
       inert={!visible}
       data-visible={visible}
       data-metric-count={displayedMetrics.length}
-      className="subscription-usage-card min-w-0 self-start overflow-hidden rounded-2xl px-3 pb-3 pt-2"
+      className="subscription-usage-card min-w-0 select-none self-start overflow-hidden rounded-2xl px-3 pb-3 pt-2"
     >
       <Card.Content className="grid content-start gap-0 p-0">
         <div className="grid h-7 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
@@ -121,25 +121,19 @@ function SubscriptionUsageCardContent({
             {data.icon ? (
               <span className="flex size-4.5 shrink-0 items-center justify-center">{data.icon}</span>
             ) : null}
-            <Card.Title
-              className="min-w-0 truncate text-[13px] font-medium leading-5 tracking-normal text-foreground"
-              style={{ fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}
-            >
+            <Card.Title className="min-w-0 truncate text-[13px] font-medium leading-5 tracking-normal text-foreground">
               {data.title}
             </Card.Title>
             {planLabel ? (
-              <Chip className="h-4.5 max-w-28 shrink-0 px-1.5 text-[11px] leading-4" color="accent" size="sm" variant="soft">
-                <Chip.Label
-                  className="truncate"
-                  style={{ fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}
-                >
+              <Chip className="h-4.5 max-w-28 shrink-0 px-1.5 text-xs leading-4" color="accent" size="sm" variant="soft">
+                <Chip.Label className="truncate">
                   {planLabel}
                 </Chip.Label>
               </Chip>
             ) : null}
             {data.headerAccessory}
             {data.stale ? (
-              <span className="shrink-0 text-[11px] leading-4 text-muted">旧</span>
+              <span className="shrink-0 text-xs leading-4 text-muted">旧</span>
             ) : null}
           </div>
           <div aria-label={`${data.title} 订阅操作`} className="flex shrink-0 items-center gap-0">
@@ -182,7 +176,17 @@ function SubscriptionUsageCardContent({
             </p>
           ) : null}
           {data.summaryRows?.length ? <SubscriptionDetailRows rows={data.summaryRows} /> : null}
-          {feedback ?? (data.hasAccount && data.message ? <p role="status" className="text-xs leading-[18px] text-muted">{data.message}</p> : null)}
+          {visibleMetrics.length === 0 && !data.summaryRows?.length && (feedback || (data.hasAccount && data.message)) ? (
+            feedback ?? (
+              <p
+                className="line-clamp-2 text-xs leading-[18px] text-muted"
+                role="status"
+                title={data.message ?? undefined}
+              >
+                {data.message}
+              </p>
+            )
+          ) : null}
         </div>
         {detailRows.length > 0 ? <div
           aria-hidden={collapsed}
@@ -191,10 +195,7 @@ function SubscriptionUsageCardContent({
           inert={collapsed}
         >
           <div className="min-h-0 overflow-hidden">
-            <div
-              className="grid text-[13px] font-normal leading-5"
-              style={{ fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}
-            >
+            <div className="grid text-[13px] font-normal leading-5">
               <SubscriptionDetailRows rows={detailRows} />
             </div>
           </div>
@@ -211,13 +212,27 @@ function SubscriptionDetailRows({ rows }: { rows: readonly SubscriptionDetailRow
         <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-3" key={`${row.label}-${rowIndex}`}>
           <dt className="text-muted">{row.label}</dt>
           <dd className={`flex min-w-0 items-baseline justify-end gap-1.5 text-right tabular-nums ${detailToneClass(row.tone)}`}>
-            {row.tag ? <span className="shrink-0 rounded-full bg-default px-1.5 text-[11px] leading-[18px] text-muted">{row.tag}</span> : null}
-            <span className="min-w-0 break-words">{row.value}</span>
+            {row.tag ? <span className="shrink-0 rounded-full bg-default px-1.5 text-xs leading-[18px] text-muted">{row.tag}</span> : null}
+            <span className="min-w-0 truncate" title={row.value}>{row.value}</span>
           </dd>
         </div>
       ))}
     </dl>
   );
+}
+
+const QUOTA_SEGMENT_COUNT = 16;
+
+function compactQuotaLabel(label: string): string {
+  return label
+    .replace(/^5\s*小时限额\s*[·•-]\s*/i, '5h · ')
+    .replace(/^5\s*小时(?:限额)?$/i, '5h')
+    .replace(/^(?:每周|7\s*天)限额\s*[·•-]\s*/i, '7d · ')
+    .replace(/^(?:每周|7\s*天)(?:限额)?$/i, '7d')
+    .replace(/Claude\s+and\s+GPT/gi, 'Claude/GPT')
+    .replace(/^月度额度$/, '月度')
+    .replace(/^快速请求$/, '快速')
+    .trim();
 }
 
 function SubscriptionProgressBars({
@@ -228,83 +243,108 @@ function SubscriptionProgressBars({
   title: string;
 }) {
   return (
-    <div className="grid content-start gap-3 text-xs leading-[18px]">
+    <div className="grid content-start gap-3 text-[13px] leading-[18px]">
       {metrics.map((metric) => {
         const daysOnly = metric.resetDisplay === 'days-only';
         const resetDate = subscriptionTimestampToDate(metric.resetsAt);
-        const timeOnly = metric.label === '5h' || metric.label === '1d';
-        const resetLabel = daysOnly
+        const label = compactQuotaLabel(metric.label);
+        const timeOnly = label === '5h' || label === '1d' || label.startsWith('5h ');
+        const rawReset = daysOnly
           ? formatSubscriptionDaysRemaining(metric.resetsAt)
           : timeOnly && resetDate ? format(resetDate, 'HH:mm') : formatSubscriptionResetTime(metric.resetsAt);
+        const resetLabel = rawReset?.replace(/^今日\s+/, '') ?? null;
         const resetTitle = daysOnly
           ? formatSubscriptionExpiryDate(metric.resetsAt)
           : formatSubscriptionResetTime(metric.resetsAt, new Date(), true);
-        const timeKind = daysOnly ? '到期' : '刷新时间';
+        const timeKind = daysOnly ? '到期' : '重置时间';
         const tone = subscriptionPercentageTone(metric.remainingPercent);
         const remainingColor = metric.hideProgress ? 'text-foreground' : detailToneClass(tone);
         const fillColor = tone === 'success' ? 'bg-success' : tone === 'warning' ? 'bg-warning' : tone === 'danger' ? 'bg-danger' : 'bg-muted';
+        const clampedPct = Math.min(100, Math.max(0, metric.remainingPercent));
+        const pctText = metric.valueText ?? `${Math.round(clampedPct)}%`;
+
+        if (metric.hideProgress) {
+          return (
+            <div
+              className="flex min-w-0 items-center justify-between gap-2"
+              key={metric.poolKey ?? metric.label}
+            >
+              <span className="truncate font-normal text-muted" title={metric.label}>{label}</span>
+              <span className="shrink-0 whitespace-nowrap font-medium text-foreground tabular-nums">
+                {pctText}
+              </span>
+            </div>
+          );
+        }
+
         return (
           <div
             className="grid min-w-0 gap-[5px]"
             key={metric.poolKey ?? metric.label}
           >
-            <div className="flex min-w-0 items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center justify-between gap-2 tabular-nums">
+              <div className="flex min-w-0 items-center gap-1">
                 {metric.group ? (
-                  <span className="inline-flex shrink-0 items-center text-muted" role="img" aria-label={metric.group === 'image' ? '图片' : '视频'} title={metric.group === 'image' ? '图片' : '视频'}>
+                  <span
+                    className="inline-flex shrink-0 items-center text-muted"
+                    role="img"
+                    aria-label={metric.group === 'image' ? '图片' : '视频'}
+                    title={metric.group === 'image' ? '图片' : '视频'}
+                  >
                     {metric.group === 'image' ? <ImageIcon aria-hidden="true" className="size-3.5" /> : <VideoIcon aria-hidden="true" className="size-3.5" />}
                   </span>
                 ) : null}
-                <span className="truncate font-normal text-foreground">{metric.label}</span>
-                {metric.valueTag ? <span className="shrink-0 rounded-full bg-default px-1.5 text-[11px] leading-[18px] text-muted">{metric.valueTag}</span> : null}
+                <span className="truncate font-normal text-foreground" title={metric.label}>
+                  {label}
+                </span>
                 <span
-                  aria-label={metric.valueText ?? `剩余 ${Math.round(metric.remainingPercent)}%`}
-                  className={`shrink-0 whitespace-nowrap font-normal tabular-nums ${remainingColor}`}
+                  aria-label={metric.valueText ?? `${metric.valueTag ?? '剩余'} ${Math.round(clampedPct)}%`}
+                  className={`shrink-0 whitespace-nowrap font-normal ${remainingColor}`}
                 >
-                  {metric.valueText ?? `${Math.round(metric.remainingPercent)}%`}
+                  {pctText}
                 </span>
               </div>
-              <div className="flex min-w-0 items-center gap-2 tabular-nums">
-                {resetLabel ? (
-                  <span
-                    aria-label={`${timeKind}：${resetLabel}`}
-                    className="inline-flex min-w-0 items-center gap-1 font-normal text-muted"
-                    title={resetTitle ?? resetLabel}
-                  >
-                    <span className="truncate">{resetLabel}</span>
-                  </span>
-                ) : null}
-              </div>
+              {resetLabel ? (
+                <span
+                  aria-label={`${timeKind}：${resetLabel}`}
+                  className="shrink-0 truncate text-right text-muted"
+                  title={resetTitle ?? resetLabel}
+                >
+                  {resetLabel}
+                </span>
+              ) : null}
             </div>
-            {metric.hideProgress ? null : <div className="flex min-w-0 items-center gap-3">
-              <ProgressBar
-                aria-label={`${title} ${metric.group === 'image' ? '图片 ' : metric.group === 'video' ? '视频 ' : ''}${metric.label} ${metric.valueText ?? `剩余 ${Math.round(metric.remainingPercent)}%`}${resetLabel ? `，${timeKind}${resetLabel}` : ''}`}
-                className="min-w-0 flex-1"
-                maxValue={100}
-                size="sm"
-                style={{
-                  gap: 0,
-                  gridTemplateAreas: '"track"',
-                  gridTemplateColumns: 'minmax(0, 1fr)',
-                  gridTemplateRows: 'auto',
-                }}
-                value={metric.remainingPercent}
+
+            <ProgressBar
+              aria-label={`${title} ${metric.group === 'image' ? '图片 ' : metric.group === 'video' ? '视频 ' : ''}${label} ${pctText}${resetLabel ? `，${timeKind}${resetLabel}` : ''}`}
+              className="min-w-0 w-full"
+              maxValue={100}
+              size="sm"
+              style={{
+                gap: 0,
+                gridTemplateAreas: '"track"',
+                gridTemplateColumns: 'minmax(0, 1fr)',
+                gridTemplateRows: 'auto',
+              }}
+              value={clampedPct}
+            >
+              <ProgressBar.Track
+                className="grid h-1 gap-[3px] rounded-none bg-transparent"
+                style={{ gridTemplateColumns: `repeat(${QUOTA_SEGMENT_COUNT}, minmax(0, 1fr))` }}
               >
-                <ProgressBar.Track className="grid h-1 grid-cols-12 gap-0.5 rounded-none bg-transparent">
-                  {Array.from({ length: 12 }, (_, index) => {
-                    const fillPercent = Math.min(100, Math.max(0, metric.remainingPercent * 12 - index * 100));
-                    return (
-                      <span aria-hidden="true" className="h-full overflow-hidden rounded-full bg-surface-secondary" key={index}>
-                        <span
-                          className={`block h-full rounded-full motion-safe:transition-[width,background-color] motion-safe:duration-300 motion-safe:ease-out ${fillColor}`}
-                          style={{ width: `${fillPercent}%` }}
-                        />
-                      </span>
-                    );
-                  })}
-                </ProgressBar.Track>
-              </ProgressBar>
-            </div>}
+                {Array.from({ length: QUOTA_SEGMENT_COUNT }, (_, index) => {
+                  const fillPercent = Math.min(100, Math.max(0, clampedPct * QUOTA_SEGMENT_COUNT - index * 100));
+                  return (
+                    <span aria-hidden="true" className="h-full overflow-hidden rounded-full bg-surface-secondary" key={index}>
+                      <span
+                        className={`block h-full rounded-full motion-safe:transition-[width,background-color] motion-safe:duration-300 motion-safe:ease-out ${fillColor}`}
+                        style={{ width: `${fillPercent}%` }}
+                      />
+                    </span>
+                  );
+                })}
+              </ProgressBar.Track>
+            </ProgressBar>
           </div>
         );
       })}

@@ -1,4 +1,7 @@
-import type { SubscriptionReadOptions, SubscriptionSnapshotByChannel } from '@juejin-opensource/jusage-core/subscription';
+import type {
+  SubscriptionReadOptions,
+  SubscriptionSnapshotByChannel,
+} from '@juejin-opensource/jusage-core/subscription';
 import { isCliBackend } from './api';
 import { createSubscriptionClient } from './subscription-request';
 

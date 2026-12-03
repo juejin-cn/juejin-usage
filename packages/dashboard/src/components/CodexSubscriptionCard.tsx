@@ -1,8 +1,6 @@
 import { subscriptionApi } from '../lib/subscription-api';
 import { codexSubscriptionDetails } from '../lib/codex-subscription-details';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button } from '@heroui/react';
-import { format } from 'date-fns';
 import { PlayingCardsFan } from 'lucide-react';
 import { codexRemainingPercent, type CodexSubscriptionSnapshot } from '@juejin-opensource/jusage-core/subscription/shared/codex-subscription';
 import {
@@ -58,20 +56,24 @@ export function CodexSubscriptionCard() {
     return () => window.removeEventListener('focus', onFocus);
   }, [reload]);
 
-  const { snapshot, lastUpdatedAt } = state;
+  const { snapshot } = state;
   if (!snapshot) return null;
   const failed = snapshot.message !== null;
   const stale = snapshot.stale;
 
+  const hasQuotaWindow = Boolean(
+    snapshot.fiveHour || snapshot.weekly || snapshot.monthly || snapshot.extraWindows?.length,
+  );
+
   return (
     <SubscriptionUsageCard
       data={{
-        detailRows: snapshot.fiveHour || snapshot.weekly || snapshot.credits || snapshot.resetCredits ? codexSubscriptionDetails(snapshot) : undefined,
+        detailRows: hasQuotaWindow || snapshot.credits || snapshot.resetCredits ? codexSubscriptionDetails(snapshot) : undefined,
         headerAccessory: snapshot.resetCredits ? (
           <span
             aria-label={`重置卡 ${snapshot.resetCredits.availableCount} 张`}
             title={`重置卡 ${snapshot.resetCredits.availableCount} 张`}
-            className="inline-flex h-4.5 shrink-0 items-center gap-1 rounded-full bg-default px-1.5 text-[11px] leading-4 tabular-nums text-muted"
+            className="inline-flex h-4.5 shrink-0 items-center gap-1 rounded-full bg-default px-1.5 text-xs leading-4 tabular-nums text-muted"
           >
             <PlayingCardsFan aria-hidden="true" className="size-3" />
             x{snapshot.resetCredits.availableCount}
@@ -95,41 +97,29 @@ export function CodexSubscriptionCard() {
               : null,
             resetsAt: snapshot.weekly?.resetsAt,
           },
+          ...(snapshot.monthly
+            ? [{
+                color: '#2b7eff',
+                label: '30d',
+                remainingPercent: codexRemainingPercent(snapshot.monthly.usedPercent),
+                resetsAt: snapshot.monthly.resetsAt,
+              }]
+            : []),
+          ...(snapshot.extraWindows ?? []).map((window) => ({
+            color: '#2b7eff',
+            label: window.label,
+            remainingPercent: codexRemainingPercent(window.usedPercent),
+            resetsAt: window.resetsAt,
+          })),
         ],
         planLabel: snapshot.planLabel,
-        hasAccount: snapshot.hasAccount,
+        hasAccount: snapshot.hasAccount || failed,
+        message: failed ? (snapshot.message ?? UNAVAILABLE_SNAPSHOT.message) : null,
         stale,
         title: 'Codex',
       }}
       loading={loading}
       onRefresh={() => void reload(true)}
-      feedback={failed ? (
-        <div className="grid gap-2 text-xs leading-relaxed">
-          <div className="grid gap-1" role="status">
-            <p className="font-medium text-foreground">订阅额度暂不可用</p>
-            <p className="break-words text-muted">{snapshot.message ?? UNAVAILABLE_SNAPSHOT.message}</p>
-            {stale && lastUpdatedAt !== null ? (
-              <p className="text-muted">
-                显示上次额度，更新于 {format(lastUpdatedAt, 'M月d日 HH:mm')}
-              </p>
-            ) : null}
-            <p className="text-muted">订阅额度与本地 Token 统计分开读取。</p>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-muted">{shouldRefreshCodexOnFocus(snapshot) ? '窗口聚焦时自动重试' : '等待手动重试'}</span>
-            <Button
-              aria-label="重试读取 Codex 订阅额度"
-              isDisabled={loading}
-              isPending={loading}
-              onPress={() => void reload(true)}
-              size="sm"
-              variant="outline"
-            >
-              {loading ? '重试中…' : '重试'}
-            </Button>
-          </div>
-        </div>
-      ) : null}
     />
   );
 }
