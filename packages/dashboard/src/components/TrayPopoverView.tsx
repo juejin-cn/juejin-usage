@@ -104,11 +104,18 @@ export function TrayPopoverView() {
   const contentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
   const lastSentHeight = useRef(0);
+  const syncStatusInFlightRef = useRef(false);
+  const lastSyncStatusFetchRef = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
 
-  const reloadSyncStatus = useCallback(async () => {
+  const reloadSyncStatus = useCallback(async (force = false) => {
+    if (syncStatusInFlightRef.current) return;
+    const startedAt = Date.now();
+    if (!force && startedAt - lastSyncStatusFetchRef.current < 500) return;
+    syncStatusInFlightRef.current = true;
+    lastSyncStatusFetchRef.current = startedAt;
     try {
       const status = await fetchSyncStatus();
       setLastSyncAt(status.lastSyncAt);
@@ -117,11 +124,13 @@ export function TrayPopoverView() {
       // Keep the last known timestamp. A transient IPC/API failure must not
       // make a previously synced tray look as though it has never synced.
       setNow(Date.now());
+    } finally {
+      syncStatusInFlightRef.current = false;
     }
   }, []);
 
   useEffect(() => {
-    void reloadSyncStatus();
+    void reloadSyncStatus(true);
     let timer = 0;
     const onSynced = () => {
       // Hidden tray popover: skip — the data hook's visibility handler
@@ -130,12 +139,13 @@ export function TrayPopoverView() {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         void reload();
-        void reloadSyncStatus();
+        void reloadSyncStatus(true);
       }, 250);
     };
     // The native popover stays mounted while hidden, so mount-only status
     // loading leaves this footer stale after an empty background sync.
     const onFocus = () => {
+      if (document.visibilityState === 'hidden') return;
       void reloadSyncStatus();
     };
     window.addEventListener(DATA_SYNCED_EVENT, onSynced);
@@ -149,10 +159,9 @@ export function TrayPopoverView() {
 
   useEffect(() => {
     const tick = () => {
+      if (document.visibilityState === 'hidden') return;
       setNow(Date.now());
-      if (document.visibilityState !== 'hidden') {
-        void reloadSyncStatus();
-      }
+      void reloadSyncStatus();
     };
     const timer = window.setInterval(tick, 5 * 60_000);
     return () => window.clearInterval(timer);
@@ -871,7 +880,7 @@ function AnimatedMetricValue({
   label: string;
   value: number;
 }) {
-  const animatedValue = useAnimatedNumber(value);
+  const animatedValue = useAnimatedNumber(value, 1_200, value);
 
   return (
     <span

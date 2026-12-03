@@ -20,16 +20,22 @@ export function useAnimatedNumber(target: number, duration = 1_200, initialValue
       return;
     }
 
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    ) {
       fromRef.current = target;
       setValue(target);
       return;
     }
 
     let frameId = 0;
-    const startedAt = performance.now();
+    let startedAt: number | null = null;
 
     const update = (now: number) => {
+      if (startedAt === null) {
+        startedAt = now;
+      }
       const progress = Math.min((now - startedAt) / duration, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
       const next = from + (target - from) * eased;
