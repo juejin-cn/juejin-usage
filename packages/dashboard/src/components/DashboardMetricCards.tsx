@@ -1,4 +1,5 @@
 import { AnimatedNumber } from './AnimatedNumber';
+import { TrendIcon } from './TrendIcon';
 import { CircleQuestion } from '@gravity-ui/icons';
 import { Button, Card, Chip, Tooltip } from '@heroui/react';
 import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
@@ -111,7 +112,7 @@ function TokenFormatHelp() {
           <dt className="font-medium tabular-nums">1T</dt>
           <dd>= 1 万亿 Token</dd>
         </dl>
-        <p className="mt-2 text-[11px] text-muted">
+        <p className="mt-2 text-xs text-muted">
           最多保留一位小数，例如 125 万显示为 1.3M。
         </p>
       </Tooltip.Content>
@@ -158,7 +159,7 @@ function MetricTrend({ changePct }: { changePct: number }) {
       size="sm"
       variant="soft"
     >
-      <span aria-hidden="true">{isIncrease ? '↑' : '↓'}</span>
+      <TrendIcon direction={isIncrease ? 'up' : 'down'} />
       <Chip.Label className="tabular-nums">
         {Math.abs(changePct).toFixed(2)}%
       </Chip.Label>

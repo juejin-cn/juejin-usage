@@ -83,8 +83,8 @@
   --source-teleagent: #0077be;
   --source-kinetaios: #7c5cff;
   --source-codearts-agent: #e60012;
-  /* Blue heatmap scale (empty → peak). Empty uses a soft blue wash, not gray. */
-  --heatmap-0: #f0f6ff;
+  /* Blue heatmap scale (empty → peak), aligned with Web. */
+  --heatmap-0: #eee;
   --heatmap-1: #bfdbfe;
   --heatmap-2: #93c5fd;
   --heatmap-3: #3b82f6;
@@ -142,20 +142,11 @@
   --source-teleagent: #3d9be8;
   --source-kinetaios: #9d85ff;
   --source-codearts-agent: #ff4d4d;
-  --heatmap-0: #1a2433;
+  --heatmap-0: #303030;
   --heatmap-1: #0c2d4d;
   --heatmap-2: #0f4d82;
   --heatmap-3: #1565b8;
   --heatmap-4: #007fff;
-}
-
-/* The Tauri panel follows the current Electron dashboard palette. */
-.tauri-desktop {
-  --heatmap-0: var(--default);
-  --heatmap-1: color-mix(in oklab, var(--accent) 18%, var(--surface));
-  --heatmap-2: color-mix(in oklab, var(--accent) 38%, var(--surface));
-  --heatmap-3: color-mix(in oklab, var(--accent) 62%, var(--surface));
-  --heatmap-4: var(--accent);
 }
 
 /* Top filter chrome is drag-adjacent; never treat its labels as selectable text. */
@@ -358,9 +349,65 @@
   to { opacity: 1; }
 }
 
+@keyframes composition-bar-enter {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes usage-heatmap-enter {
+  from { opacity: 0; transform: scale(0.45); }
+  70% { transform: scale(1.07); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.usage-heatmap-placeholder {
+  --tile: max(19px, round(down, calc((100cqw + 4px) / 52), 1px));
+  width: min(calc(52 * var(--tile) - 4px), calc(round(down, calc(100% + 4px), var(--tile)) - 4px));
+  height: calc(7 * var(--tile) - 4px);
+  background: var(--surface-secondary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect rx='4' style='width:calc(100%25 - 4px);height:calc(100%25 - 4px)'/%3E%3C/svg%3E") 0 0 / var(--tile) var(--tile) repeat;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .panel-fade-in {
-    animation: panel-fade-in 200ms ease-out;
+    animation: panel-fade-in 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .composition-bar {
+    transform-origin: left;
+    animation: composition-bar-enter 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .usage-heatmap-motion [data-day] {
+    animation: usage-heatmap-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: calc((var(--week) + var(--weekday)) * 9ms);
+    transition: transform 180ms ease-out, background-color 140ms;
+  }
+
+  .usage-heatmap-motion [data-day]:hover {
+    transform: scale(1.14);
+  }
+
+  .usage-heatmap-tooltip {
+    transition: left 180ms cubic-bezier(0.22, 1, 0.36, 1), top 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .usage-heatmap-tooltip > div {
+    transform-origin: bottom center;
+    transition: opacity 180ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  .usage-heatmap-tooltip[data-side="bottom"] > div {
+    transform-origin: top center;
+  }
+
+  .usage-heatmap-tooltip[data-closing] > div {
+    opacity: 0;
+    transform: scale(0.96);
   }
 }
 

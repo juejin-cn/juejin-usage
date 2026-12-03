@@ -15,6 +15,7 @@ import {
   ChartTooltip,
   type ChartConfig,
 } from '@/components/ChartPrimitives';
+import { CompositionBar, CompositionTable } from '@/components/UsageComposition';
 import {
   buildUsageTrendChartRows,
   type UsageTrendChartPoint,
@@ -23,7 +24,7 @@ import type {
   DashboardDailyUsageRow,
   DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
-import { formatTokens } from '@/lib/format';
+import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const SERIES_KEYS = [
@@ -198,19 +199,23 @@ function TrendSeries({
   return (
     <>
       <Area
+        animationDuration={260}
+        animationEasing="ease-out"
         dataKey={seriesKey}
         fill={`url(#${gradientId}-${seriesKey})`}
         fillOpacity={1}
-        isAnimationActive={false}
+        isAnimationActive="auto"
         legendType="none"
         stroke="none"
         type="monotone"
       />
       <Line
         activeDot={{ r: 4, stroke: 'var(--surface)', strokeWidth: 1.5 }}
+        animationDuration={260}
+        animationEasing="ease-out"
         dataKey={seriesKey}
         dot={false}
-        isAnimationActive={false}
+        isAnimationActive="auto"
         stroke={`var(--color-${seriesKey})`}
         strokeLinecap="round"
         strokeWidth={2.25}
@@ -233,44 +238,48 @@ function TokenDayTooltip({
   const row = payload[0]?.payload as UsageTrendChartPoint | undefined;
   if (!row) return null;
 
+  const breakdownRows = SERIES_KEYS.map((key) => ({
+    key,
+    label: CHART_CONFIG[key].label,
+    color: CHART_CONFIG[key].color,
+    count: Number(row[key] ?? 0),
+  }));
+  const hasShares =
+    row.totalTokens > 0 &&
+    breakdownRows.reduce((sum, item) => sum + item.count, 0) <= row.totalTokens;
+
   return (
     <div
       className={cn(
-        'grid min-w-40 items-start gap-1.5 px-2.5 py-1.5 text-xs font-medium',
+        'w-72 max-w-[90vw] p-3 text-left',
         CHART_TOOLTIP_SURFACE_CLASSNAME,
       )}
     >
-      <div className="font-medium">{row.label}</div>
-      <div className="grid gap-1.5">
-        <div className="flex w-full items-center justify-between gap-4">
-          <span className="flex items-center gap-1.5 text-muted">
-            <span
-              aria-hidden="true"
-              className="h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: CHART_CONFIG.totalTokens.color }}
-            />
-            合计
-          </span>
-          <span className="font-mono tabular-nums text-foreground">
-            {formatTokens(row.totalTokens)}
-          </span>
-        </div>
-        {SERIES_KEYS.map((key) => (
-          <div className="flex w-full items-center justify-between gap-4" key={key}>
-            <span className="flex items-center gap-1.5 text-muted">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: CHART_CONFIG[key].color }}
-              />
-              {CHART_CONFIG[key].label}
-            </span>
-            <span className="font-mono tabular-nums text-foreground">
-              {formatTokens(Number(row[key] ?? 0))}
-            </span>
-          </div>
-        ))}
-      </div>
+      <p className="text-sm font-semibold tabular-nums">{row.label}</p>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+        <strong
+          className="font-[family-name:var(--font-dashboard-din)] text-2xl/7 font-bold tabular-nums"
+          title={formatTokensExact(row.totalTokens)}
+        >
+          {formatTokens(row.totalTokens)}
+        </strong>
+        <span className="text-sm text-muted">总 Token</span>
+        <span className="ml-auto text-sm text-muted tabular-nums">
+          {formatUsd(row.costUsd)}
+        </span>
+      </p>
+      <CompositionBar
+        total={row.totalTokens}
+        segments={breakdownRows}
+        hasShares={hasShares}
+      />
+      <CompositionTable
+        ariaLabel="图表 Token 构成明细"
+        categoryLabel="Token 类别"
+        rows={breakdownRows}
+        total={row.totalTokens}
+        hasShares={hasShares}
+      />
     </div>
   );
 }

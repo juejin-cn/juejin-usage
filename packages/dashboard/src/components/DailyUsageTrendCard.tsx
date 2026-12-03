@@ -16,6 +16,7 @@ import {
   type ChartConfig,
 } from '@/components/ChartPrimitives';
 import { DashboardMetricTabs } from '@/components/DashboardMetricTabs';
+import { CompositionBar, CompositionTable } from '@/components/UsageComposition';
 import {
   buildUsageTrendChartRows,
   type UsageTrendChartPoint,
@@ -25,7 +26,7 @@ import type {
   DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
 import { formatDashboardMetricCompact } from '@/lib/dashboard-metric-format';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const METRICS = ['tokens', 'cost'] as const;
@@ -150,7 +151,7 @@ export function DailyUsageTrendCard({
                 dataKey="dateLabel"
                 interval={xAxisInterval}
                 minTickGap={16}
-                tick={{ fontSize: 11 }}
+                tick={{ fontSize: 12 }}
                 tickLine={false}
                 tickMargin={10}
               />
@@ -182,31 +183,39 @@ export function DailyUsageTrendCard({
               {metric === 'tokens' ? (
                 <>
                   <Bar
+                    animationDuration={260}
+                    animationEasing="ease-out"
                     dataKey="inputTokens"
                     fill="var(--color-inputTokens)"
-                    isAnimationActive={false}
+                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
                     maxBarSize={hourly ? 20 : 32}
                     stackId="tokens"
                   />
                   <Bar
+                    animationDuration={260}
+                    animationEasing="ease-out"
                     dataKey="cachedInputTokens"
                     fill="var(--color-cachedInputTokens)"
-                    isAnimationActive={false}
+                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
                     maxBarSize={hourly ? 20 : 32}
                     stackId="tokens"
                   />
                   <Bar
+                    animationDuration={260}
+                    animationEasing="ease-out"
                     dataKey="outputTokens"
                     fill="var(--color-outputTokens)"
-                    isAnimationActive={false}
+                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
                     maxBarSize={hourly ? 20 : 32}
                     radius={[4, 4, 0, 0]}
                     stackId="tokens"
                   />
                   <Bar
+                    animationDuration={260}
+                    animationEasing="ease-out"
                     dataKey="otherTokens"
                     fill="var(--color-otherTokens)"
-                    isAnimationActive={false}
+                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
                     maxBarSize={hourly ? 20 : 32}
                     radius={[4, 4, 0, 0]}
                     stackId="tokens"
@@ -215,17 +224,21 @@ export function DailyUsageTrendCard({
               ) : (
                 <>
                   <Area
+                    animationDuration={260}
+                    animationEasing="ease-out"
                     dataKey="costUsd"
                     fill={`url(#${gradientId}-cost)`}
                     fillOpacity={1}
-                    isAnimationActive={false}
+                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
                     stroke="none"
                     type="monotone"
                   />
                   <Line
+                    animationDuration={260}
+                    animationEasing="ease-out"
                     dataKey="costUsd"
                     dot={false}
-                    isAnimationActive={false}
+                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
                     stroke="var(--color-costUsd)"
                     strokeLinecap="round"
                     strokeWidth={2}
@@ -241,6 +254,13 @@ export function DailyUsageTrendCard({
   );
 }
 
+const TOOLTIP_BREAKDOWN = [
+  'inputTokens',
+  'outputTokens',
+  'cachedInputTokens',
+  'otherTokens',
+] as const;
+
 function DailyTrendTooltip({
   active,
   metric,
@@ -253,73 +273,53 @@ function DailyTrendTooltip({
   const point = payload?.[0]?.payload;
   if (!active || !point) return null;
 
+  const cost = metric === 'cost';
+  const breakdownRows = TOOLTIP_BREAKDOWN.map((key) => ({
+    key,
+    label: CHART_CONFIG[key].label,
+    color: CHART_CONFIG[key].color,
+    count: point[key],
+  }));
+  const hasShares =
+    point.totalTokens > 0 &&
+    breakdownRows.reduce((sum, item) => sum + item.count, 0) <= point.totalTokens;
+  const tokens = formatTokens(point.totalTokens);
+  const amount = formatUsd(point.costUsd);
+
   return (
     <div
       className={cn(
-        'grid min-w-48 gap-2 px-3 py-2.5 text-xs',
+        'w-72 max-w-[90vw] p-3 text-left',
         CHART_TOOLTIP_SURFACE_CLASSNAME,
       )}
     >
-      <div className="flex items-center justify-between gap-4">
-        <span className="font-medium text-overlay-foreground">
-          {point.dateLabel}
+      <p className="text-sm font-semibold tabular-nums">{point.label}</p>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+        <strong
+          className="font-[family-name:var(--font-dashboard-din)] text-2xl/7 font-bold tabular-nums"
+          title={cost ? amount : formatTokensExact(point.totalTokens)}
+        >
+          {cost ? amount : tokens}
+        </strong>
+        <span className="text-sm text-muted">
+          {cost ? '预估费用' : '总 Token'}
         </span>
-        <span className="font-semibold text-overlay-foreground tabular-nums">
-          {metric === 'tokens'
-            ? formatTokens(point.totalTokens)
-            : formatUsd(point.costUsd)}
+        <span className="ml-auto text-sm text-muted tabular-nums">
+          {cost ? `${tokens} Token` : amount}
         </span>
-      </div>
-      {metric === 'tokens' ? (
-        <div className="grid gap-1.5 text-muted">
-          <DailyTooltipRow
-            color="var(--chart-1)"
-            label="输入"
-            value={formatTokens(point.inputTokens)}
-          />
-          <DailyTooltipRow
-            color="var(--chart-3)"
-            label="缓存输入"
-            value={formatTokens(point.cachedInputTokens)}
-          />
-          <DailyTooltipRow
-            color="var(--chart-2)"
-            label="输出"
-            value={formatTokens(point.outputTokens)}
-          />
-          {point.otherTokens > 0 ? (
-            <DailyTooltipRow
-              color="var(--chart-6)"
-              label="其他"
-              value={formatTokens(point.otherTokens)}
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function DailyTooltipRow({
-  color,
-  label,
-  value,
-}: {
-  color: string;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4 tabular-nums">
-      <span className="flex items-center gap-1.5">
-        <span
-          aria-hidden="true"
-          className="size-1.5 rounded-full"
-          style={{ backgroundColor: color }}
-        />
-        {label}
-      </span>
-      <span className="font-medium text-overlay-foreground">{value}</span>
+      </p>
+      <CompositionBar
+        total={point.totalTokens}
+        segments={breakdownRows}
+        hasShares={hasShares}
+      />
+      <CompositionTable
+        ariaLabel="图表 Token 构成明细"
+        categoryLabel="Token 类别"
+        rows={breakdownRows}
+        total={point.totalTokens}
+        hasShares={hasShares}
+      />
     </div>
   );
 }
