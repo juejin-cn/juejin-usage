@@ -356,11 +356,11 @@ export function EmbedUsageSettings() {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-medium">{card.label || meta?.label || card.templateId}</span>
-                            <span className={`text-[10px] ${card.enabled ? 'text-success' : 'text-muted'}`}>
+                            <span className={`text-xs ${card.enabled ? 'text-success' : 'text-muted'}`}>
                               {card.enabled ? '展示中' : '已停用'}
                             </span>
                           </div>
-                          <code className="mt-1 block truncate font-mono text-[10px] text-muted">{card.shareId}</code>
+                          <code className="mt-1 block truncate font-mono text-xs text-muted">{card.shareId}</code>
                         </button>
                       );
                     })}

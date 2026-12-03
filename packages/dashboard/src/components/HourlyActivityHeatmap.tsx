@@ -141,14 +141,14 @@ export function HourlyActivityHeatmap({
               text: {
                 fill: 'var(--muted)',
                 fontFamily: 'var(--font-sans)',
-                fontSize: 11,
+                fontSize: 12,
               },
               axis: {
                 ticks: {
                   text: {
                     fill: 'var(--muted)',
                     fontFamily: 'var(--font-sans)',
-                    fontSize: 11,
+                    fontSize: 12,
                   },
                 },
               },

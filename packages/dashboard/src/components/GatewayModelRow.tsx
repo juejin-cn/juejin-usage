@@ -29,8 +29,8 @@ export function GatewayModelRow({ id, name, metadata, now, selected, disabled, o
       aria-label={`${name}，${selected ? '已启用' : '未启用'}`}
       className="transform-none! h-7 min-w-0 max-w-full gap-1 rounded-full bg-transparent! px-1 text-xs shadow-none! md:h-7 [&_svg]:size-3">
       <span title={id} className="min-w-0 truncate">{name}</span>
-      <span className="flex shrink-0 items-center gap-1 text-[11px]">{tags.map(tag => <Chip key={tag} size="sm" variant="soft" color="success"
-        className="h-4 min-h-4 shrink-0 rounded bg-emerald-100! px-1 py-0 text-[10px] leading-4 text-emerald-700! dark:bg-emerald-500/20! dark:text-emerald-300!">
+      <span className="flex shrink-0 items-center gap-1 text-xs">{tags.map(tag => <Chip key={tag} size="sm" variant="soft" color="success"
+        className="h-4 min-h-4 shrink-0 rounded bg-emerald-100! px-1 py-0 text-xs leading-4 text-emerald-700! dark:bg-emerald-500/20! dark:text-emerald-300!">
         <Chip.Label className="px-0 font-medium">{tag}</Chip.Label>
       </Chip>)}</span>
       {selected ? <Check aria-hidden="true" className="size-3.5 shrink-0" /> : null}

@@ -595,7 +595,7 @@ export function ShareCardArtwork({
               key={metric.label}
             >
               <MetricSparklineBackground color={valueColor} index={index} />
-              <dt className="relative z-10 truncate text-[11px] font-normal text-white/60">
+              <dt className="relative z-10 truncate text-xs font-normal text-white/60">
                 {metric.label}
               </dt>
               <dd
@@ -632,13 +632,13 @@ export function ShareCardArtwork({
         </Avatar>
         <div className="min-w-0 text-left font-normal">
           <p
-            className="max-w-40 truncate pb-0.5 text-[11px] leading-4"
+            className="max-w-40 truncate pb-0.5 text-xs leading-4"
             title={displayName}
           >
             @{displayName}
           </p>
           <p
-            className="max-w-40 truncate text-[9px] leading-3.5 text-white/55"
+            className="max-w-40 truncate text-xs leading-3.5 text-white/55"
             title={filterLabel}
           >
             {filterLabel}

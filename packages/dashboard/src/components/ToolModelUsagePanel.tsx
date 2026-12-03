@@ -141,7 +141,7 @@ function ToolLabelColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
               {sourceLabel(row.source)}
             </span>
             <span
-              className="mt-0.5 block truncate text-[9px] text-muted tabular-nums sm:text-[11px]"
+              className="mt-0.5 block truncate text-xs text-muted tabular-nums"
               title={`${row.modelCount} 个模型 · ${formatUsd(row.costUsd)}`}
             >
               {row.modelCount} 个模型 · {formatUsd(row.costUsd)}
@@ -280,7 +280,7 @@ function ToolStackedBars({
                 {formatUsd(hovered.segment.costUsd)} ·{' '}
                 {formatPct(hovered.segment.pct)}
               </span>
-              <span className="text-[10px] text-muted">
+              <span className="text-xs text-muted">
                 占 {sourceLabel(hovered.row.source)} Token
               </span>
             </div>
@@ -303,7 +303,7 @@ function ToolValueColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
           <strong className="text-xs font-semibold text-foreground tabular-nums sm:text-sm">
             {formatPct(row.pct)}
           </strong>
-          <span className="mt-0.5 max-w-full truncate text-[9px] text-muted tabular-nums sm:text-[11px]">
+          <span className="mt-0.5 max-w-full truncate text-xs text-muted tabular-nums">
             {formatTokens(row.tokens)}
           </span>
         </div>

@@ -344,7 +344,7 @@ function ModelSeriesLegend({
         <button
           type="button"
           tabIndex={hovered ? 0 : -1}
-          className="rounded-[6px] border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted shadow-[var(--shadow-card)] transition-colors hover:text-foreground"
+          className="rounded-[6px] border border-border bg-surface px-1.5 py-0.5 text-xs font-medium leading-none text-muted shadow-[var(--shadow-card)] transition-colors hover:text-foreground"
           onClick={onSelectAll}
         >
           全选
@@ -352,7 +352,7 @@ function ModelSeriesLegend({
         <button
           type="button"
           tabIndex={hovered ? 0 : -1}
-          className="rounded-[6px] border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted shadow-[var(--shadow-card)] transition-colors hover:text-foreground"
+          className="rounded-[6px] border border-border bg-surface px-1.5 py-0.5 text-xs font-medium leading-none text-muted shadow-[var(--shadow-card)] transition-colors hover:text-foreground"
           onClick={onDeselectAll}
         >
           全不选

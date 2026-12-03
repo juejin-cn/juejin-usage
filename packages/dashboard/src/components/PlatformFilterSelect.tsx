@@ -68,19 +68,19 @@ export function PlatformFilterSelect({
       >
         <Popover.Dialog className="p-0 outline-none">
           <div className="flex items-center justify-between gap-2 px-3 py-2">
-            <Popover.Heading className="text-[10px] font-semibold tracking-wider text-muted">
+            <Popover.Heading className="text-xs font-semibold tracking-wider text-muted">
               选择平台
             </Popover.Heading>
             <div className="flex items-center gap-1">
               <button
-                className="rounded-md px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+                className="rounded-md px-1.5 py-0.5 text-xs text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
                 type="button"
                 onClick={() => onChange([...allSources])}
               >
                 全部
               </button>
               <button
-                className="rounded-md px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+                className="rounded-md px-1.5 py-0.5 text-xs text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
                 type="button"
                 onClick={() => onChange([])}
               >
@@ -224,19 +224,19 @@ export function KeyFilterSelect({
       >
         <Popover.Dialog className="p-0 outline-none">
           <div className="flex items-center justify-between gap-2 px-3 py-2">
-            <Popover.Heading className="text-[10px] font-semibold tracking-wider text-muted">
+            <Popover.Heading className="text-xs font-semibold tracking-wider text-muted">
               {heading}
             </Popover.Heading>
             <div className="flex items-center gap-1">
               <button
-                className="rounded-md px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+                className="rounded-md px-1.5 py-0.5 text-xs text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
                 type="button"
                 onClick={() => onChange([...allKeys])}
               >
                 全部
               </button>
               <button
-                className="rounded-md px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+                className="rounded-md px-1.5 py-0.5 text-xs text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
                 type="button"
                 onClick={() => onChange([])}
               >

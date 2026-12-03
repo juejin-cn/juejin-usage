@@ -97,7 +97,7 @@ export function DeviceFilterChromeAction({ renderTrigger }: {
                         onClick={() => toggle(id, !checked)}
                         type="button"
                       >
-                        <p className="break-all font-mono text-[11px] text-foreground">
+                        <p className="break-all font-mono text-xs text-foreground">
                           {id}
                         </p>
                         <p className="mt-0.5 text-muted">
