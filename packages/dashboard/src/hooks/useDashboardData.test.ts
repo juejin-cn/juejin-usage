@@ -114,7 +114,7 @@ for (const file of [
     }
     pending = true;
     render(7); await runTimers();
-    assert.equal(render(7, false).refreshing, !(warmB && file.pathname.includes('/apps/desktop/')));
+    assert.equal(render(7, false).refreshing, !warmB);
     render(90); await flush();
     assert.equal(render(90, false).refreshing, false);
     resolvePending(dataset); await flush();

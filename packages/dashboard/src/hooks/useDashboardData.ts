@@ -63,6 +63,9 @@ export function useDashboardData(
   const rangeFetchInFlightRef = useRef(false);
   const lastFingerprintRef = useRef<string | null>(null);
   const completedViewRef = useRef<{ rangeDays: number; state: DashboardDataState } | null>(null);
+  const rangeViewCacheRef = useRef<
+    Map<number, { state: DashboardDataState; hourlyDays: number; fingerprint: string | null }>
+  >(new Map());
   const dataRef = useRef<DashboardMockData>(
     mockEnabled ? withClippedTodayHourly(dashboardMockData) : emptyDashboardData,
   );
@@ -123,6 +126,18 @@ export function useDashboardData(
       lastFetchedRangeDaysRef.current !== rangeDays;
     const revisionChanged = lastRevisionRef.current !== revision;
     lastRevisionRef.current = revision;
+    if (revisionChanged) {
+      rangeViewCacheRef.current.clear();
+    }
+    const cachedRangeView =
+      !revisionChanged && !needsEnsure
+        ? rangeViewCacheRef.current.get(rangeDays)
+        : undefined;
+    const hasWarmRangeCache = Boolean(
+      cachedRangeView &&
+      cachedRangeView.hourlyDays >= fetchDays.hourlyDays &&
+      cachedRangeView.state.data !== emptyDashboardData,
+    );
     const hourlyAlreadyCovered =
       datasetCacheRef.current != null &&
       lastFetchedRangeDaysRef.current === rangeDays &&
@@ -147,27 +162,35 @@ export function useDashboardData(
 
     rangeFetchInFlightRef.current = true;
 
-    setState((current) => {
-      if (isEmpty(current.data)) {
-        return {
-          ...current,
-          loading: true,
-          refreshing: false,
-          syncingRange: false,
-          error: null,
-        };
-      }
-      if (isRangeDrivenRefresh) {
-        return {
-          ...current,
-          loading: false,
-          refreshing: true,
-          syncingRange: false,
-          error: null,
-        };
-      }
-      return current;
-    });
+    if (hasWarmRangeCache && cachedRangeView) {
+      // Stale-while-revalidate: commit cached range immediately (0ms UI switch),
+      // then silently revalidate in the background without flipping `refreshing`.
+      lastFingerprintRef.current = cachedRangeView.fingerprint;
+      dataRef.current = cachedRangeView.state.data;
+      setState(cachedRangeView.state);
+    } else {
+      setState((current) => {
+        if (isEmpty(current.data)) {
+          return {
+            ...current,
+            loading: true,
+            refreshing: false,
+            syncingRange: false,
+            error: null,
+          };
+        }
+        if (isRangeDrivenRefresh) {
+          return {
+            ...current,
+            loading: false,
+            refreshing: true,
+            syncingRange: false,
+            error: null,
+          };
+        }
+        return current;
+      });
+    }
 
     const applyResult = (next: DashboardDataState) => {
       startTransition(() => {
@@ -176,6 +199,13 @@ export function useDashboardData(
         rangeFetchInFlightRef.current = false;
         dataRef.current = next.data;
         completedViewRef.current = { rangeDays, state: next };
+        if (next.data !== emptyDashboardData && !next.error) {
+          rangeViewCacheRef.current.set(rangeDays, {
+            state: next,
+            hourlyDays: fetchDays.hourlyDays,
+            fingerprint: lastFingerprintRef.current,
+          });
+        }
         setState(next);
       });
     };
