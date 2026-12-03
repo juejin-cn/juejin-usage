@@ -666,7 +666,7 @@ fn render_stacked_tray_icon(
 
     const SCALE: f64 = 2.0;
     const ICON_PT: f64 = 18.0;
-    const GAP_PT: f64 = 4.0;
+    const GAP_PT: f64 = 5.0;
     const RIGHT_PAD_PT: f64 = 1.0;
     const FONT_SIZE_PT: f64 = 9.0;
     const LINE_GAP_PT: f64 = 2.0;
@@ -786,7 +786,7 @@ fn apply_tray_display(app: &tauri::AppHandle, display: Option<TrayUsageDisplay>)
             }
             Some(TrayUsageDisplay::Single(title)) => {
                 restore_default_icon();
-                let _ = tray.set_title(Some(title));
+                let _ = tray.set_title(Some(format!(" {title}")));
             }
             Some(TrayUsageDisplay::Stacked { top, bottom }) => {
                 match render_stacked_tray_icon(&top, &bottom) {
@@ -797,7 +797,7 @@ fn apply_tray_display(app: &tauri::AppHandle, display: Option<TrayUsageDisplay>)
                     }
                     Err(_) => {
                         restore_default_icon();
-                        let _ = tray.set_title(Some(format!("{top} · {bottom}")));
+                        let _ = tray.set_title(Some(format!(" {top} · {bottom}")));
                     }
                 }
             }
