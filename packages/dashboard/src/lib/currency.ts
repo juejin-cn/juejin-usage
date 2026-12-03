@@ -1,42 +1,83 @@
 /**
  * Display-currency preference for estimated costs.
  *
- * Usage rows are always priced in USD. Switching to CNY only changes how the
- * numbers are rendered: values are multiplied by `usdToCny` at display time and
- * nothing converted is persisted back to the API or local storage.
+ * Usage rows are always priced in USD. Switching currency only changes how the
+ * numbers are rendered: values are multiplied by the selected per-USD rate at
+ * display time, and nothing converted is persisted back to the API.
  */
 
-export type CurrencyCode = 'USD' | 'CNY';
+export type CurrencyCode = 'USD' | 'EUR' | 'GBP' | 'CNY' | 'JPY' | 'HKD';
+
+export interface CurrencyOption {
+  code: CurrencyCode;
+  label: string;
+  symbol: string;
+  /** Reference units per USD. */
+  perUsd: number;
+  /** Fraction digits used when formatting totals. */
+  fractionDigits: number;
+}
+
+export const CURRENCIES: readonly CurrencyOption[] = [
+  { code: 'USD', label: '美元', symbol: '$', perUsd: 1, fractionDigits: 2 },
+  { code: 'EUR', label: '欧元', symbol: '€', perUsd: 0.92, fractionDigits: 2 },
+  { code: 'GBP', label: '英镑', symbol: '£', perUsd: 0.79, fractionDigits: 2 },
+  { code: 'CNY', label: '人民币', symbol: '¥', perUsd: 7.2, fractionDigits: 2 },
+  { code: 'JPY', label: '日元', symbol: '¥', perUsd: 150, fractionDigits: 0 },
+  { code: 'HKD', label: '港币', symbol: 'HK$', perUsd: 7.8, fractionDigits: 2 },
+];
+
+export const CURRENCY_CODES = CURRENCIES.map(({ code }) => code);
 
 export interface CurrencyPreference {
   currency: CurrencyCode;
-  /** CNY per USD; only meaningful when `currency` is `CNY`. */
-  usdToCny: number;
+  /** Per-USD overrides; currencies without an entry use the reference rate. */
+  rates: Partial<Record<CurrencyCode, number>>;
 }
 
 export type CurrencyStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 export const CURRENCY_STORAGE_KEY = 'jusage:currency';
-/** Rough reference rate used until the user adjusts it in settings. */
-export const DEFAULT_USD_TO_CNY = 7.2;
-export const MIN_USD_TO_CNY = 0.01;
-export const MAX_USD_TO_CNY = 100;
+export const MIN_RATE = 0.0001;
+export const MAX_RATE = 10_000;
 
 export function defaultCurrencyPreference(): CurrencyPreference {
-  return { currency: 'USD', usdToCny: DEFAULT_USD_TO_CNY };
+  return { currency: 'USD', rates: {} };
 }
 
 export function isCurrencyCode(value: unknown): value is CurrencyCode {
-  return value === 'USD' || value === 'CNY';
+  return typeof value === 'string' && CURRENCIES.some(({ code }) => code === value);
 }
 
-export function isValidUsdToCny(value: unknown): value is number {
+export function isValidRate(value: unknown): value is number {
   return (
     typeof value === 'number' &&
     Number.isFinite(value) &&
-    value >= MIN_USD_TO_CNY &&
-    value <= MAX_USD_TO_CNY
+    value >= MIN_RATE &&
+    value <= MAX_RATE
   );
+}
+
+export function getCurrencyOption(code: CurrencyCode): CurrencyOption {
+  return CURRENCIES.find((option) => option.code === code) ?? CURRENCIES[0];
+}
+
+/** Units of `code` per USD, preferring the user's override. */
+export function getCurrencyRate(
+  preference: CurrencyPreference,
+  code: CurrencyCode = preference.currency,
+): number {
+  return preference.rates[code] ?? getCurrencyOption(code).perUsd;
+}
+
+/** `1 USD = 7.2000 CNY` style rate label; large rates keep two decimals. */
+export function formatCurrencyRate(rate: number): string {
+  if (!Number.isFinite(rate)) return '0.0000';
+  const digits = rate < 100 ? 4 : 2;
+  return rate.toLocaleString('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
 }
 
 function localStorageOrNull(): CurrencyStorage | null {
@@ -47,7 +88,23 @@ function localStorageOrNull(): CurrencyStorage | null {
   }
 }
 
-/** Corrupt or unavailable storage falls back to USD without throwing. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeRates(value: unknown): Partial<Record<CurrencyCode, number>> {
+  if (!isRecord(value)) return {};
+  const rates: Partial<Record<CurrencyCode, number>> = {};
+  for (const code of CURRENCY_CODES) {
+    if (isValidRate(value[code])) rates[code] = value[code];
+  }
+  return rates;
+}
+
+/**
+ * Corrupt or unavailable storage falls back to USD. Version 1 stored a single
+ * `usdToCny`; migrate it into the CNY override instead of dropping it.
+ */
 export function readCurrencyPreference(
   storage: CurrencyStorage | null = localStorageOrNull(),
 ): CurrencyPreference {
@@ -56,18 +113,16 @@ export function readCurrencyPreference(
     const raw = storage?.getItem(CURRENCY_STORAGE_KEY);
     if (!raw) return fallback;
     const saved: unknown = JSON.parse(raw);
-    if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) {
-      return fallback;
+    if (!isRecord(saved)) return fallback;
+
+    const currency = isCurrencyCode(saved.currency)
+      ? saved.currency
+      : fallback.currency;
+    const rates = normalizeRates(saved.rates);
+    if (saved.version === 1 && isValidRate(saved.usdToCny)) {
+      rates.CNY = saved.usdToCny;
     }
-    const record = saved as Record<string, unknown>;
-    return {
-      currency: isCurrencyCode(record.currency)
-        ? record.currency
-        : fallback.currency,
-      usdToCny: isValidUsdToCny(record.usdToCny)
-        ? record.usdToCny
-        : fallback.usdToCny,
-    };
+    return { currency, rates };
   } catch {
     return fallback;
   }
@@ -82,9 +137,9 @@ export function writeCurrencyPreference(
     storage.setItem(
       CURRENCY_STORAGE_KEY,
       JSON.stringify({
-        version: 1,
+        version: 2,
         currency: preference.currency,
-        usdToCny: preference.usdToCny,
+        rates: preference.rates,
       }),
     );
     return true;
@@ -147,15 +202,18 @@ export function setCurrencyPreference(
   const currency = isCurrencyCode(patch.currency)
     ? patch.currency
     : previous.currency;
-  const usdToCny = isValidUsdToCny(patch.usdToCny)
-    ? Math.round(patch.usdToCny * 10_000) / 10_000
-    : previous.usdToCny;
+  const rates = patch.rates === undefined
+    ? previous.rates
+    : normalizeRates(patch.rates);
 
-  if (previous.currency === currency && previous.usdToCny === usdToCny) {
+  if (
+    previous.currency === currency &&
+    JSON.stringify(previous.rates) === JSON.stringify(rates)
+  ) {
     return previous;
   }
 
-  current = { currency, usdToCny };
+  current = { currency, rates };
   writeCurrencyPreference(current);
   emit();
   return current;

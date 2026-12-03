@@ -11,6 +11,7 @@ import { ActivityHeatmap } from '@/components/ActivityHeatmap';
 import { UsageDistribution } from './UsageDistribution';
 import { UsageTrendCharts } from './UsageTrendCharts';
 import { formatTokensExact } from '@/lib/format';
+import type { CurrencyCode } from '@/lib/currency';
 import { useCurrency } from '@/hooks/useCurrency';
 import { localDateNow } from '@/lib/stats-timezone';
 import { sourceLabel } from '@/lib/tokens';
@@ -52,29 +53,35 @@ const metricValueRow = 'mt-2.5 flex gap-2 sm:mt-3';
 const chartGrid = 'grid min-w-0 md:grid-cols-2 [&>:last-child]:border-black/6 dark:[&>:last-child]:border-white/6 max-md:[&>:last-child]:border-t md:[&>:last-child]:border-l';
 const placeholder = 'rounded bg-surface-secondary';
 
-const usdFormat: Format = { style: 'currency', currency: 'USD', useGrouping: false };
-const cnyFormat: Format = {
-  style: 'currency',
-  currency: 'CNY',
-  currencyDisplay: 'narrowSymbol',
-  useGrouping: false,
+const currencyFormats: Record<CurrencyCode, Format> = {
+  USD: { style: 'currency', currency: 'USD', useGrouping: false },
+  EUR: { style: 'currency', currency: 'EUR', useGrouping: false },
+  GBP: { style: 'currency', currency: 'GBP', useGrouping: false },
+  CNY: { style: 'currency', currency: 'CNY', currencyDisplay: 'narrowSymbol', useGrouping: false },
+  JPY: {
+    style: 'currency',
+    currency: 'JPY',
+    currencyDisplay: 'narrowSymbol',
+    useGrouping: false,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  },
+  HKD: { style: 'currency', currency: 'HKD', useGrouping: false },
 };
 const tokenFormat: Format = { notation: 'compact', maximumFractionDigits: 1 };
 
 const metricTiming = { duration: 320, easing: 'ease-out' };
 
 function MetricNumber({ value, currency = false, exact }: { value: number; currency?: boolean; exact?: string }) {
-  const { currency: displayCurrency, usdToCny } = useCurrency();
+  const { currency: displayCurrency, rate } = useCurrency();
   const canAnimate = useCanAnimate();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const frame = requestAnimationFrame(() => setReady(true));
     return () => cancelAnimationFrame(frame);
   }, []);
-  const displayValue = currency && displayCurrency === 'CNY' ? value * usdToCny : value;
-  const format = currency
-    ? displayCurrency === 'CNY' ? cnyFormat : usdFormat
-    : tokenFormat;
+  const displayValue = currency ? value * rate : value;
+  const format = currency ? currencyFormats[displayCurrency] : tokenFormat;
 
   return (
     <NumberFlow

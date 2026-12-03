@@ -6,6 +6,7 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { ProviderSvgIcon } from '@/components/ProviderIcon';
 import { StyledShareQrCode } from '@/components/ShareCardCarousel';
 import { formatTokens } from '@/lib/format';
+import { formatCurrencyRate } from '@/lib/currency';
 import { useCurrency } from '@/hooks/useCurrency';
 import { blobToDataUrl, copyShareCardPng, downloadShareCardPng } from '@/lib/share-card-image';
 import ioskeleyRegularUrl from '../assets/fonts/IoskeleyMono-Regular.woff2?url&inline';
@@ -261,7 +262,7 @@ function isBoolean(value: unknown): value is boolean {
 export function UsageReceipt() {
   const { snapshot } = useShareSnapshot();
   const { userName, avatarLarge } = useJuejinAuth();
-  const { currency, usdToCny, formatCost } = useCurrency();
+  const { currency, rate, rateFor, formatCost } = useCurrency();
   const name = userName?.trim() || '掘金用户';
   const svg = useRef<SVGSVGElement>(null);
   const id = useId();
@@ -745,12 +746,14 @@ export function UsageReceipt() {
                     {formatCost(summary.totalCostUsd)}
                   </text>
                   <text x="350" y="86" textAnchor="end" fontSize="11.5" fill={theme.inkSecondary}>
-                    {currency === 'CNY'
-                      ? `≈ ${usd.format(summary.totalCostUsd)}`
-                      : `≈ 人民币 ${compact.format(summary.totalCostUsd * usdToCny)} 元`}
+                    {currency === 'USD'
+                      ? `≈ 人民币 ${compact.format(summary.totalCostUsd * rateFor('CNY'))} 元`
+                      : `≈ ${usd.format(summary.totalCostUsd)}`}
                   </text>
                   <text x="350" y="102" textAnchor="end" fontSize="10.5" fill={theme.inkMuted}>
-                    API 等值估算 · 按 1 USD = {usdToCny} CNY 折算
+                    {currency === 'USD'
+                      ? 'API 等值估算'
+                      : `API 等值估算 · 按 1 USD = ${formatCurrencyRate(rate)} ${currency} 折算`}
                   </text>
                 </g>
 

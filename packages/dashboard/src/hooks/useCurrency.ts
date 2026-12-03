@@ -1,6 +1,8 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import {
+  getCurrencyOption,
   getCurrencyPreference,
+  getCurrencyRate,
   setCurrencyPreference,
   subscribeCurrency,
   type CurrencyCode,
@@ -23,6 +25,8 @@ export function useCurrency() {
     getCurrencyPreference,
   );
 
+  const option = getCurrencyOption(preference.currency);
+  const rate = getCurrencyRate(preference);
   const formatCost = useCallback(
     (value: number) => formatCostWith(preference, value),
     [preference],
@@ -34,15 +38,30 @@ export function useCurrency() {
   const setCurrency = useCallback((currency: CurrencyCode) => {
     setCurrencyPreference({ currency });
   }, []);
-  const setUsdToCny = useCallback((usdToCny: number) => {
-    setCurrencyPreference({ usdToCny });
-  }, []);
+  const setRate = useCallback((nextRate: number) => {
+    setCurrencyPreference({
+      rates: { ...preference.rates, [preference.currency]: nextRate },
+    });
+  }, [preference]);
+  const resetRate = useCallback(() => {
+    const rates = { ...preference.rates };
+    delete rates[preference.currency];
+    setCurrencyPreference({ rates });
+  }, [preference]);
+  const rateFor = useCallback(
+    (code: CurrencyCode) => getCurrencyRate(preference, code),
+    [preference],
+  );
 
   return {
     currency: preference.currency,
-    usdToCny: preference.usdToCny,
+    option,
+    rate,
+    rates: preference.rates,
     setCurrency,
-    setUsdToCny,
+    setRate,
+    resetRate,
+    rateFor,
     formatCost,
     formatCostCompact,
   };

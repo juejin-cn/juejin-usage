@@ -1,5 +1,7 @@
 import {
+  getCurrencyOption,
   getCurrencyPreference,
+  getCurrencyRate,
   type CurrencyPreference,
 } from './currency.ts';
 
@@ -10,13 +12,9 @@ export function formatTokensExact(n: number): string {
   return Math.round(n).toLocaleString();
 }
 
-function currencySymbol(currency: CurrencyPreference['currency']): string {
-  return currency === 'CNY' ? '¥' : '$';
-}
-
 function convertCost(preference: CurrencyPreference, usd: number): number {
   if (!Number.isFinite(usd)) return 0;
-  return preference.currency === 'CNY' ? usd * preference.usdToCny : usd;
+  return usd * getCurrencyRate(preference);
 }
 
 /** Formats a USD-priced estimate using the current display-currency preference. */
@@ -29,7 +27,8 @@ export function formatCostWith(
   preference: CurrencyPreference,
   usd: number,
 ): string {
-  return `${currencySymbol(preference.currency)}${convertCost(preference, usd).toFixed(2)}`;
+  const option = getCurrencyOption(preference.currency);
+  return `${option.symbol}${convertCost(preference, usd).toFixed(option.fractionDigits)}`;
 }
 
 /** Axis-tick friendly cost: whole units above 10, one decimal below. */
@@ -41,8 +40,10 @@ export function formatCostCompactWith(
   preference: CurrencyPreference,
   usd: number,
 ): string {
+  const option = getCurrencyOption(preference.currency);
   const amount = convertCost(preference, usd);
-  return `${currencySymbol(preference.currency)}${amount >= 10 ? amount.toFixed(0) : amount.toFixed(1)}`;
+  const digits = option.fractionDigits === 0 ? 0 : amount >= 10 ? 0 : 1;
+  return `${option.symbol}${amount.toFixed(digits)}`;
 }
 
 /** Raw USD formatter, kept for surfaces that intentionally quote USD amounts. */
