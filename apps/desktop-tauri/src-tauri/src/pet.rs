@@ -20,6 +20,7 @@ pub struct Preferences {
     pub notifications_enabled: bool,
     pub show_tray_usage: bool,
     pub tray_usage_mode: String,
+    pub tray_usage_style: String,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -38,6 +39,7 @@ impl Default for Preferences {
             notifications_enabled: false,
             show_tray_usage: false,
             tray_usage_mode: "both".into(),
+            tray_usage_style: "single".into(),
         }
     }
 }
@@ -71,6 +73,9 @@ impl PetState {
                 }
                 if !matches!(prefs.tray_usage_mode.as_str(), "both" | "tokens" | "cost") {
                     prefs.tray_usage_mode = defaults.tray_usage_mode;
+                }
+                if !matches!(prefs.tray_usage_style.as_str(), "single" | "compact") {
+                    prefs.tray_usage_style = defaults.tray_usage_style;
                 }
                 *self.prefs.lock().unwrap() = prefs;
             }
@@ -252,6 +257,7 @@ mod tests {
         let p = Preferences::default();
         assert!(!p.enabled);
         assert!(!p.notifications_enabled);
+        assert_eq!(p.tray_usage_style, "single");
         assert!(is_builtin(&p.selected_pet_id));
         assert!(!is_builtin("../../other"));
         let raw = serde_json::to_vec(&p).unwrap();
@@ -271,6 +277,7 @@ mod tests {
             .update(|p| {
                 p.show_tray_usage = true;
                 p.tray_usage_mode = "cost".into();
+                p.tray_usage_style = "compact".into();
                 p.enabled = true;
                 p.selected_pet_id = "click".into()
             })
@@ -280,6 +287,7 @@ mod tests {
         assert!(restored.snapshot().enabled);
         assert!(restored.snapshot().show_tray_usage);
         assert_eq!(restored.snapshot().tray_usage_mode, "cost");
+        assert_eq!(restored.snapshot().tray_usage_style, "compact");
         assert_eq!(restored.snapshot().selected_pet_id, "click");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -312,6 +320,7 @@ pub struct PetChanges {
     sync_feedback_duration_sec: Option<u64>,
     show_tray_usage: Option<bool>,
     tray_usage_mode: Option<String>,
+    tray_usage_style: Option<String>,
 }
 fn apply_changes(p: &mut Preferences, c: &PetChanges) -> Result<(), String> {
     if c.scale
@@ -330,6 +339,12 @@ fn apply_changes(p: &mut Preferences, c: &PetChanges) -> Result<(), String> {
             return Err("用量显示方式无效".into());
         }
         p.tray_usage_mode = v.clone();
+    }
+    if let Some(v) = &c.tray_usage_style {
+        if !matches!(v.as_str(), "single" | "compact") {
+            return Err("菜单栏用量样式无效".into());
+        }
+        p.tray_usage_style = v.clone();
     }
     if let Some(v) = c.show_tray_usage {
         p.show_tray_usage = v;
@@ -527,6 +542,14 @@ mod preference_tests {
             &mut prefs,
             &PetChanges {
                 selected_pet_id: Some("../pet".into()),
+                ..Default::default()
+            }
+        )
+        .is_err());
+        assert!(apply_changes(
+            &mut prefs,
+            &PetChanges {
+                tray_usage_style: Some("fancy".into()),
                 ..Default::default()
             }
         )

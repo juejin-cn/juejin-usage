@@ -7,6 +7,7 @@ mod native_daily;
 mod pet;
 mod sidecar;
 mod supervisor;
+mod tray_compact;
 mod tray_popover;
 mod updater;
 use serde::{Deserialize, Serialize};

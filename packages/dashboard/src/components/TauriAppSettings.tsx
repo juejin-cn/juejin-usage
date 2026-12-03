@@ -92,7 +92,7 @@ export function TauriAppSettings() {
               </Checkbox.Content>
             </Checkbox>
             {showTrayUsage && (
-              <div className="mt-2 max-w-xs pl-4">
+              <div className="mt-2 flex max-w-xs flex-col gap-2 pl-4">
                 <Select aria-label="菜单栏用量显示方式" isDisabled={trayDisabled}
                   value={prefs?.trayUsageMode ?? 'both'} variant="secondary"
                   onChange={value => {
@@ -110,6 +110,25 @@ export function TauriAppSettings() {
                       <ListBox.Item id="both" textValue="Token 和金额">Token 和金额<ListBox.ItemIndicator /></ListBox.Item>
                       <ListBox.Item id="tokens" textValue="仅 Token">仅 Token<ListBox.ItemIndicator /></ListBox.Item>
                       <ListBox.Item id="cost" textValue="仅金额">仅金额<ListBox.ItemIndicator /></ListBox.Item>
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+                <Select aria-label="菜单栏用量样式" isDisabled={trayDisabled}
+                  value={prefs?.trayUsageStyle ?? 'single'} variant="secondary"
+                  onChange={value => {
+                    if (value === 'single' || value === 'compact') {
+                      void updateTray({ trayUsageStyle: value });
+                    }
+                  }}>
+                  <Label>样式</Label>
+                  <Select.Trigger>
+                    <Select.Value>{({ selectedText }) => selectedText}</Select.Value>
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox aria-label="菜单栏用量样式列表">
+                      <ListBox.Item id="single" textValue="单行">单行<ListBox.ItemIndicator /></ListBox.Item>
+                      <ListBox.Item id="compact" textValue="双行紧凑">双行紧凑<ListBox.ItemIndicator /></ListBox.Item>
                     </ListBox>
                   </Select.Popover>
                 </Select>

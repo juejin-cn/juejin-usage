@@ -8,6 +8,8 @@ use tauri::{
 #[derive(Default)]
 pub struct UsageState {
     sequence: std::sync::atomic::AtomicU64,
+    /// True while the tray icon is a rendered compact capsule.
+    compact_icon: std::sync::atomic::AtomicBool,
     items: std::sync::Mutex<Vec<CheckMenuItem<tauri::Wry>>>,
 }
 #[derive(Default)]
@@ -182,21 +184,48 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         prefs.tray_usage_mode == "cost",
         None::<&str>,
     )?;
+    let usage_style_single = CheckMenuItem::with_id(
+        app,
+        "usage-style-single",
+        "单行",
+        cfg!(target_os = "macos"),
+        prefs.tray_usage_style != "compact",
+        None::<&str>,
+    )?;
+    let usage_style_compact = CheckMenuItem::with_id(
+        app,
+        "usage-style-compact",
+        "双行紧凑",
+        cfg!(target_os = "macos"),
+        prefs.tray_usage_style == "compact",
+        None::<&str>,
+    )?;
     *app.state::<UsageState>().items.lock().unwrap() = vec![
         usage_enabled.clone(),
         usage_both.clone(),
         usage_tokens.clone(),
         usage_cost.clone(),
+        usage_style_single.clone(),
+        usage_style_compact.clone(),
         pet_enabled.clone(),
         hawking.clone(),
         yoyo.clone(),
         click.clone(),
     ];
+    let usage_divider = PredefinedMenuItem::separator(app)?;
     let usage_menu = Submenu::with_items(
         app,
         "菜单栏用量",
         cfg!(target_os = "macos"),
-        &[&usage_enabled, &usage_both, &usage_tokens, &usage_cost],
+        &[
+            &usage_enabled,
+            &usage_both,
+            &usage_tokens,
+            &usage_cost,
+            &usage_divider,
+            &usage_style_single,
+            &usage_style_compact,
+        ],
     )?;
     let menu = Menu::with_items(
         app,
@@ -234,13 +263,20 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             "pet-open-settings" => {
                 open_settings(app, "pet");
             }
-            "usage-enabled" | "usage-both" | "usage-tokens" | "usage-cost" => {
+            "usage-enabled"
+            | "usage-both"
+            | "usage-tokens"
+            | "usage-cost"
+            | "usage-style-single"
+            | "usage-style-compact" => {
+                let id = event.id.as_ref();
                 let result = app.state::<crate::pet::PetState>().update(|prefs| {
-                    if event.id.as_ref() == "usage-enabled" {
+                    if id == "usage-enabled" {
                         prefs.show_tray_usage = !prefs.show_tray_usage;
+                    } else if let Some(style) = id.strip_prefix("usage-style-") {
+                        prefs.tray_usage_style = style.into();
                     } else {
-                        prefs.tray_usage_mode =
-                            event.id.as_ref().strip_prefix("usage-").unwrap().into();
+                        prefs.tray_usage_mode = id.strip_prefix("usage-").unwrap().into();
                     }
                 });
                 match result {
@@ -249,6 +285,9 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                         let _ = usage_both.set_checked(prefs.tray_usage_mode == "both");
                         let _ = usage_tokens.set_checked(prefs.tray_usage_mode == "tokens");
                         let _ = usage_cost.set_checked(prefs.tray_usage_mode == "cost");
+                        let _ = usage_style_single.set_checked(prefs.tray_usage_style != "compact");
+                        let _ =
+                            usage_style_compact.set_checked(prefs.tray_usage_style == "compact");
                         refresh_usage(app.clone());
                     }
                     Err(message) => {
@@ -536,6 +575,82 @@ fn usage_title(body: &serde_json::Value, mode: &str) -> String {
         _ => format!("{tokens} · {cost}"),
     }
 }
+#[cfg(target_os = "macos")]
+fn default_tray_icon() -> Option<tauri::image::Image<'static>> {
+    tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png")).ok()
+}
+
+#[cfg(target_os = "macos")]
+fn restore_default_icon<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    tray: &tauri::tray::TrayIcon<R>,
+) {
+    if app
+        .state::<UsageState>()
+        .compact_icon
+        .swap(false, std::sync::atomic::Ordering::SeqCst)
+    {
+        if let Some(icon) = default_tray_icon() {
+            let _ = tray.set_icon_with_as_template(Some(icon), true);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn clear_tray_usage(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray) = handle.tray_by_id("main") {
+            restore_default_icon(&handle, &tray);
+            let _ = tray.set_title(None::<&str>);
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn apply_single_line_usage(app: &tauri::AppHandle, title: String) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        // A menu change may have landed while the request was in flight.
+        let prefs = handle.state::<crate::pet::PetState>().snapshot();
+        if !prefs.show_tray_usage || prefs.tray_usage_style == "compact" {
+            return;
+        }
+        if let Some(tray) = handle.tray_by_id("main") {
+            restore_default_icon(&handle, &tray);
+            let _ = tray.set_title(Some(title));
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn apply_compact_usage(app: &tauri::AppHandle, lines: (String, String)) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let prefs = handle.state::<crate::pet::PetState>().snapshot();
+        if !prefs.show_tray_usage || prefs.tray_usage_style != "compact" {
+            return;
+        }
+        let Some(tray) = handle.tray_by_id("main") else {
+            return;
+        };
+        match crate::tray_compact::render_png(&lines.0, &lines.1) {
+            Ok(png) => match tauri::image::Image::from_bytes(&png) {
+                Ok(image) => {
+                    let _ = tray.set_title(None::<&str>);
+                    let _ = tray.set_icon_with_as_template(Some(image), true);
+                    handle
+                        .state::<UsageState>()
+                        .compact_icon
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                Err(error) => eprintln!("菜单栏紧凑图标解码失败: {error}"),
+            },
+            Err(error) => eprintln!("菜单栏紧凑样式渲染失败: {error}"),
+        }
+    });
+}
+
 pub(crate) fn refresh_usage(app: tauri::AppHandle) {
     let prefs = app.state::<crate::pet::PetState>().snapshot();
     let items = app.state::<UsageState>().items.lock().unwrap().clone();
@@ -544,6 +659,8 @@ pub(crate) fn refresh_usage(app: tauri::AppHandle) {
         prefs.tray_usage_mode == "both",
         prefs.tray_usage_mode == "tokens",
         prefs.tray_usage_mode == "cost",
+        prefs.tray_usage_style != "compact",
+        prefs.tray_usage_style == "compact",
         prefs.enabled,
         prefs.selected_pet_id == "hawking",
         prefs.selected_pet_id == "yoyo",
@@ -560,9 +677,7 @@ pub(crate) fn refresh_usage(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let prefs = app.state::<crate::pet::PetState>().snapshot();
         if !prefs.show_tray_usage {
-            if let Some(tray) = app.tray_by_id("main") {
-                let _ = tray.set_title(None::<&str>);
-            }
+            clear_tray_usage(&app);
             return;
         }
         let result = async {
@@ -595,16 +710,32 @@ pub(crate) fn refresh_usage(app: tauri::AppHandle) {
         }
         // Read preferences again: a delayed request must not undo a menu change.
         let prefs = app.state::<crate::pet::PetState>().snapshot();
-        if let Some(tray) = app.tray_by_id("main") {
-            let title = if !prefs.show_tray_usage {
-                String::new()
-            } else {
-                match result {
-                    Ok(body) => usage_title(&body["data"], &prefs.tray_usage_mode),
-                    Err(_) => "用量暂不可用".into(),
+        if !prefs.show_tray_usage {
+            clear_tray_usage(&app);
+            return;
+        }
+        let compact = prefs.tray_usage_style == "compact";
+        match result {
+            Ok(body) => {
+                if compact {
+                    apply_compact_usage(
+                        &app,
+                        crate::tray_compact::usage_lines(&body["data"], &prefs.tray_usage_mode),
+                    );
+                } else {
+                    apply_single_line_usage(
+                        &app,
+                        usage_title(&body["data"], &prefs.tray_usage_mode),
+                    );
                 }
-            };
-            let _ = tray.set_title(Some(title));
+            }
+            Err(_) => {
+                if compact {
+                    apply_compact_usage(&app, ("—".into(), "暂不可用".into()));
+                } else {
+                    apply_single_line_usage(&app, "用量暂不可用".into());
+                }
+            }
         }
     });
     #[cfg(not(target_os = "macos"))]

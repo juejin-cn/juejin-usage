@@ -44,4 +44,26 @@ debug = true
 strip = "none"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3", features = ["NSWindow"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = [
+    "NSWindow",
+    "NSImage",
+    "NSImageRep",
+    "NSBitmapImageRep",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSStringDrawing",
+    "NSFont",
+    "NSFontDescriptor",
+    "NSColor",
+    "NSAttributedString",
+    "objc2-core-foundation",
+] }
+objc2-foundation = { version = "0.3", features = [
+    "NSAttributedString",
+    "NSData",
+    "NSDictionary",
+    "NSGeometry",
+    "NSObject",
+    "NSString",
+] }
