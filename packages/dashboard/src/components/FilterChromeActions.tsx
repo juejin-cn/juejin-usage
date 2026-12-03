@@ -19,6 +19,7 @@ import { TauriUpdateAction } from '@/components/TauriUpdateAction';
 import { WeChatSupportTrigger } from '@/components/WeChatSupportTrigger';
 import { useInstallGuideUi } from '@/hooks/InstallGuideUiContext';
 import { fetchConfig, isCliBackend, triggerSync } from '@/lib/api';
+import { hasAgentRouter } from '@/lib/agent-router';
 import { GITHUB_REPO_URL } from '@/lib/downloads';
 import { openJuejinLogin } from '@/lib/juejin-client-link';
 import {
@@ -226,11 +227,13 @@ export function FilterChromeActions() {
               void refreshData();
             }}
           />
-          <ChromeAction
-            icon={<Gear className="size-4" />}
-            label="设置"
-            onPress={() => dispatchOpenSettings()}
-          />
+          {!hasAgentRouter() && (
+            <ChromeAction
+              icon={<Gear className="size-4" />}
+              label="设置"
+              onPress={() => dispatchOpenSettings()}
+            />
+          )}
         </>
       ) : null}
       {cliBackend && <ThemeToggle />}

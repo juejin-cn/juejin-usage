@@ -1,5 +1,6 @@
 import { GatewayRequestLogs } from './GatewayRequestLogs';
 import { GatewayLoadingSkeleton } from './GatewayLoadingSkeleton';
+import { PanelHeaderPortal } from './PanelHeaderSlotContext';
 import { PanelTabs } from './PanelTabs';
 import { GatewayProviderDetails } from './GatewayProviderDetails';
 import { compareGatewayProviderPriority, groupChannels, isVisibleGatewayProvider } from '@/lib/gateway-channels';
@@ -36,16 +37,17 @@ function ChannelChip({ children, color = 'default' }: {
     success: 'bg-success-soft text-success-soft-foreground',
     warning: 'bg-warning-soft text-warning-soft-foreground',
   };
-  return <Chip variant="soft" color={color} className={`h-5 shrink-0 whitespace-nowrap rounded-full px-1.5 py-0 text-[11px] leading-5 ${colors[color]}`}>
+  return <Chip variant="soft" color={color} className={`h-5 shrink-0 whitespace-nowrap rounded-full px-1.5 py-0 text-xs leading-5 ${colors[color]}`}>
     <Chip.Label className="px-0 font-normal">{children}</Chip.Label>
   </Chip>;
 }
 
 const COMMON_GATEWAY_PRESETS = new Set(CHANNEL_CATALOG.map(channel => channel.id as string));
 
-export function AIGatewayCard() {
+export function AIGatewayCard({ active = true }: { active?: boolean } = {}) {
   const supported = hasAgentRouter();
   const [initialLoading, setInitialLoading] = useState(supported);
+  const hasLoadedRef = useRef(false);
   const [showLogs, setShowLogs] = useState(false);
   const [testing, setTesting] = useState(false);
   const [snapshot, setSnapshot] = useState<AgentRouterSnapshot | null>(null);
@@ -72,21 +74,22 @@ export function AIGatewayCard() {
     return next;
   }, []);
   useEffect(() => {
-    if (!supported) return;
+    if (!supported || !active) return;
     let disposed = false;
-    const revealAfter = performance.now() + 350;
+    const revealAfter = hasLoadedRef.current ? 0 : performance.now() + 350;
     const poll = async () => {
       if (lock.current) return;
       const requestedRevision = revision.current;
       try {
         const next = await routerRequest<AgentRouterSnapshot>();
-        // Avoid flashing a skeleton for fast local responses on panel entry.
-        const remaining = revealAfter - performance.now();
+        // Avoid flashing a skeleton for fast local responses on initial panel entry.
+        const remaining = revealAfter > 0 ? revealAfter - performance.now() : 0;
         if (remaining > 0) await new Promise<void>(resolve => window.setTimeout(resolve, remaining));
         if (!disposed && requestedRevision === revision.current && !lock.current) {
+          hasLoadedRef.current = true;
           setSnapshot(next); setError(null); setInitialLoading(false);
         }
-      } catch (e) { if (!disposed && requestedRevision === revision.current && !lock.current) { setInitialLoading(false); setError(String(e instanceof Error ? e.message : e)); } }
+      } catch (e) { if (!disposed && requestedRevision === revision.current && !lock.current) { hasLoadedRef.current = true; setInitialLoading(false); setError(String(e instanceof Error ? e.message : e)); } }
     };
     void poll();
     const timer = window.setInterval(() => {
@@ -102,7 +105,7 @@ export function AIGatewayCard() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [supported]);
+  }, [supported, active]);
 
   async function run(action: () => Promise<void>, minimumPendingMs = 0) {
     if (lock.current) return;
@@ -293,7 +296,7 @@ export function AIGatewayCard() {
         </div>
         <div className="mt-2 grid gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1">
-            {provider.enabled && !status?.ready && provider.auth.kind !== 'env' ? <Button size="sm" variant="ghost" className="pointer-events-auto h-5 min-w-0 shrink-0 whitespace-nowrap px-1.5 text-[11px] text-accent" isDisabled={busy || !running} onPress={() => loginTool(provider)}>{authorizing ? '继续登录' : '登录'}</Button> : <ChannelChip color={!provider.enabled ? 'default' : status?.ready ? 'success' : authorizing ? 'warning' : 'default'}>{!provider.enabled ? '已停用' : status?.ready ? '已就绪' : authorizing ? '等待授权' : '未连接'}</ChannelChip>}
+            {provider.enabled && !status?.ready && provider.auth.kind !== 'env' ? <Button size="sm" variant="ghost" className="pointer-events-auto h-5 min-w-0 shrink-0 whitespace-nowrap px-1.5 text-xs text-accent" isDisabled={busy || !running} onPress={() => loginTool(provider)}>{authorizing ? '继续登录' : '登录'}</Button> : <ChannelChip color={!provider.enabled ? 'default' : status?.ready ? 'success' : authorizing ? 'warning' : 'default'}>{!provider.enabled ? '已停用' : status?.ready ? '已就绪' : authorizing ? '等待授权' : '未连接'}</ChannelChip>}
             <ChannelChip>{new Set(accounts.flatMap(p => p.models)).size} 个模型</ChannelChip>
             <ChannelChip>{provider.auth.kind === 'env' ? 'API Key' : provider.auth.kind === 'subscription' ? ({ browser: (status?.subscription?.authType ?? CHANNEL_CATALOG.find(p => p.id === provider.preset)?.methods[0]?.type) === 'api' ? 'API Key' : 'OAuth', desktop: '本机登录', env: 'API Key', 'pat-env': 'PAT' })[provider.auth.method] : 'OAuth'}</ChannelChip>
           </div>
@@ -304,28 +307,40 @@ export function AIGatewayCard() {
     </Card>;
   }
 
+  const headerActions = (
+    <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+      <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm text-muted" role="status" aria-live="polite">
+        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${switching ? 'bg-warning' : running ? 'bg-success' : 'bg-muted'}`} />
+        {initialLoading ? '正在连接…' : switching ? (restarting ? '正在重启…' : toggleTarget === true ? '正在启动…' : '正在停止…') : running ? '网关运行中' : '未启动'}
+      </span>
+      {supported ? <Button size="sm" variant="ghost" onPress={() => setShowLogs(true)}>请求日志</Button> : null}
+      {supported ? <Button size="sm" variant="outline" isDisabled={!ready} onPress={openPicker}><Plus className="size-4" />添加供应商</Button> : null}
+      <ButtonGroup size="sm" aria-label="网关操作">
+        {running ? <Button isIconOnly size="sm" variant="danger-soft" aria-label="重启网关" aria-busy={restarting} isDisabled={!ready || switching} onPress={() => void restartGateway()}>
+          <ArrowsRotateLeft aria-hidden="true" className={`size-4 ${restarting ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+        </Button> : null}
+        <Button isIconOnly={running} size="sm" variant={running ? 'danger-soft' : 'primary'} className={running ? undefined : 'bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600'} aria-label={toggleTarget !== null ? (toggleTarget ? '正在启动网关' : '正在停止网关') : running ? '停止网关' : '启动网关'} aria-busy={toggleTarget !== null} isDisabled={!supported || !ready || switching} onPress={() => void toggle(!running)}>
+          {toggleTarget !== null ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : running ? <StopFill aria-hidden="true" className="size-4" /> : <LocationArrowFill aria-hidden="true" className="size-4" />}
+          {!running ? (toggleTarget === true ? '启动中…' : '启动') : null}
+        </Button>
+      </ButtonGroup>
+    </div>
+  );
+
   return (
     <>
       <section className="min-w-0" aria-label="网关" aria-busy={initialLoading}>
-        <header className="mb-5 flex min-h-8 flex-wrap items-center justify-between gap-2">
-          <PanelTabs />
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-            <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm text-muted" role="status" aria-live="polite">
-              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${switching ? 'bg-warning' : running ? 'bg-success' : 'bg-muted'}`} />
-              {initialLoading ? '正在连接…' : switching ? (restarting ? '正在重启…' : toggleTarget === true ? '正在启动…' : '正在停止…') : running ? '网关运行中' : '未启动'}
-            </span>
-            {supported ? <Button size="sm" variant="ghost" onPress={() => setShowLogs(true)}>请求日志</Button> : null}            {supported ? <Button size="sm" variant="outline" isDisabled={!ready} onPress={openPicker}><Plus className="size-4" />添加供应商</Button> : null}
-            <ButtonGroup size="sm" aria-label="网关操作">
-              {running ? <Button isIconOnly size="sm" variant="danger-soft" aria-label="重启网关" aria-busy={restarting} isDisabled={!ready || switching} onPress={() => void restartGateway()}>
-                <ArrowsRotateLeft aria-hidden="true" className={`size-4 ${restarting ? 'animate-spin motion-reduce:animate-none' : ''}`} />
-              </Button> : null}
-              <Button isIconOnly={running} size="sm" variant={running ? 'danger-soft' : 'primary'} className={running ? undefined : 'bg-blue-600 text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600'} aria-label={toggleTarget !== null ? (toggleTarget ? '正在启动网关' : '正在停止网关') : running ? '停止网关' : '启动网关'} aria-busy={toggleTarget !== null} isDisabled={!supported || !ready || switching} onPress={() => void toggle(!running)}>
-                {toggleTarget !== null ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : running ? <StopFill aria-hidden="true" className="size-4" /> : <LocationArrowFill aria-hidden="true" className="size-4" />}
-                {!running ? (toggleTarget === true ? '启动中…' : '启动') : null}
-              </Button>
-            </ButtonGroup>
-          </div>
-        </header>
+        <PanelHeaderPortal
+          active={active}
+          fallback={
+            <header className="sticky top-0 z-30 -mx-4 mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2 bg-background px-4 py-2.5 [transform:translateZ(0)] sm:-mx-6 sm:px-6 md:-mx-12 md:px-12">
+              <PanelTabs />
+              {headerActions}
+            </header>
+          }
+        >
+          {headerActions}
+        </PanelHeaderPortal>
         <div className="grid gap-4">
           {!supported ? <p className="text-sm text-muted">路由网关在 Tauri 客户端中提供。</p> : <>
             {snapshot?.archive?.error ? <p role="alert" className="text-sm text-warning">请求日志：{routerErrorMessage(snapshot.archive.error)}</p> : null}
@@ -335,7 +350,7 @@ export function AIGatewayCard() {
               busy={busy || switching} onSaveNetwork={saveNetwork} onTest={() => setTesting(true)} /></div> : null}
             {initialLoading ? <GatewayLoadingSkeleton /> : !snapshot ? null : <>
               <div className="panel-fade-in grid gap-2.5">
-                <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5">
+                <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {visibleSuppliers.map(renderSupplierEntry)}
                 </div>
                 {moreSuppliers.length ? <Accordion hideSeparator defaultExpandedKeys={[]} className="min-w-0">
@@ -348,7 +363,7 @@ export function AIGatewayCard() {
                     </Accordion.Heading>
                     <Accordion.Panel>
                       <Accordion.Body className="px-0 pt-1">
-                        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5">
+                        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 gap-2.5">
                           {moreSuppliers.map(renderSupplierEntry)}
                         </div>
                       </Accordion.Body>

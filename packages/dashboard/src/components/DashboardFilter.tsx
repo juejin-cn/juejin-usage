@@ -1,11 +1,13 @@
+import { PanelHeaderPortal } from './PanelHeaderSlotContext';
 import { PanelTabs } from './PanelTabs';
-import { type ComponentType, startTransition, useMemo, useOptimistic } from 'react';
-import { Xmark } from '@gravity-ui/icons';
+import { type ComponentType, startTransition, useMemo, useOptimistic, useState } from 'react';
+import { Check, ChevronDown, Magnifier, Xmark } from '@gravity-ui/icons';
 import {
   Button,
   ButtonGroup,
   Label,
   ListBox,
+  Popover,
   Select,
   Tabs,
 } from '@heroui/react';
@@ -13,6 +15,7 @@ import { FilterChromeActions } from '@/components/FilterChromeActions';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import { sourceLabel } from '@/lib/tokens';
+import { cn } from '@/lib/utils';
 
 export type DashboardRange = 'today' | 'last-7-days' | 'last-30-days' | 'last-90-days';
 
@@ -45,6 +48,7 @@ export function DashboardFilter({
   selectedTools,
   onToolsChange,
   disabled = false,
+  active = true,
   RangeControl = DefaultRangeControl,
 }: {
   value: DashboardRange;
@@ -55,6 +59,8 @@ export function DashboardFilter({
   onToolsChange: (sources: string[]) => void;
   /** When true, ignore range/tool changes (e.g. while local range sync runs). */
   disabled?: boolean;
+  /** Whether the owning dashboard panel is currently visible in a keep-alive shell. */
+  active?: boolean;
   RangeControl?: ComponentType<DashboardRangeControlProps>;
 }) {
   // Commit the indicator first; the dashboard can render at transition priority.
@@ -72,9 +78,8 @@ export function DashboardFilter({
     [tools],
   );
 
-  return (
-    <div className="mb-5 flex min-w-0 select-none flex-wrap items-center gap-2" aria-label="筛选条件">
-      <PanelTabs />
+  const controls = (
+    <>
       <RangeControl disabled={disabled} value={selectedRange} onChange={handleRangeChange} />
 
       {/* Always reserve the tools slot so Tabs don't shift when tools appear/vanish. */}
@@ -94,7 +99,24 @@ export function DashboardFilter({
       <div className="ml-auto shrink-0">
         <FilterChromeActions />
       </div>
-    </div>
+    </>
+  );
+
+  return (
+    <PanelHeaderPortal
+      active={active}
+      fallback={
+        <div
+          className="sticky top-0 z-30 -mx-4 mb-3 flex min-w-0 select-none flex-wrap items-center gap-2 bg-background px-4 py-2.5 [transform:translateZ(0)] sm:-mx-6 sm:px-6 md:-mx-12 md:px-12"
+          aria-label="筛选条件"
+        >
+          <PanelTabs />
+          {controls}
+        </div>
+      }
+    >
+      {controls}
+    </PanelHeaderPortal>
   );
 }
 
@@ -173,7 +195,7 @@ function RangeSelect({
   );
 }
 
-/** The dashboard's single, compact multi-select entry point for tools. */
+/** The dashboard's single, compact searchable multi-select entry point for tools. */
 export function ToolChannelSelect({
   tools,
   selectedTools,
@@ -183,83 +205,160 @@ export function ToolChannelSelect({
   selectedTools: string[];
   onChange: (sources: string[]) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+
   const availableSources = useMemo(
     () => new Set(tools.map((tool) => tool.source)),
     [tools],
   );
-  const value = selectedTools.filter((source) => availableSources.has(source));
+  const value = useMemo(
+    () => selectedTools.filter((source) => availableSources.has(source)),
+    [availableSources, selectedTools],
+  );
+  const selectedSet = useMemo(() => new Set(value), [value]);
   const hasSelection = value.length > 0;
+  const singleSelectedTool =
+    value.length === 1 ? tools.find((tool) => tool.source === value[0]) : undefined;
+
+  const trimmedQuery = query.trim().toLowerCase();
+  const filteredTools = useMemo(() => {
+    if (!trimmedQuery) return tools;
+    return tools.filter((tool) => {
+      const label = sourceLabel(tool.source).toLowerCase();
+      return label.includes(trimmedQuery) || tool.source.toLowerCase().includes(trimmedQuery);
+    });
+  }, [tools, trimmedQuery]);
+
+  const toggleSource = (source: string) => {
+    const next = new Set(value);
+    if (next.has(source)) next.delete(source);
+    else next.add(source);
+    onChange([...next]);
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) setQuery('');
+  };
 
   return (
     <ButtonGroup className="shrink-0">
-      <Select
-        aria-label="筛选渠道"
-        className="w-fit max-w-52 text-xs"
-        selectionMode="multiple"
-        value={value}
-        variant="secondary"
-        onChange={(keys) => {
-          const next = Array.isArray(keys)
-            ? keys.map(String)
-            : keys == null
-              ? []
-              : [String(keys)];
-          onChange(next.filter((source) => availableSources.has(source)));
-        }}
-      >
-        <Label className="sr-only">渠道</Label>
-        <Select.Trigger
-          className={`${FILTER_CONTROL_HEIGHT} !w-fit !min-w-28 max-w-52 ps-4 pe-10 !text-xs font-normal ${
-            hasSelection ? '!rounded-r-none' : '!rounded-full'
-          }`}
+      <Popover isOpen={open} onOpenChange={handleOpenChange}>
+        <Button
+          aria-label="筛选工具"
+          className={cn(
+            `${FILTER_CONTROL_HEIGHT} !w-fit !min-w-0 max-w-52 items-center gap-1.5 !text-xs font-normal`,
+            hasSelection ? '!rounded-l-full !rounded-r-none ps-3 pe-2.5' : '!rounded-full px-3',
+          )}
+          size="sm"
+          variant="tertiary"
         >
-          <Select.Value className="min-w-0 max-w-40 !text-xs">
-            {({ state }) => {
-              const selected = state.selectedItems
-                .map((item) => tools.find((tool) => tool.source === item.key))
-                .filter((tool): tool is DashboardToolUsageRow => Boolean(tool));
-              if (selected.length === 0) return '全部渠道';
-              if (selected.length > 1) return `已选 ${selected.length} 个渠道`;
+          <span className="flex min-w-0 items-center gap-1.5 truncate">
+            {singleSelectedTool ? (
+              <>
+                <ProviderIcon provider={singleSelectedTool.source} size={15} />
+                <span className="truncate">{sourceLabel(singleSelectedTool.source)}</span>
+              </>
+            ) : hasSelection ? (
+              `已选 ${value.length} 个工具`
+            ) : (
+              '全部工具'
+            )}
+          </span>
+          {!hasSelection && (
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                'size-3.5 shrink-0 text-muted transition-transform duration-150',
+                open && 'rotate-180',
+              )}
+            />
+          )}
+        </Button>
 
-              const [tool] = selected;
-              return tool ? (
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <ProviderIcon provider={tool.source} size={18} />
-                  <span className="truncate">{sourceLabel(tool.source)}</span>
-                </span>
-              ) : '全部渠道';
-            }}
-          </Select.Value>
-          <Select.Indicator className="size-3.5 text-muted" />
-        </Select.Trigger>
-        <Select.Popover
-          className="w-50 rounded-xl bg-surface shadow-md"
+        <Popover.Content
+          className="w-60 rounded-xl border border-border/60 bg-overlay p-0 text-overlay-foreground shadow-surface"
           placement="bottom start"
         >
-          <ListBox aria-label="渠道列表" selectionMode="multiple">
-            {tools.map((tool) => (
-              <ListBox.Item
-                className="py-1 rounded-lg px-1.5 text-xs gap-2!"
-                id={tool.source}
-                key={tool.source}
-                textValue={sourceLabel(tool.source)}
-              >
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-md ">
-                  <ProviderIcon provider={tool.source} size={18} />
-                </span>
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {sourceLabel(tool.source)}
-                </span>
-                <ListBox.ItemIndicator />
-              </ListBox.Item>
-            ))}
-          </ListBox>
-        </Select.Popover>
-      </Select>
+          <Popover.Dialog className="flex flex-col p-0 outline-none">
+            <Popover.Heading className="sr-only">筛选工具</Popover.Heading>
+            <div className="relative m-2 shrink-0">
+              <input
+                aria-label="搜索工具"
+                autoFocus
+                className="h-8 w-full rounded-lg border border-border bg-surface px-2.5 pr-8 text-sm text-foreground placeholder:text-muted focus:border-accent"
+                placeholder="搜索工具"
+                type="text"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <Magnifier
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2.5 top-2 size-4 text-muted"
+              />
+            </div>
+
+            <div
+              aria-label="工具筛选列表"
+              className="max-h-64 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]"
+              role="listbox"
+            >
+              {!trimmedQuery && (
+                <button
+                  aria-selected={!hasSelection}
+                  className={cn(
+                    'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-surface-secondary',
+                    !hasSelection && 'bg-surface-secondary/70 text-foreground',
+                  )}
+                  role="option"
+                  type="button"
+                  onClick={() => {
+                    onChange([]);
+                    handleOpenChange(false);
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">全部工具</span>
+                </button>
+              )}
+
+              {filteredTools.length === 0 ? (
+                <p className="py-6 text-center text-xs text-muted">没有匹配的工具</p>
+              ) : (
+                filteredTools.map((tool) => {
+                  const isSelected = selectedSet.has(tool.source);
+                  return (
+                    <button
+                      aria-selected={isSelected}
+                      className={cn(
+                        'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-surface-secondary',
+                        isSelected && 'bg-surface-secondary/80 text-foreground',
+                      )}
+                      key={tool.source}
+                      role="option"
+                      type="button"
+                      onClick={() => toggleSource(tool.source)}
+                    >
+                      <ProviderIcon className="shrink-0" provider={tool.source} size={16} />
+                      <span className="min-w-0 flex-1 truncate">
+                        {sourceLabel(tool.source)}
+                      </span>
+                      {isSelected ? (
+                        <Check aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
+                      ) : null}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </Popover.Dialog>
+        </Popover.Content>
+      </Popover>
+
       {hasSelection ? (
         <Button
-          aria-label="清空渠道筛选"
-          className={`${FILTER_CONTROL_HEIGHT} !w-8 !min-w-8 !rounded-l-none !rounded-r-full p-0`}
+          aria-label="清空工具筛选"
+          className={`${FILTER_CONTROL_HEIGHT} !w-fit !min-w-0 !rounded-l-none !rounded-r-full ps-2 pe-2.5`}
           size="sm"
           variant="tertiary"
           onPress={() => onChange([])}

@@ -1,5 +1,5 @@
 import { SubscriptionUsageGrid } from '@/components/SubscriptionUsageGrid';
-import { type ComponentType, startTransition, useEffect, useMemo, useState } from 'react';
+import { type ComponentType, memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Xmark } from '@gravity-ui/icons';
 import { Button, Chip } from '@heroui/react';
 import {
@@ -10,14 +10,12 @@ import {
 } from '@/components/DashboardFilter';
 import { DashboardLoadingSkeleton } from '@/components/DashboardLoadingSkeleton';
 import { DashboardOverviewCard } from '@/components/DashboardOverviewCard';
-import { DashboardRangeSyncOverlay } from '@/components/DashboardRangeSyncOverlay';
 import { DailyUsageTrendCard } from '@/components/DailyUsageTrendCard';
 import { TokenUsageTrendCard } from '@/components/TokenUsageTrendCard';
 // 分时热力图：暂时注释，保留组件便于以后恢复
 // import { HourlyActivityHeatmap } from '@/components/HourlyActivityHeatmap';
 import { StatusBanner } from '@/components/StatusBanner';
 import { ProjectUsagePanel } from '@/components/ProjectUsagePanel';
-import { ToolModelUsagePanel } from '@/components/ToolModelUsagePanel';
 import { UsageDistributionCard } from '@/components/UsageDistributionCard';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
@@ -45,6 +43,34 @@ const SHARE_RANGE_LABELS: Record<DashboardRange, string> = {
   'last-90-days': '近 90 天',
 };
 
+const MemoTokenUsageTrendCard = memo(TokenUsageTrendCard);
+const MemoDailyUsageTrendCard = memo(DailyUsageTrendCard);
+const MemoProjectUsagePanel = memo(ProjectUsagePanel);
+const MemoUsageDistributionCard = memo(UsageDistributionCard);
+
+/**
+ * Stagger heavy below-the-fold modules after range/filter switches so top KPI
+ * NumberFlow animations get uninterrupted frame budget. Initial load commits immediately.
+ */
+function useStagedValue<T>(value: T, delayMs: number, immediate: boolean): T {
+  const [staged, setStaged] = useState(value);
+  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    if (immediate || !initializedRef.current) {
+      if (!immediate) initializedRef.current = true;
+      setStaged(value);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      startTransition(() => setStaged(value));
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, delayMs, immediate]);
+
+  return staged;
+}
+
 /**
  * Tabs `range` updates immediately; data fetch waits until after paint so
  * selected background + label colors can commit without contending with I/O.
@@ -63,7 +89,13 @@ function useDeferredDashboardRange(range: DashboardRange): DashboardRange {
 }
 
 /** HeroUI dashboard backed by the same usage dataset as the root route. */
-export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<DashboardRangeControlProps> } = {}) {
+export function DashboardPage({
+  RangeControl,
+  active = true,
+}: {
+  RangeControl?: ComponentType<DashboardRangeControlProps>;
+  active?: boolean;
+} = {}) {
   const [range, setRange] = useLocalStorage<DashboardRange>(
     'tud.dashboardRange',
     'last-7-days',
@@ -90,6 +122,13 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     ? selectedTools.map(sourceLabel).join('、')
     : '全部工具';
   const showProjectDistribution = isCliBackend();
+  const belowMetricsNode = useMemo(
+    () =>
+      isCliBackend() ? (
+        <SubscriptionUsageGrid className="mt-4 grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 [&>*]:order-3 [&>*]:self-stretch [&>[data-metric-count='3']]:order-1 [&>[data-metric-count='2']]:order-2" />
+      ) : null,
+    [],
+  );
 
   useEffect(() => {
     const available = new Set(view.toolModelUsage.map((row) => row.source));
@@ -240,9 +279,72 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     visibleToolRows,
   ]);
 
-  const handleSelectDate = (date: string) => {
+  // Keep heatmap array reference stable across range switches when its content didn't change,
+  // so the 364-tile HeatmapSection never re-renders during KPI NumberFlow rolls.
+  const stableHeatmapRef = useRef<{ key: string; days: typeof visibleHeatmapDays }>({
+    key: '',
+    days: visibleHeatmapDays,
+  });
+  const heatmapFingerprint = useMemo(() => {
+    const first = visibleHeatmapDays[0];
+    const last = visibleHeatmapDays[visibleHeatmapDays.length - 1];
+    let total = 0;
+    for (let i = 0; i < visibleHeatmapDays.length; i++) {
+      total += visibleHeatmapDays[i]!.tokens;
+    }
+    return `${visibleHeatmapDays.length}:${first?.date ?? ''}:${last?.date ?? ''}:${total}`;
+  }, [visibleHeatmapDays]);
+  const stableHeatmapDays = useMemo(() => {
+    if (stableHeatmapRef.current.key === heatmapFingerprint) {
+      return stableHeatmapRef.current.days;
+    }
+    stableHeatmapRef.current = { key: heatmapFingerprint, days: visibleHeatmapDays };
+    return visibleHeatmapDays;
+  }, [heatmapFingerprint, visibleHeatmapDays]);
+
+  const stableModelRowsRef = useRef<{ key: string; rows: typeof visibleModelRows }>({
+    key: '',
+    rows: visibleModelRows,
+  });
+  const modelRowsFingerprint = useMemo(
+    () =>
+      `${visibleModelRows.length}:${visibleModelRows
+        .slice(0, 6)
+        .map((r) => `${r.source}:${r.model}:${r.tokens}`)
+        .join('|')}`,
+    [visibleModelRows],
+  );
+  const stableModelRows = useMemo(() => {
+    if (stableModelRowsRef.current.key === modelRowsFingerprint) {
+      return stableModelRowsRef.current.rows;
+    }
+    stableModelRowsRef.current = { key: modelRowsFingerprint, rows: visibleModelRows };
+    return visibleModelRows;
+  }, [modelRowsFingerprint, visibleModelRows]);
+
+  const chartStageInput = useMemo(
+    () => ({
+      trendRows: visibleTrendRows,
+      dayScoped,
+      isHourly,
+      rangeDays: DASHBOARD_RANGE_DAYS[range],
+    }),
+    [dayScoped, isHourly, range, visibleTrendRows],
+  );
+  // Stagger one heavy module per frame slot so no single frame exceeds 16.7ms:
+  // Stage 0 (0ms): 4 KPI NumberFlow cards
+  // Stage 1 (+240ms): TokenUsageTrendCard
+  // Stage 2 (+340ms): DailyUsageTrendCard
+  // Stage 3 (+440ms): ProjectUsagePanel
+  // Stage 4 (+520ms): Tool & Model UsageDistributionCards
+  const tokenChartStage = useStagedValue(chartStageInput, 240, loading);
+  const dailyChartStage = useStagedValue(chartStageInput, 340, loading);
+  const projectStage = useStagedValue(visibleProjectRows, 440, loading);
+  const distributionStage = useStagedValue(visibleDistributions, 520, loading);
+
+  const handleSelectDate = useCallback((date: string) => {
     setSelectedDate((current) => (current === date ? null : date));
-  };
+  }, []);
 
   return (
     <div
@@ -251,6 +353,7 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     >
       <DashboardFilter
         RangeControl={RangeControl}
+        active={active}
         selectedTools={selectedTools}
         tools={view.toolModelUsage}
         value={range}
@@ -283,23 +386,16 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
       )}
 
       {loading ? (
-        <div className="relative isolate min-h-48">
-          <DashboardRangeSyncOverlay visible />
-          <DashboardLoadingSkeleton />
-        </div>
+        <DashboardLoadingSkeleton />
       ) : (
-        <div className="relative isolate min-h-48">
-          <DashboardRangeSyncOverlay visible={refreshing} />
+        <div className="panel-fade-in relative isolate min-h-48">
           <DashboardOverviewCard
-            belowMetrics={<>
-              {isCliBackend() ? <SubscriptionUsageGrid className="mt-4 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 [&>*]:order-3 [&>*]:self-stretch [&>[data-metric-count='3']]:order-1 [&>[data-metric-count='2']]:order-2" />
-              : null}
-            </>}
-            heatmapDays={visibleHeatmapDays}
+            belowMetrics={belowMetricsNode}
+            heatmapDays={stableHeatmapDays}
             metricTrendPeriodLabel={metricTrendPeriodLabel}
             metricTrendRows={metricTrendRows}
             metricTrends={visibleMetricTrends}
-            modelRows={visibleModelRows}
+            modelRows={stableModelRows}
             onSelectDate={handleSelectDate}
             selectedDate={selectedDate}
             showLocalMetrics={isCliBackend()}
@@ -308,27 +404,29 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
 
           <section
             aria-label="用量图表"
-            className="mt-4 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2"
+            className="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2"
           >
-            <TokenUsageTrendCard
-              dailyRows={visibleTrendRows.dailyRows}
-              dayScoped={dayScoped}
-              hourly={isHourly}
-              hourlyRows={visibleTrendRows.hourlyRows}
+            <MemoTokenUsageTrendCard
+              dailyRows={tokenChartStage.trendRows.dailyRows}
+              dayScoped={tokenChartStage.dayScoped}
+              hourly={tokenChartStage.isHourly}
+              hourlyRows={tokenChartStage.trendRows.hourlyRows}
             />
-            <DailyUsageTrendCard
-              dayScoped={dayScoped}
-              hourly={isHourly}
-              hourlyRows={visibleTrendRows.hourlyRows}
-              rangeDays={DASHBOARD_RANGE_DAYS[range]}
-              rows={visibleTrendRows.dailyRows}
+            <MemoDailyUsageTrendCard
+              dayScoped={dailyChartStage.dayScoped}
+              hourly={dailyChartStage.isHourly}
+              hourlyRows={dailyChartStage.trendRows.hourlyRows}
+              rangeDays={dailyChartStage.rangeDays}
+              rows={dailyChartStage.trendRows.dailyRows}
             />
             {/* 分时活跃热力图：按天热力图已并入概览大卡片，此处注释便于以后恢复
             <HourlyActivityHeatmap rows={data.hourlyUsage} />
             */}
-            <ToolModelUsagePanel rows={visibleToolRows} />
             {showProjectDistribution && (
-              <ProjectUsagePanel rows={visibleProjectRows} />
+              <MemoProjectUsagePanel
+                className="md:col-span-2"
+                rows={projectStage}
+              />
             )}
             {/* 终端分布：暂无真实 API，先隐藏 mock 占位
             <UsageDistributionCard
@@ -337,14 +435,16 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
               title="终端分布"
             />
             */}
-            <UsageDistributionCard
+            <MemoUsageDistributionCard
+              category="工具"
               description="按编程工具与 Agent 查看用量占比"
-              rows={visibleDistributions.tools}
+              rows={distributionStage.tools}
               title="工具分布"
             />
-            <UsageDistributionCard
+            <MemoUsageDistributionCard
+              category="模型"
               description="按模型查看 Token 与费用占比"
-              rows={visibleDistributions.models}
+              rows={distributionStage.models}
               title="模型分布"
             />
           </section>

@@ -39,13 +39,41 @@ import {
   type SettingsTabId,
 } from '@/lib/shell-events';
 
-const TAB_ITEMS: { id: SettingsTabId; label: string }[] = [
-  { id: 'sync', label: '云端同步' },
-  { id: 'subscription', label: '订阅' },
-  { id: 'pet', label: '桌宠' },
-  { id: 'app', label: '应用' },
-  { id: 'about', label: '关于' },
+import {
+  ArrowsRotateRight,
+  CircleInfo,
+  CreditCard,
+  Gear,
+  Heart,
+} from '@gravity-ui/icons';
+import { cn } from '@/lib/utils';
+
+const TAB_ITEMS: {
+  id: SettingsTabId;
+  label: string;
+  description: string;
+}[] = [
+  { id: 'sync', label: '云端同步', description: '管理掘金账号关联、云端上报与本地数据校准' },
+  { id: 'subscription', label: '订阅卡片', description: '选择概览页中展示的订阅额度渠道' },
+  { id: 'pet', label: '桌面宠物', description: '自定义桌面宠物形象、移动频率与同步反馈' },
+  { id: 'app', label: '应用偏好', description: '管理开机启动、菜单栏显示、版本更新与设备信息' },
+  { id: 'about', label: '关于', description: '当前客户端版本与开源项目说明' },
 ];
+
+function SettingsTabIcon({ id }: { id: SettingsTabId }) {
+  switch (id) {
+    case 'sync':
+      return <ArrowsRotateRight className="size-4 shrink-0" aria-hidden="true" />;
+    case 'subscription':
+      return <CreditCard className="size-4 shrink-0" aria-hidden="true" />;
+    case 'pet':
+      return <Heart className="size-4 shrink-0" aria-hidden="true" />;
+    case 'app':
+      return <Gear className="size-4 shrink-0" aria-hidden="true" />;
+    case 'about':
+      return <CircleInfo className="size-4 shrink-0" aria-hidden="true" />;
+  }
+}
 
 /** Panels fill the fixed dialog body; only their content scrolls. */
 const SETTINGS_SCROLL_PANEL =
@@ -56,9 +84,11 @@ const SETTINGS_FIXED_FOOTER_PANEL =
 export function SettingsPanel({
   activeTab,
   onTabChange,
+  layout = 'modal',
 }: {
   activeTab?: SettingsTabId;
   onTabChange?: (tab: SettingsTabId) => void;
+  layout?: 'modal' | 'page';
 } = {}) {
   const cliMode = isCliBackend();
   const [toastQueue] = useState(
@@ -68,9 +98,141 @@ export function SettingsPanel({
   const tab = activeTab ?? uncontrolledTab;
   const setTab = onTabChange ?? setUncontrolledTab;
 
+  const visibleTabs = TAB_ITEMS.filter(
+    (item) =>
+      (cliMode || item.id !== 'subscription') &&
+      (item.id !== 'pet' || getTauriDesktopBridge()),
+  );
+
   // Web dashboard has no pet tab — fall back if a desktop-only tab is requested.
   const resolvedTab: SettingsTabId =
     (tab === 'pet' && !getTauriDesktopBridge()) || (tab === 'subscription' && !cliMode) ? 'sync' : tab;
+
+  const activeMeta =
+    visibleTabs.find((item) => item.id === resolvedTab) ?? visibleTabs[0]!;
+
+  const renderTabContent = () => {
+    switch (resolvedTab) {
+      case 'sync':
+        return cliMode ? (
+          <CliSyncSettings
+            onNotify={(toast) => toastQueue.add(toast)}
+            onSaved={() =>
+              toastQueue.add({
+                description: '写入本机 CLI 配置',
+                title: '已保存',
+                variant: 'success',
+              })
+            }
+          />
+        ) : (
+          <ServerAuthSettingsPanel
+            onLoggedOut={() =>
+              toastQueue.add({
+                title: '已退出登录',
+                variant: 'success',
+              })
+            }
+            onSaved={() =>
+              toastQueue.add({
+                description: '返回用量页即可拉取对应数据',
+                title: '已保存',
+                variant: 'success',
+              })
+            }
+          />
+        );
+      case 'subscription':
+        return cliMode ? <SubscriptionChannelSettings /> : null;
+      case 'pet':
+        return <TauriPetSettings />;
+      case 'app':
+        return (
+          <div className="flex flex-col gap-3">
+            <TauriAppSettings />
+            <TauriUpdateSettings />
+            <AppSettingsPanel />
+          </div>
+        );
+      case 'about':
+        return <AboutContent />;
+    }
+  };
+
+  if (layout === 'page') {
+    return (
+      <div className="w-full min-w-0">
+        <Toast.Provider placement="top end" queue={toastQueue} />
+
+        {/* Compact mobile tab strip */}
+        <div className="mb-4 md:hidden">
+          <Tabs
+            className="w-full"
+            selectedKey={resolvedTab}
+            onSelectionChange={(key) => setTab(String(key) as SettingsTabId)}
+          >
+            <Tabs.ListContainer className="w-fit max-w-full overflow-x-auto">
+              <Tabs.List aria-label="设置分类" className="w-fit">
+                {visibleTabs.map((item) => (
+                  <Tabs.Tab
+                    className="h-7 w-fit px-3 text-xs font-normal aria-selected:text-accent-foreground"
+                    id={item.id}
+                    key={item.id}
+                  >
+                    {item.label}
+                    <Tabs.Indicator className="bg-accent" />
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
+            </Tabs.ListContainer>
+          </Tabs>
+        </div>
+
+        <div className="grid min-w-0 grid-cols-1 items-start gap-4 font-sans md:grid-cols-[200px_minmax(0,1fr)]">
+          {/* Desktop vertical navigation card */}
+          <Card className="hidden rounded-2xl p-2.5 shadow-surface md:block">
+            <nav aria-label="设置分类" className="flex flex-col gap-1">
+              {visibleTabs.map((item) => {
+                const selected = item.id === resolvedTab;
+                return (
+                  <button
+                    key={item.id}
+                    aria-current={selected ? 'page' : undefined}
+                    className={cn(
+                      'flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition-colors',
+                      selected
+                        ? 'bg-accent/10 text-accent'
+                        : 'text-muted hover:bg-surface-secondary hover:text-foreground',
+                    )}
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                  >
+                    <SettingsTabIcon id={item.id} />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </Card>
+
+          {/* Main settings card — same p-2.5 padding as left nav card, no divider lines */}
+          <Card className="min-w-0 rounded-2xl p-2.5 shadow-surface">
+            <Card.Header className="px-1.5 pt-1 pb-3">
+              <Card.Title className="text-base">{activeMeta.label}</Card.Title>
+              <Card.Description className="mt-1 text-sm">
+                {activeMeta.description}
+              </Card.Description>
+            </Card.Header>
+            <Card.Content className="p-0 text-left text-sm">
+              <div key={resolvedTab} className="panel-fade-in">
+                {renderTabContent()}
+              </div>
+            </Card.Content>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
@@ -82,7 +244,7 @@ export function SettingsPanel({
       >
         <Tabs.ListContainer className="w-fit shrink-0">
           <Tabs.List aria-label="设置分类" className="w-fit">
-            {TAB_ITEMS.filter((item) => (cliMode || item.id !== 'subscription') && (item.id !== 'pet' || getTauriDesktopBridge())).map((item) => (
+            {visibleTabs.map((item) => (
               <Tabs.Tab
                 className="h-6 w-fit px-3 text-xs font-normal aria-selected:text-accent-foreground"
                 id={item.id}
@@ -96,35 +258,7 @@ export function SettingsPanel({
         </Tabs.ListContainer>
 
         <Tabs.Panel className={`${SETTINGS_FIXED_FOOTER_PANEL} font-normal`} id="sync">
-          {resolvedTab === 'sync' &&
-            (cliMode ? (
-              <CliSyncSettings
-                onNotify={(toast) => toastQueue.add(toast)}
-                onSaved={() =>
-                  toastQueue.add({
-                    description: '写入本机 CLI 配置',
-                    title: '已保存',
-                    variant: 'success',
-                  })
-                }
-              />
-            ) : (
-              <ServerAuthSettingsPanel
-                onLoggedOut={() =>
-                  toastQueue.add({
-                    title: '已退出登录',
-                    variant: 'success',
-                  })
-                }
-                onSaved={() =>
-                  toastQueue.add({
-                    description: '返回用量页即可拉取对应数据',
-                    title: '已保存',
-                    variant: 'success',
-                  })
-                }
-              />
-            ))}
+          {resolvedTab === 'sync' && renderTabContent()}
         </Tabs.Panel>
         {cliMode ? (
           <Tabs.Panel className={SETTINGS_SCROLL_PANEL} id="subscription">
@@ -263,15 +397,15 @@ function CliSyncSettings({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       {error && <StatusBanner tone="error" title={error} />}
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+      <div className="min-h-0 flex-1 space-y-4">
       <Surface className="rounded-xl p-4" variant="secondary">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h3 className="text-sm text-foreground">云端同步</h3>
+            <h3 className="text-sm font-medium text-foreground">自动上报云端</h3>
             <p className="mt-1 text-xs text-muted">
-              本地 sync 完成后自动上报掘金
+              本地统计完成后自动同步用量至掘金云端
             </p>
           </div>
           <Checkbox
@@ -476,18 +610,11 @@ function AppSettingsPanel() {
     </div>
   );
 
-  return getTauriDesktopBridge() ? (
-    <Card variant="tertiary" className="rounded-xl shadow-none">
-      <Card.Header><Card.Title>设备信息</Card.Title></Card.Header>
-      <Card.Content>{deviceInfo}</Card.Content>
-    </Card>
-  ) : (
-    <div className="flex flex-col gap-4">
-      <Surface className="rounded-xl p-4" variant="secondary">
-        <h3 className="mb-3 text-sm font-medium text-foreground">设备信息</h3>
-        {deviceInfo}
-      </Surface>
-    </div>
+  return (
+    <Surface className="rounded-xl p-4" variant="secondary">
+      <h3 className="mb-3 text-sm font-medium text-foreground">设备信息</h3>
+      {deviceInfo}
+    </Surface>
   );
 }
 
@@ -643,42 +770,42 @@ function SubscriptionChannelSettings() {
     useSubscriptionChannelVisibility();
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1.5">
-        <p className="text-sm font-medium text-foreground">订阅额度卡片</p>
-        <Description>
-          控制用量页展示哪些订阅渠道。默认全部开启；本机未登录或未识别到额度时仍会自动隐藏。Trae 国内版和国际版分别读取对应客户端的本机登录态。
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <Description className="max-w-lg text-xs leading-relaxed">
+          控制用量页展示哪些订阅渠道。默认全部开启；本机未登录或未识别到额度时会自动隐藏。Trae 国内版与国际版分别读取对应客户端的本机登录态。
         </Description>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button size="sm" variant="outline" onPress={() => setAllEnabled(true)}>
+            全部开启
+          </Button>
+          <Button size="sm" variant="tertiary" onPress={() => setAllEnabled(false)}>
+            全部关闭
+          </Button>
+        </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onPress={() => setAllEnabled(true)}>
-          全部开启
-        </Button>
-        <Button size="sm" variant="tertiary" onPress={() => setAllEnabled(false)}>
-          全部关闭
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {SUBSCRIPTION_CARD_CHANNELS.map((channel) => (
-          <Checkbox
-            id={`subscription-channel-${channel.id}`}
-            isSelected={isEnabled(channel.id)}
-            key={channel.id}
-            onChange={(checked) => {
-              setChannelEnabled(channel.id, checked);
-            }}
-          >
-            <Checkbox.Content>
-              <Checkbox.Control>
-                <Checkbox.Indicator />
-              </Checkbox.Control>
-              {channel.label}
-            </Checkbox.Content>
-          </Checkbox>
-        ))}
-      </div>
+      <Surface className="rounded-xl p-4" variant="secondary">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {SUBSCRIPTION_CARD_CHANNELS.map((channel) => (
+            <Checkbox
+              id={`subscription-channel-${channel.id}`}
+              isSelected={isEnabled(channel.id)}
+              key={channel.id}
+              onChange={(checked) => {
+                setChannelEnabled(channel.id, checked);
+              }}
+            >
+              <Checkbox.Content>
+                <Checkbox.Control>
+                  <Checkbox.Indicator />
+                </Checkbox.Control>
+                {channel.label}
+              </Checkbox.Content>
+            </Checkbox>
+          ))}
+        </div>
+      </Surface>
     </div>
   );
 }

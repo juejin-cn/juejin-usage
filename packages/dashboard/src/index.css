@@ -286,7 +286,7 @@
     font-family: var(--font-sans);
   }
 
-  /* Keep trackpad horizontal inertia from moving the whole dashboard. */
+  /* Keep trackpad inertia from bouncing or shifting the dashboard. */
   html,
   body,
   #root {
@@ -294,7 +294,7 @@
     max-width: 100%;
     overflow-x: clip;
     overflow-y: hidden;
-    overscroll-behavior-x: none;
+    overscroll-behavior: none;
   }
 
   button,

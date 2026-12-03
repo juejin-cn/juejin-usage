@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 // Sidebar / FAB chrome temporarily hidden — actions moved to FilterChromeActions.
 // import {
@@ -7,15 +7,20 @@ import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 //   writeSidebarCollapsed,
 // } from './AppSidebar';
 import { AboutModal } from './AboutModal';
+import { AIGatewayCard } from './AIGatewayCard';
+import { FpsMonitorOverlay } from './FpsMonitorOverlay';
+import { PanelHeaderSlotProvider } from './PanelHeaderSlotContext';
+import { PanelTabs } from './PanelTabs';
 import { TauriUpdateNotice } from './TauriUpdateStatus';
 import { TauriTitleBar } from './TauriTitleBar';
 import { TauriRuntimeStatus } from './TauriRuntimeStatus';
 import { AppToastProvider } from './AppToastContext';
-import { BackendConfigModal } from './BackendConfigModal';
 // import { MobileActionBubble } from './MobileActionBubble';
 import { ServerLoginGate } from './ServerLoginGate';
 import { ServerTopNav } from './ServerTopNav';
 import { UsageReceiptModal } from './UsageReceiptModal';
+import { DashboardPage } from '@/pages/DashboardPage';
+import { SettingsPage } from '@/pages/SettingsPage';
 import {
   InstallGuideUiProvider,
   type InstallGuideUiContextValue,
@@ -23,6 +28,7 @@ import {
 import { JuejinAuthProvider } from '@/hooks/JuejinAuthContext';
 import { ShareSnapshotProvider } from '@/hooks/ShareSnapshotContext';
 import { useJuejinClientLinkFlow } from '@/hooks/useJuejinClientLinkFlow';
+import { hasAgentRouter } from '@/lib/agent-router';
 import {
   fetchConfig,
   fetchInstallGuide,
@@ -34,27 +40,62 @@ import {
   resolveClientLinkSearch,
 } from '@/lib/juejin-client-link';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
+import {
+  OPEN_SETTINGS_EVENT,
+  type OpenSettingsDetail,
+} from '@/lib/shell-events';
 import { cn } from '@/lib/utils';
 
 const AUTO_INSTALL_GUIDE_KEY = 'tud.installGuideAutoOpened';
 const AUTO_JUEJIN_LOGIN_KEY = 'tud.autoJuejinLoginPrompted';
+
+type KeepAlivePanel = '/dashboard' | '/gateway' | '/settings';
+
+const MemoDashboardPage = memo(DashboardPage);
+const MemoAIGatewayCard = memo(AIGatewayCard);
+const MemoSettingsPage = memo(SettingsPage);
+
+function isKeepAlivePanel(
+  path: string,
+  allowGateway: boolean,
+): path is KeepAlivePanel {
+  return (
+    path === '/dashboard' ||
+    path === '/settings' ||
+    (allowGateway && path === '/gateway')
+  );
+}
 
 /** Root shell: filter chrome actions + nested route outlet. */
 export function AppShell() {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   // const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [hasScrolled, setHasScrolled] = useState(false);
+  const [headerSlotEl, setHeaderSlotEl] = useState<HTMLDivElement | null>(null);
   const scrollMarkerRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollPositionsRef = useRef<Record<string, number>>({});
+  const activePathRef = useRef(pathname);
   const [installGuide, setInstallGuide] = useState<InstallGuideResponse | null>(
     null,
   );
   const [installGuideReady, setInstallGuideReady] = useState(false);
   const cliBackend = isCliBackend();
   const tauriDesktop = Boolean(getTauriDesktopBridge());
+  const hasDesktopTabs = hasAgentRouter();
+  const activeKeepAlive: KeepAlivePanel | null =
+    cliBackend && isKeepAlivePanel(pathname, hasDesktopTabs) ? pathname : null;
+  const showPersistentTopBar = hasDesktopTabs && activeKeepAlive !== null;
+  const [mountedPanels, setMountedPanels] = useState<KeepAlivePanel[]>(() =>
+    activeKeepAlive ? [activeKeepAlive] : [],
+  );
+  if (activeKeepAlive && !mountedPanels.includes(activeKeepAlive)) {
+    setMountedPanels((prev) =>
+      prev.includes(activeKeepAlive) ? prev : [...prev, activeKeepAlive],
+    );
+  }
   const showScrollShade = cliBackend && !tauriDesktop;
   const {
     authStatus,
@@ -90,15 +131,39 @@ export function AppShell() {
   // }, []);
 
   useEffect(() => {
-    if (pathname !== '/settings') return;
-    setSettingsOpen(true);
-    void navigate({ to: '/dashboard', replace: true });
-  }, [pathname, navigate]);
+    const onOpenSettings = (event: Event) => {
+      const detail = (event as CustomEvent<OpenSettingsDetail>).detail;
+      void navigate({
+        to: '/settings',
+        search: detail?.tab ? { tab: detail.tab } : {},
+      });
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
+  }, [navigate]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const prevPath = activePathRef.current;
+    if (prevPath === pathname) return;
     const container = scrollContainerRef.current;
-    if (container) container.scrollTop = 0;
-  }, [pathname]);
+    if (container) {
+      scrollPositionsRef.current[prevPath] = container.scrollTop;
+      const nextTop = scrollPositionsRef.current[pathname] ?? 0;
+      if (container.scrollTop !== nextTop) {
+        container.scrollTop = nextTop;
+      }
+    }
+    activePathRef.current = pathname;
+    if (
+      headerSlotEl?.animate &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      headerSlotEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 200,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      });
+    }
+  }, [pathname, headerSlotEl]);
 
   useEffect(() => {
     const root = scrollContainerRef.current;
@@ -236,7 +301,7 @@ export function AppShell() {
               <div
                 ref={scrollContainerRef}
                 className={cn(
-                  'relative min-h-0 flex-1 overflow-x-hidden overscroll-contain',
+                  'relative min-h-0 flex-1 overflow-x-hidden overscroll-none',
                   pathname === '/pricing' ? 'overflow-y-hidden' : 'overflow-y-auto',
                 )}
               >
@@ -261,39 +326,76 @@ export function AppShell() {
               </aside>
             ) : null} */}
 
-                <div
-                  className={cn(
-                    'relative mx-auto w-full px-4 py-4 sm:px-4 sm:py-6 md:px-8',
-                    pathname === '/download' ? 'max-w-328' : 'max-w-240',
-                    cliBackend ? 'pb-12 min-[1040px]:pb-10' : 'pb-10',
-                  )}
+                <PanelHeaderSlotProvider
+                  enabled={showPersistentTopBar}
+                  slotEl={headerSlotEl}
                 >
-                  <main
-                    key={pathname}
-                    data-panel-content
-                    className={cn('min-w-0 w-full', (pathname === '/dashboard' || pathname === '/gateway') && 'panel-fade-in')}
-                  >
-                    {!cliBackend && authStatus === 'unauthenticated' && pathname === '/dashboard' ? (
-                      <ServerLoginGate
-                        loading={false}
-                        onDownload={() => {
-                          void navigate({ to: '/download' });
-                        }}
-                        onRetry={refreshAuth}
-                      />
-                    ) : (
-                      <Outlet />
+                  <div
+                    className={cn(
+                      'relative mx-auto w-full px-4 sm:px-6 md:px-12',
+                      showPersistentTopBar ? 'pt-0' : 'pt-4 sm:pt-6',
+                      pathname === '/download' ? 'max-w-328' : 'max-w-240',
+                      cliBackend ? 'pb-12 min-[1040px]:pb-10' : 'pb-10',
                     )}
-                  </main>
-                </div>
+                  >
+                    {showPersistentTopBar && (
+                      <header className="sticky top-0 z-30 -mx-4 mb-3 flex min-h-8 min-w-0 select-none flex-wrap items-center gap-2 bg-background px-4 py-2.5 [transform:translateZ(0)] sm:-mx-6 sm:px-6 md:-mx-12 md:px-12">
+                        <PanelTabs />
+                        <div
+                          ref={setHeaderSlotEl}
+                          className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+                        />
+                      </header>
+                    )}
+
+                    <main
+                      data-panel-content
+                      className="relative min-w-0 w-full"
+                    >
+                      {mountedPanels.map((panel) => {
+                        const isActive = activeKeepAlive === panel;
+                        return (
+                          <div
+                            key={panel}
+                            aria-hidden={!isActive}
+                            className={
+                              isActive
+                                ? 'panel-fade-in min-w-0 w-full'
+                                : 'pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden [content-visibility:hidden]'
+                            }
+                            inert={!isActive}
+                          >
+                            {panel === '/dashboard' ? (
+                              <MemoDashboardPage active={isActive} />
+                            ) : panel === '/gateway' ? (
+                              <MemoAIGatewayCard active={isActive} />
+                            ) : (
+                              <MemoSettingsPage active={isActive} />
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {activeKeepAlive === null &&
+                        (!cliBackend &&
+                        authStatus === 'unauthenticated' &&
+                        pathname === '/dashboard' ? (
+                          <ServerLoginGate
+                            loading={false}
+                            onDownload={() => {
+                              void navigate({ to: '/download' });
+                            }}
+                            onRetry={refreshAuth}
+                          />
+                        ) : (
+                          <Outlet />
+                        ))}
+                    </main>
+                  </div>
+                </PanelHeaderSlotProvider>
 
                 {/* {cliBackend ? <MobileActionBubble /> : null} */}
 
-                <BackendConfigModal
-                  hideTrigger
-                  isOpen={settingsOpen}
-                  onOpenChange={setSettingsOpen}
-                />
                 <AboutModal
                   hideTrigger
                   isOpen={aboutOpen}
@@ -301,6 +403,7 @@ export function AppShell() {
                 />
                 <UsageReceiptModal />
               </div>
+              {import.meta.env.DEV ? <FpsMonitorOverlay /> : null}
             </div>
           </ShareSnapshotProvider>
         </InstallGuideUiProvider>
