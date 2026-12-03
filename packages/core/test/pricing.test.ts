@@ -262,8 +262,8 @@ test('cursor claude-4.6-opus reasoning tiers resolve to opus-4-6, not sonnet', (
 
 test('cursor gpt-5.6 sol/terra tiers resolve to their own model', () => {
   const sol = getModelPricing('gpt-5.6-sol-xhigh-fast', { source: 'cursor' });
-  assert.equal(sol.input, 4);
-  assert.equal(sol.output, 20);
+  assert.equal(sol.input, 5);
+  assert.equal(sol.output, 30);
   const terra = getModelPricing('gpt-5.6-terra-medium', { source: 'cursor' });
   assert.equal(terra.input, 2);
   assert.equal(terra.output, 12);
@@ -302,7 +302,7 @@ test('new Claude and OpenAI models resolve their official bundled prices', () =>
 test('November models resolve short and provider-prefixed names with their cache rates', () => {
   const cases = [
     { provider: 'anthropic', model: 'claude-fable-5-2', input: 8, output: 40, cache_read: 0.2, cache_write: 10 },
-    { provider: 'google', model: 'gemini-4-carbon', input: 2, output: 10, cache_read: 0.1 },
+    { provider: 'google', model: 'gemini-4-carbon', input: 4, output: 20, cache_read: 0.2 },
     { provider: 'meta', model: 'muse-ember-1.0', input: 0.1, output: 0.5, cache_read: 0.004 },
     { provider: 'openai', model: 'gpt-6.2-astra', input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
     { provider: 'openai', model: 'gpt-6.2-sol', input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
@@ -321,6 +321,68 @@ test('November models resolve short and provider-prefixed names with their cache
       assert.equal(rates.cache_read, entry.cache_read, name);
       if ('cache_write' in entry) assert.equal(rates.cache_write, entry.cache_write, name);
     }
+  }
+});
+
+test('December sync models resolve their official bundled prices', () => {
+  const added = [
+    { model: 'alibaba/qwen4-max', input: 1.5, output: 4.5, cache_read: 0.075, cache_write: 1.875 },
+    { model: 'openai/gpt-6.2-sol-healthcare', input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
+    { model: 'stepfun/step-5', input: 1.05043, output: 3.00124, cache_read: 0.10504 },
+    { model: 'volcengine/doubao-seed-2-1-pro-260915', input: 0.8983, output: 4.49149, cache_read: 0.17966 },
+    { model: 'mistral/ministral-14b-latest', input: 0.2, output: 0.2, cache_read: 0.02 },
+  ];
+  for (const entry of added) {
+    const rates = getModelPricing(entry.model);
+    assert.equal(rates.input, entry.input, entry.model);
+    assert.equal(rates.output, entry.output, entry.model);
+    assert.equal(rates.cache_read, entry.cache_read, entry.model);
+    if ('cache_write' in entry) assert.equal(rates.cache_write, entry.cache_write, entry.model);
+  }
+
+  // models.dev flattened the ended Gemini 4 promo pricing on 2026-12-01.
+  const carbon = getModelPricing('google/gemini-4-carbon');
+  assert.equal(carbon.input, 4);
+  assert.equal(carbon.output, 20);
+  assert.equal(carbon.cache_read, 0.2);
+
+  const pro = getModelPricing('google/gemini-2.5-pro');
+  assert.equal(pro.input, 0.75);
+  assert.equal(pro.output, 3.75);
+  assert.equal(pro.cache_read, 0.075);
+});
+
+test('free 0.00 entries are the known-free set, and cost computes as zero', () => {
+  const data = JSON.parse(
+    readFileSync(new URL('../src/pricing/pricing.json', import.meta.url), 'utf8'),
+  ) as PricingData;
+  const free = Object.entries(data.exact)
+    .filter(([, rates]) => !rates.input && !rates.output && !rates.cache_read && !rates.cache_write)
+    .map(([model]) => model)
+    .sort();
+
+  assert.deepEqual(free, [
+    'google/gemma-4-26b-a4b-it',
+    'google/gemma-4-31b-it',
+    'mistral/labs-devstral-small-2512',
+    'mistral/labs-leanstral-1-5-1',
+    'zai/glm-4.5-flash',
+    'zai/glm-4.6v-flash',
+    'zai/glm-4.7-flash',
+    'zhipuai/glm-4.5-flash',
+    'zhipuai/glm-4.6v-flash',
+    'zhipuai/glm-4.7-flash',
+  ]);
+
+  for (const model of free) {
+    assert.equal(isModelPriced(model), false, model);
+    const row = makeRow({
+      source: model.startsWith('google/') ? 'google' : 'mistral',
+      model,
+      input_tokens: 1_000_000,
+      output_tokens: 1_000_000,
+    });
+    assert.equal(computeRowCost(row), 0, model);
   }
 });
 

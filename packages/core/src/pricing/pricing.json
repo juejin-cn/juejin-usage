@@ -1,8 +1,8 @@
 {
   "_meta": {
     "units": "usd_per_million_tokens",
-    "generated_at": "2026-11-20T00:00:00.000Z",
-    "note": "Official-channel-only pricing bundle from models.dev. Scoped to anthropic/openai/google/google-vertex(/anthropic)/xai/deepseek/alibaba(/-cn)/moonshotai(/-cn)/minimax(/-cn)/xiaomi/mistral(/-cn)/zai/zhipuai/volcengine. Excludes audio/video/image/embedding/tts/stt/realtime/transcription/moderation models. All third-party / community / AWS ARN / region variants were removed 2026-08-27 — any (source, model) emitted by the parsers resolves to the official price via matcher prefix-strip. Build stats: kept=426. Manually supplemented 118 entries on 2026-08-27 from an external price feed (claude-3.x, claude-mythos-5, opus-4/-4-1/-4-8-fast/-5-fast, sonnet-4, gpt-5, gpt-5.x-codex, gpt-5.5-fast/flex, gpt-5.6-*-batch/fast/flex, o1-mini/preview, gemini-1.5/2.0/3.x, deepseek-coder/r1/v3.x/v4, qwen-coder/qwen3.7-flash/qwen3.8, glm-4.5-airx/x/glm-5-code, kimi-k2/k2.7-code/k3/kimi-for-coding/moonshot-v1, mistral-medium-3-5/ministral/codestral-2508, grok-3/4/4.20/code-fast, cursor, hy3, doubao-seed-2.x, step, ling/ring, longcat, agnes). Incremental models.dev sync on 2026-08-28: kept=416 (added=73, changed=13, removed=54). Gemini-only sync on 2026-09-03: kept=417 (added=google/gemini-3.8-flash, changed=0, removed=0). GPT-6 Astra sync on 2026-09-05: kept=418 (added=openai/gpt-6-astra, changed=0, removed=0). GPT-6 Astra cache rates supplemented on 2026-09-07 from the OpenAI model page: cache_read=1, cache_write=12.5 (changed=1). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-17: kept=423 (added=4, changed=8, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=429 (added=5, changed=2, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=432 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-23: kept=435 (added=3, changed=3, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-29: kept=442 (added=7, changed=9, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-09: kept=446 (added=4, changed=10, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-14: kept=448 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-19: kept=450 (added=2, changed=4, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Manually supplemented deepseek/deepseek-v4.1-flash-1017 on 2026-10-19 using models.dev official deepseek/deepseek-flash rates (input=0.15, output=0.6, cache_read=0.003); kept=451. The versioned ID is not listed in the official provider catalog. Incremental models.dev sync on 2026-10-25: kept=456 (added=5, changed=52, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-02: kept=458 (added=2, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-11: kept=461 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-20: kept=467 (added=6, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped."
+    "generated_at": "2026-12-02T00:00:00.000Z",
+    "note": "Official-channel-only pricing bundle from models.dev. Scoped to anthropic/openai/google/google-vertex(/anthropic)/xai/deepseek/alibaba(/-cn)/moonshotai(/-cn)/minimax(/-cn)/xiaomi/mistral(/-cn)/zai/zhipuai/volcengine. Excludes audio/video/image/embedding/tts/stt/realtime/transcription/moderation models. All third-party / community / AWS ARN / region variants were removed 2026-08-27 — any (source, model) emitted by the parsers resolves to the official price via matcher prefix-strip. Build stats: kept=426. Manually supplemented 118 entries on 2026-08-27 from an external price feed (claude-3.x, claude-mythos-5, opus-4/-4-1/-4-8-fast/-5-fast, sonnet-4, gpt-5, gpt-5.x-codex, gpt-5.5-fast/flex, gpt-5.6-*-batch/fast/flex, o1-mini/preview, gemini-1.5/2.0/3.x, deepseek-coder/r1/v3.x/v4, qwen-coder/qwen3.7-flash/qwen3.8, glm-4.5-airx/x/glm-5-code, kimi-k2/k2.7-code/k3/kimi-for-coding/moonshot-v1, mistral-medium-3-5/ministral/codestral-2508, grok-3/4/4.20/code-fast, cursor, hy3, doubao-seed-2.x, step, ling/ring, longcat, agnes). Incremental models.dev sync on 2026-08-28: kept=416 (added=73, changed=13, removed=54). Gemini-only sync on 2026-09-03: kept=417 (added=google/gemini-3.8-flash, changed=0, removed=0). GPT-6 Astra sync on 2026-09-05: kept=418 (added=openai/gpt-6-astra, changed=0, removed=0). GPT-6 Astra cache rates supplemented on 2026-09-07 from the OpenAI model page: cache_read=1, cache_write=12.5 (changed=1). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-17: kept=423 (added=4, changed=8, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=429 (added=5, changed=2, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=432 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-23: kept=435 (added=3, changed=3, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-29: kept=442 (added=7, changed=9, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-09: kept=446 (added=4, changed=10, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-14: kept=448 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-19: kept=450 (added=2, changed=4, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Manually supplemented deepseek/deepseek-v4.1-flash-1017 on 2026-10-19 using models.dev official deepseek/deepseek-flash rates (input=0.15, output=0.6, cache_read=0.003); kept=451. The versioned ID is not listed in the official provider catalog. Incremental models.dev sync on 2026-10-25: kept=456 (added=5, changed=52, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-02: kept=458 (added=2, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-11: kept=461 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-20: kept=467 (added=6, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-02: kept=497 (added=30, changed=12, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped."
   },
   "exact": {
     "alibaba/qvq-max": {
@@ -17,7 +17,8 @@
     },
     "alibaba/qwen-max": {
       "input": 1.6,
-      "output": 6.4
+      "output": 6.4,
+      "cache_read": 0.32
     },
     "alibaba/qwen-mt-plus": {
       "input": 2.46,
@@ -33,7 +34,8 @@
     },
     "alibaba/qwen-plus-character-ja": {
       "input": 0.5,
-      "output": 1.4
+      "output": 1.4,
+      "cache_read": 0.1
     },
     "alibaba/qwen-plus": {
       "input": 0.4,
@@ -171,7 +173,8 @@
     },
     "alibaba/qwen3.5-plus": {
       "input": 0.4,
-      "output": 2.4
+      "output": 2.4,
+      "cache_write": 0.5
     },
     "alibaba/qwen3.6-27b": {
       "input": 0.6,
@@ -461,10 +464,10 @@
       "cache_write": 0.03703
     },
     "alibaba-cn/qwen3.7-plus": {
-      "input": 0.276,
-      "output": 1.101,
-      "cache_read": 0.0552,
-      "cache_write": 0.345
+      "input": 0.2208,
+      "output": 0.8808,
+      "cache_read": 0.04416,
+      "cache_write": 0.276
     },
     "alibaba-cn/qwen3.8-max": {
       "input": 1.77744,
@@ -769,9 +772,9 @@
       "cache_read": 0.01
     },
     "google/gemini-2.5-pro": {
-      "input": 1.25,
-      "output": 10,
-      "cache_read": 0.125
+      "input": 0.75,
+      "output": 3.75,
+      "cache_read": 0.075
     },
     "google/gemini-3-flash-preview": {
       "input": 0.5,
@@ -998,8 +1001,9 @@
       "output": 0.3
     },
     "mistral/magistral-medium-latest": {
-      "input": 2,
-      "output": 5
+      "input": 1.5,
+      "output": 7.5,
+      "cache_read": 0.15
     },
     "mistral/magistral-small": {
       "input": 0.5,
@@ -1017,7 +1021,8 @@
     },
     "mistral/mistral-embed": {
       "input": 0.1,
-      "output": 0
+      "output": 0,
+      "cache_read": 0.01
     },
     "mistral/mistral-large-2411": {
       "input": 2,
@@ -1481,10 +1486,10 @@
       "cache_write": 0.25
     },
     "openai/gpt-5.6-sol": {
-      "input": 4,
-      "output": 20,
-      "cache_read": 0.4,
-      "cache_write": 5
+      "input": 5,
+      "output": 30,
+      "cache_read": 0.5,
+      "cache_write": 6.25
     },
     "openai/gpt-5.6-terra": {
       "input": 2,
@@ -1499,10 +1504,10 @@
       "cache_write": 12.5
     },
     "openai/gpt-5.6": {
-      "input": 4,
-      "output": 20,
-      "cache_read": 0.4,
-      "cache_write": 5
+      "input": 5,
+      "output": 30,
+      "cache_read": 0.5,
+      "cache_write": 6.25
     },
     "openai/o1-pro": {
       "input": 150,
@@ -2165,10 +2170,10 @@
       "cache_read": 0.10461
     },
     "openai/gpt-daybreak-blue-latest": {
-      "input": 4,
-      "output": 20,
-      "cache_read": 0.4,
-      "cache_write": 5
+      "input": 5,
+      "output": 30,
+      "cache_read": 0.5,
+      "cache_write": 6.25
     },
     "openai/gpt-daybreak-red-latest": {
       "input": 12.5,
@@ -2208,9 +2213,9 @@
       "cache_read": 0.2
     },
     "google/gemini-4-argon": {
-      "input": 2,
-      "output": 10,
-      "cache_read": 0.1
+      "input": 4,
+      "output": 20,
+      "cache_read": 0.2
     },
     "minimax-cn/MiniMax-M3.1-Flash": {
       "input": 0.1494,
@@ -2274,9 +2279,9 @@
       "cache_write": 10
     },
     "google/gemini-4-carbon": {
-      "input": 2,
-      "output": 10,
-      "cache_read": 0.1
+      "input": 4,
+      "output": 20,
+      "cache_read": 0.2
     },
     "openai/gpt-6.2-astra": {
       "input": 8,
@@ -2307,6 +2312,155 @@
       "input": 1.5,
       "output": 7.5,
       "cache_read": 0.075
+    },
+    "mistral/ministral-14b-latest": {
+      "input": 0.2,
+      "output": 0.2,
+      "cache_read": 0.02
+    },
+    "openai/gpt-6-astra-healthcare": {
+      "input": 10,
+      "output": 50,
+      "cache_read": 1
+    },
+    "openai/gpt-6.2-astra-healthcare": {
+      "input": 8,
+      "output": 40,
+      "cache_read": 0.4,
+      "cache_write": 10
+    },
+    "openai/gpt-6.1-sol-healthcare": {
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.1
+    },
+    "openai/gpt-6.2-sol-healthcare": {
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.1,
+      "cache_write": 2.5
+    },
+    "volcengine/doubao-seed-translation-250915": {
+      "input": 0.17989,
+      "output": 0.53966
+    },
+    "volcengine/doubao-seed-2-1-pro-260915": {
+      "input": 0.8983,
+      "output": 4.49149,
+      "cache_read": 0.17966
+    },
+    "volcengine/doubao-seed-2-1-lite-260915": {
+      "input": 0.11977,
+      "output": 0.40423,
+      "cache_read": 0.02395
+    },
+    "zai/glm-4-32b-0414-128k": {
+      "input": 0.1,
+      "output": 0.1
+    },
+    "zai/glm-5.3-flashx-legal": {
+      "input": 0.37,
+      "output": 1.25,
+      "cache_read": 0.075,
+      "cache_write": 0
+    },
+    "alibaba/qwen-mt-lite": {
+      "input": 0.12,
+      "output": 0.36
+    },
+    "alibaba/qwen3.5-omni-flash": {
+      "input": 0.4,
+      "output": 2.2
+    },
+    "alibaba/qwen3.5-omni-plus": {
+      "input": 1.4,
+      "output": 8.3
+    },
+    "alibaba/qwen-mt-flash": {
+      "input": 0.16,
+      "output": 0.49
+    },
+    "alibaba/qwen4-max": {
+      "input": 1.5,
+      "output": 4.5,
+      "cache_read": 0.075,
+      "cache_write": 1.875
+    },
+    "alibaba/qwen-plus-character": {
+      "input": 0.5,
+      "output": 1.4,
+      "cache_read": 0.1
+    },
+    "alibaba/qwen-flash-character": {
+      "input": 0.05,
+      "output": 0.4,
+      "cache_read": 0.01
+    },
+    "alibaba/mindlab/macaron-v1.1-venti": {
+      "input": 1.19,
+      "output": 3.74,
+      "cache_read": 0.22,
+      "cache_write": 0.22
+    },
+    "alibaba/mindlab/macaron-v1.1-coding-venti": {
+      "input": 1.19,
+      "output": 3.74,
+      "cache_read": 0.22,
+      "cache_write": 0.22
+    },
+    "alibaba/mindlab/macaron-v1.1-venti-pro": {
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.1,
+      "cache_write": 0.1
+    },
+    "alibaba/mindlab/macaron-v1-tall": {
+      "input": 0.45,
+      "output": 2.6,
+      "cache_read": 0.08,
+      "cache_write": 0.08
+    },
+    "stepfun/step-1o-turbo-vision": {
+      "input": 0.37429,
+      "output": 1.1977,
+      "cache_read": 0.074858
+    },
+    "stepfun/step-5": {
+      "input": 1.05043,
+      "output": 3.00124,
+      "cache_read": 0.10504
+    },
+    "zhipuai/glm-5.3-flashx-legal": {
+      "input": 0.29943,
+      "output": 1.04801,
+      "cache_read": 0.08534,
+      "cache_write": 0
+    },
+    "alibaba-cn/qwen4-max": {
+      "input": 1.497163,
+      "output": 4.491489,
+      "cache_read": 0.074858,
+      "cache_write": 1.871454
+    },
+    "alibaba-cn/qwen3.5-122b-a10b": {
+      "input": 0.119773,
+      "output": 0.958184
+    },
+    "alibaba-cn/qwen3.6-35b-a3b": {
+      "input": 0.269489,
+      "output": 1.616936
+    },
+    "alibaba-cn/qwen3.5-35b-a3b": {
+      "input": 0.059887,
+      "output": 0.479092
+    },
+    "alibaba-cn/qwen3.5-27b": {
+      "input": 0.08983,
+      "output": 0.718638
+    },
+    "alibaba-cn/qwen3.6-27b": {
+      "input": 0.449149,
+      "output": 2.694894
     }
   },
   "alias": {
