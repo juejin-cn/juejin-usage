@@ -43,6 +43,26 @@ test('resolveDashboardQueryWindow: 总计 is a long but finite lookback', () => 
   assert.ok(window.from < '1930-01-01');
 });
 
+test('resolveDashboardQueryWindow: maxLookbackDays caps the cloud window', () => {
+  const all = resolveDashboardQueryWindow('all', null, NOW, {
+    maxLookbackDays: 365,
+  });
+  assert.equal(all.from, '2025-12-04');
+  assert.equal(all.days, 365);
+  assert.equal(all.lookbackDays, 365);
+
+  const custom = resolveDashboardQueryWindow(
+    'custom',
+    { from: '2024-01-01', to: '2024-02-01' },
+    NOW,
+    { maxLookbackDays: 365 },
+  );
+  assert.equal(custom.from, '2025-12-04');
+  assert.equal(custom.to, '2025-12-04');
+  assert.equal(custom.days, 1);
+  assert.equal(custom.lookbackDays, 365);
+});
+
 test('resolveDashboardQueryWindow: custom end date keeps a longer fetch lookback', () => {
   const window = resolveDashboardQueryWindow(
     'custom',

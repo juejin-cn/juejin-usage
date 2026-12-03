@@ -111,9 +111,16 @@ export function TrayPopoverView() {
     [customRange, range, today],
   );
   const dataWindow = useDeferredDashboardRange(rangeWindow);
-  const rangeDays = dataWindow.days;
   const rangeLabel = formatDashboardRangeLabel(range, customRange);
-  const { data, error, loading, refreshing, reload } = useDashboardData(dataWindow);
+  const {
+    data,
+    error,
+    loading,
+    refreshing,
+    reload,
+    rangeWindow: activeWindow,
+  } = useDashboardData(dataWindow);
+  const rangeDays = activeWindow.days;
   const {
     distributions,
     rangeDailyUsage,
@@ -197,7 +204,7 @@ export function TrayPopoverView() {
     });
   }, [availableTools]);
 
-  const isHourly = dataWindow.days === 1;
+  const isHourly = activeWindow.days === 1;
 
   const visibleTrendRows = useMemo(
     () =>
@@ -205,7 +212,7 @@ export function TrayPopoverView() {
         dailyRows: rangeDailyUsage,
         hourlyRows: todayHourlyUsage,
         hourlyApiRows: data.hourlyApiRows,
-        hourlyDate: isHourly ? dataWindow.to : undefined,
+        hourlyDate: isHourly ? activeWindow.to : undefined,
         heatmapDays: data.heatmapDays,
         modelRows: data.modelRows,
         toolRows: toolModelUsage,
@@ -215,7 +222,7 @@ export function TrayPopoverView() {
       data.heatmapDays,
       data.hourlyApiRows,
       data.modelRows,
-      dataWindow.to,
+      activeWindow.to,
       isHourly,
       rangeDailyUsage,
       selectedTools,
@@ -245,16 +252,16 @@ export function TrayPopoverView() {
         selectedSources: selectedTools,
         rangeDays,
         hourly: isHourly,
-        fromDate: isHourly ? undefined : dataWindow.from,
-        toDate: dataWindow.to,
+        fromDate: isHourly ? undefined : activeWindow.from,
+        toDate: activeWindow.to,
       }),
     [
       data.heatmapDailyUsage,
       data.heatmapDays,
       data.hourlyApiRows,
       data.modelRows,
-      dataWindow.from,
-      dataWindow.to,
+      activeWindow.from,
+      activeWindow.to,
       isHourly,
       rangeDays,
       selectedTools,
@@ -312,7 +319,7 @@ export function TrayPopoverView() {
         : visibleTrendRows.dailyRows;
       const trendValues = buildUsageMetricTrendValues(trendRows);
       const trendPeriodLabel = isHourly
-        ? dataWindow.range === 'custom'
+        ? activeWindow.range === 'custom'
           ? '当日小时'
           : '今日小时'
         : rangeLabel;
@@ -365,7 +372,7 @@ export function TrayPopoverView() {
       ] as const;
     },
     [
-      dataWindow.range,
+      activeWindow.range,
       isHourly,
       rangeLabel,
       rangeDays,
@@ -647,7 +654,7 @@ export function TrayPopoverView() {
                 {visibility.trend && (
                   <DailyUsageTrendCard
                     compact
-                    dayScoped={isHourly && dataWindow.to !== today}
+                    dayScoped={isHourly && activeWindow.to !== today}
                     hourly={isHourly}
                     hourlyRows={visibleTrendRows.hourlyRows}
                     rangeDays={rangeDays}

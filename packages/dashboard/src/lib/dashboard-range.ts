@@ -119,29 +119,39 @@ export interface DashboardQueryWindow {
 /**
  * Resolve the persisted range selection into explicit calendar bounds.
  * Invalid/absent custom ranges fall back to the last 30 days.
+ * `maxLookbackDays` caps the window a backend can actually serve (web: 365).
  */
 export function resolveDashboardQueryWindow(
   range: DashboardRange,
   customRange?: DashboardDateRange | null,
   now = new Date(),
+  options?: { maxLookbackDays?: number },
 ): DashboardQueryWindow {
   const today = localDateNow(undefined, now);
+  const maxLookbackDays = Math.max(
+    1,
+    Math.min(options?.maxLookbackDays ?? MAX_LOOKBACK_DAYS, MAX_LOOKBACK_DAYS),
+  );
+  const minDate = addLocalDays(today, -(maxLookbackDays - 1));
 
   if (range === 'all') {
     return {
       range,
-      from: addLocalDays(today, -(MAX_LOOKBACK_DAYS - 1)),
+      from: minDate,
       to: today,
       all: true,
-      days: MAX_LOOKBACK_DAYS,
-      lookbackDays: MAX_LOOKBACK_DAYS,
+      days: maxLookbackDays,
+      lookbackDays: maxLookbackDays,
     };
   }
 
   if (range === 'custom') {
     const picked = isValidDashboardDateRange(customRange)
-      ? clampDateRange(customRange, { maxDate: today })
-      : { from: addLocalDays(today, -29), to: today };
+      ? clampDateRange(customRange, { minDate, maxDate: today })
+      : clampDateRange(
+          { from: addLocalDays(today, -29), to: today },
+          { minDate, maxDate: today },
+        );
     return {
       range,
       from: picked.from,

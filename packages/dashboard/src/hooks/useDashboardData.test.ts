@@ -76,7 +76,13 @@ for (const file of [
           lookbackDays: 7,
         }),
       },
-      '@/lib/stats-timezone': { localDateNow: () => '2026-12-03' },
+      '@/lib/stats-timezone': {
+        localDateNow: () => '2026-12-03',
+        addLocalDays: (date: string, delta: number) => {
+          const ms = Date.parse(`${date}T00:00:00.000Z`) + delta * 86_400_000;
+          return new Date(ms).toISOString().slice(0, 10);
+        },
+      },
       '@/lib/dashboard-mock-data': { emptyDashboardData: empty },
       '@/lib/env': { isMockDataEnabled: () => false },
       '@/lib/usage-dataset-fingerprint': { fingerprintUsageDataset: (_: unknown, range: number) => String(range) },

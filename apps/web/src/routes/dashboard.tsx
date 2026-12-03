@@ -50,16 +50,31 @@ function MyUsagePage() {
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
   const today = localDateNow();
   const rangeWindow = useMemo(
-    () => resolveDashboardQueryWindow(range, customRange),
+    () =>
+      resolveDashboardQueryWindow(range, customRange, undefined, {
+        maxLookbackDays: WEB_MAX_LOOKBACK_DAYS,
+      }),
     [customRange, range, today],
   );
-  const days = rangeWindow.days;
   const rangeLabel = formatDashboardRangeLabel(range, customRange);
   const minDate = minDashboardDate(WEB_MAX_LOOKBACK_DAYS);
   const maxDate = today;
-  const { data, error, loading, refreshing, reload, source } = useDashboardData(rangeWindow);
+  const {
+    data,
+    error,
+    loading,
+    refreshing,
+    reload,
+    source,
+    rangeWindow: activeWindow,
+  } = useDashboardData(rangeWindow);
+  const days = activeWindow.days;
   const receiptDisabled = loading || refreshing || Boolean(error && source === 'api');
   const customActive = range === 'custom';
+  const customClipped =
+    customActive &&
+    customRange != null &&
+    (activeWindow.from !== customRange.from || activeWindow.to !== customRange.to);
 
   useEffect(() => {
     const availableTools = new Set(
@@ -156,8 +171,14 @@ function MyUsagePage() {
         {customActive && (
           <p className="mt-2 text-xs text-muted">
             当前区间：{rangeLabel}
-            {rangeWindow.to < maxDate
-              ? `（数据截至 ${rangeWindow.to}）`
+            {activeWindow.to < maxDate
+              ? `（数据截至 ${activeWindow.to}）`
+              : ''}
+            {customClipped
+              ? `；已按云端范围截取为 ${formatDashboardRangeLabel('custom', {
+                  from: activeWindow.from,
+                  to: activeWindow.to,
+                })}`
               : ''}
             ；仅统计云端已入库的数据。
           </p>
@@ -171,9 +192,9 @@ function MyUsagePage() {
       {authStatus === 'authenticated' ? (
         <UsageOverview
           days={days}
-          fromDate={rangeWindow.from}
+          fromDate={activeWindow.from}
           rangeLabel={rangeLabel}
-          toDate={rangeWindow.to}
+          toDate={activeWindow.to}
           data={data}
           error={error}
           loading={loading}

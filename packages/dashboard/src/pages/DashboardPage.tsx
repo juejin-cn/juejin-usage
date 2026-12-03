@@ -89,21 +89,34 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const { publishSnapshot } = useShareSnapshot();
+  const maxLookbackDays = isCliBackend()
+    ? MAX_LOOKBACK_DAYS
+    : WEB_MAX_LOOKBACK_DAYS;
   const today = localDateNow();
   const rangeWindow = useMemo(
-    () => resolveDashboardQueryWindow(range, customRange),
-    [customRange, range, today],
+    () =>
+      resolveDashboardQueryWindow(range, customRange, undefined, {
+        maxLookbackDays,
+      }),
+    [customRange, maxLookbackDays, range, today],
   );
   const dataWindow = useDeferredDashboardRange(rangeWindow);
-  const rangeDays = dataWindow.days;
-  const { data, error, loading, refreshing, reload, source } =
-    useDashboardData(dataWindow, selectedDate);
+  const {
+    data,
+    error,
+    loading,
+    refreshing,
+    reload,
+    source,
+    rangeWindow: activeWindow,
+  } = useDashboardData(dataWindow, selectedDate);
+  const rangeDays = activeWindow.days;
   const view = useMemo(
     () => (selectedDate ? projectDashboardForDate(data, selectedDate) : data),
     [data, selectedDate],
   );
   const dayScoped = selectedDate != null;
-  const isHourly = dayScoped || dataWindow.days === 1;
+  const isHourly = dayScoped || activeWindow.days === 1;
   const currentRangeLabel = formatDashboardRangeLabel(range, customRange);
   const shareRangeLabel = selectedDate
     ? formatFilterDayLabel(selectedDate)
@@ -112,13 +125,10 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     ? selectedTools.map(sourceLabel).join('、')
     : '全部工具';
   const showProjectDistribution = isCliBackend();
-  const maxLookbackDays = isCliBackend()
-    ? MAX_LOOKBACK_DAYS
-    : WEB_MAX_LOOKBACK_DAYS;
   const minDate = minDashboardDate(maxLookbackDays);
   const maxDate = today;
   const hourlyDayScoped =
-    dayScoped || (isHourly && dataWindow.to !== maxDate);
+    dayScoped || (isHourly && activeWindow.to !== maxDate);
 
   useEffect(() => {
     const available = new Set(view.toolModelUsage.map((row) => row.source));
@@ -166,7 +176,7 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
         dailyRows: view.rangeDailyUsage,
         hourlyRows: view.todayHourlyUsage,
         hourlyApiRows: data.hourlyApiRows,
-        hourlyDate: selectedDate ?? (isHourly ? dataWindow.to : undefined),
+        hourlyDate: selectedDate ?? (isHourly ? activeWindow.to : undefined),
         heatmapDays: data.heatmapDays,
         modelRows: view.modelRows,
         toolRows: view.toolModelUsage,
@@ -188,7 +198,7 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     ? visibleTrendRows.hourlyRows
     : visibleTrendRows.dailyRows;
   const metricTrendPeriodLabel = isHourly
-    ? dayScoped || dataWindow.range === 'custom'
+    ? dayScoped || activeWindow.range === 'custom'
       ? '当日小时'
       : '今日小时'
     : currentRangeLabel;
@@ -219,16 +229,16 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
         rangeDays: dayScoped ? 1 : rangeDays,
         hourly: isHourly,
         currentDate: selectedDate ?? undefined,
-        fromDate: dayScoped ? undefined : dataWindow.from,
-        toDate: dayScoped ? undefined : dataWindow.to,
+        fromDate: dayScoped ? undefined : activeWindow.from,
+        toDate: dayScoped ? undefined : activeWindow.to,
       }),
     [
       data.heatmapDailyUsage,
       data.heatmapDays,
       data.hourlyApiRows,
       data.modelRows,
-      dataWindow.from,
-      dataWindow.to,
+      activeWindow.from,
+      activeWindow.to,
       dayScoped,
       isHourly,
       rangeDays,

@@ -24,7 +24,7 @@ import {
   type DashboardMockData,
 } from '@/lib/dashboard-mock-data';
 import { isMockDataEnabled } from '@/lib/env';
-import { localDateNow } from '@/lib/stats-timezone';
+import { addLocalDays, localDateNow } from '@/lib/stats-timezone';
 import { fingerprintUsageDataset } from '@/lib/usage-dataset-fingerprint';
 
 export type DashboardDataSource = 'api' | 'sample';
@@ -68,14 +68,14 @@ export function useDashboardData(
   const today = localDateNow();
   const liveWindow = useMemo(() => {
     if (typeof queryWindow === 'number') return queryWindow;
-    const base =
+    return resolveDashboardQueryWindow(
+      queryWindow.range,
       queryWindow.range === 'custom'
-        ? queryWindow
-        : resolveDashboardQueryWindow(queryWindow.range, null);
-    const lookbackDays = Math.min(base.lookbackDays, maxLookbackDays);
-    return lookbackDays === base.lookbackDays
-      ? base
-      : { ...base, lookbackDays };
+        ? { from: queryWindow.from, to: queryWindow.to }
+        : null,
+      undefined,
+      { maxLookbackDays },
+    );
   }, [maxLookbackDays, queryWindow, today]);
   const rangeDays = typeof liveWindow === 'number' ? liveWindow : liveWindow.days;
   const lookbackDays =
@@ -88,6 +88,18 @@ export function useDashboardData(
   const isPreset = typeof liveWindow === 'number' || (
     liveWindow.range !== 'custom' && liveWindow.range !== 'all'
   );
+  const activeRangeWindow = useMemo<DashboardQueryWindow>(() => {
+    if (typeof liveWindow !== 'number') return liveWindow;
+    const days = Math.max(1, liveWindow);
+    return {
+      range: 'custom',
+      from: addLocalDays(today, -(days - 1)),
+      to: today,
+      all: false,
+      days,
+      lookbackDays: days,
+    };
+  }, [liveWindow, today]);
   const { authStatus } = useJuejinAuth();
   const [revision, setRevision] = useState(0);
   const ensuredMaxDaysRef = useRef(0);
@@ -418,5 +430,7 @@ export function useDashboardData(
   return {
     ...state,
     reload,
+    /** Window actually used for the rendered data (calendar-anchored for presets). */
+    rangeWindow: activeRangeWindow,
   };
 }
