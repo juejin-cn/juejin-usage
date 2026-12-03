@@ -18,6 +18,7 @@ import {
   formatDashboardMetricCompact,
 } from '@/lib/dashboard-metric-format';
 import { cn } from '@/lib/utils';
+import { useCurrency } from '@/hooks/useCurrency';
 
 const METRICS = ['tokens', 'cost'] as const;
 
@@ -32,6 +33,9 @@ export function UsageDistributionCard({
   rows: DashboardDistributionRow[];
   className?: string;
 }) {
+  // Cost rows use the shared metric helpers; subscribe so the list and modal
+  // repaint when the display currency changes.
+  useCurrency();
   const [metric, setMetric] =
     useState<DashboardDistributionMetric>('tokens');
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());

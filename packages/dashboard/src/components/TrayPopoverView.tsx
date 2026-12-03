@@ -28,7 +28,8 @@ import { DailyUsageTrendCard } from './DailyUsageTrendCard';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { fetchSyncStatus } from '@/lib/api';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { localDateNow } from '@/lib/stats-timezone';
@@ -75,6 +76,7 @@ function useDeferredDashboardRange(range: DashboardRange): DashboardRange {
 
 /** Dedicated React surface loaded inside the macOS tray popover window. */
 export function TrayPopoverView() {
+  const { formatCost } = useCurrency();
   const [panel, setPanel] = useState('dashboard');
   const [addRuntimeOpen, setAddRuntimeOpen] = useState(false);
   const [initialRuntime, setInitialRuntime] = useState<IntegrationTool | null>(null);
@@ -286,8 +288,8 @@ export function TrayPopoverView() {
           value: visibleSummary.totalCostUsd,
           trend: visibleMetricTrends.totalCostUsd,
           trendDisplay: 'percent' as const,
-          format: formatUsd,
-          exactFormat: formatUsd,
+          format: formatCost,
+          exactFormat: formatCost,
           trendValues: trendValues.costUsd,
           trendLabel: `${trendPeriodLabel}预估费用趋势`,
         },
@@ -327,6 +329,7 @@ export function TrayPopoverView() {
       ] as const;
     },
     [
+      formatCost,
       range,
       rangeDays,
       visibleMetricTrends,

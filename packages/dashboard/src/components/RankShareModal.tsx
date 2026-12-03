@@ -9,7 +9,8 @@ import type {
   LeaderboardRow,
   LeaderboardUserProfile,
 } from '@/lib/api';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import {
   formatRankPosition,
   rankShareFallbackLabel,
@@ -293,9 +294,10 @@ function ShareLeaderboardRow({
   profiles: Record<string, LeaderboardUserProfile>;
   row: LeaderboardRow;
 }) {
+  const { formatCost } = useCurrency();
   const details = getRowDetails(row, profiles);
   const tokens = formatTokens(row.totalTokens ?? row.tokens);
-  const cost = formatUsd(row.costUsd);
+  const cost = formatCost(row.costUsd);
   const rankLabel = formatRankPosition(row.rank);
 
   return (

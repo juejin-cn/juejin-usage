@@ -1,4 +1,5 @@
 import type { LeaderboardRow, LeaderboardUserProfile } from '@/lib/api';
+import { formatCost } from '@/lib/format';
 import { formatRankPosition } from '@/lib/leaderboard';
 
 export type DetailedLeaderboardRow = LeaderboardRow & {
@@ -18,14 +19,9 @@ export interface ResolvedRankUser {
   userHash: string;
 }
 
-const USD_FORMATTER = new Intl.NumberFormat('en-US', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
+/** Leaderboard costs honour the same display-currency preference as dashboards. */
 export function formatRankUsd(value: number): string {
-  if (!Number.isFinite(value)) return '$0.00';
-  return `$${USD_FORMATTER.format(value)}`;
+  return formatCost(value);
 }
 
 export function formatRankBadge(rank: number | null | undefined): string | null {

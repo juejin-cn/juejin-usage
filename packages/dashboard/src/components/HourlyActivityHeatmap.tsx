@@ -13,6 +13,7 @@ import {
   type DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
 import { formatDashboardMetric } from '@/lib/dashboard-metric-format';
+import { useCurrency } from '@/hooks/useCurrency';
 
 const INNER_PADDING = 0.12;
 const OUTER_PADDING = 0.06;
@@ -56,6 +57,9 @@ export function HourlyActivityHeatmap({
 }: {
   rows: DashboardHourlyUsageRow[];
 }) {
+  // Cost cells are formatted by the shared metric helpers; subscribe so a
+  // currency change repaints the heatmap and its tooltip.
+  useCurrency();
   const [metric, setMetric] =
     useState<DashboardChartMetric>('tokens');
   const selectedMetric = METRICS[metric];

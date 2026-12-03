@@ -3,7 +3,8 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'rec
 import { buildUsageTrendChartRows, type UsageTrendChartPoint } from '@juejin-opensource/jusage-core/dashboard-trend';
 import { ChartContainer, ChartTooltip, type ChartConfig } from '@/components/ChartPrimitives';
 import type { DashboardDailyUsageRow, DashboardHourlyUsageRow } from '@/lib/dashboard-mock-data';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { localDateNow } from '@/lib/stats-timezone';
 import { CompositionBar, CompositionTable } from './UsageComposition';
 import { Segmented } from './Segmented';
@@ -21,11 +22,19 @@ const breakdown = ['inputTokens', 'outputTokens', 'cachedInputTokens', 'otherTok
 const tokenViews = [{ id: 'all', label: '全部' }, { id: 'detail', label: '详细' }] as const;
 const trendViews = [{ id: 'tokens', label: 'Token' }, { id: 'cost', label: '费用' }] as const;
 
-function TrendDetails({ point, cost }: { point: UsageTrendChartPoint; cost: boolean }) {
+function TrendDetails({
+  point,
+  cost,
+  formatCost,
+}: {
+  point: UsageTrendChartPoint;
+  cost: boolean;
+  formatCost: (value: number) => string;
+}) {
   const rows = breakdown.map(key => ({ key, ...config[key], count: point[key] }));
   const hasShares = point.totalTokens > 0 && rows.reduce((sum, row) => sum + row.count, 0) <= point.totalTokens;
   const tokens = formatTokens(point.totalTokens);
-  const amount = formatUsd(point.costUsd);
+  const amount = formatCost(point.costUsd);
 
   return (
     <div className="web-chart-tooltip w-72 max-w-[90cqw] p-3 text-left">
@@ -45,16 +54,16 @@ function TrendDetails({ point, cost }: { point: UsageTrendChartPoint; cost: bool
   );
 }
 
-function chartAxes(cost = false) {
+function chartAxes(cost: boolean, formatCost: (value: number) => string) {
   return (
     <>
       <CartesianGrid vertical={false} strokeDasharray="3 3" />
       <XAxis dataKey="label" tickFormatter={(label: string) => label.replace(/^\d{4}-(\d{2}-\d{2})$/, '$1')}
         axisLine={false} tickLine={false} minTickGap={16} tickMargin={8} />
-      <YAxis axisLine={false} tickLine={false} width={46} tickFormatter={cost ? formatUsd : formatTokens} />
+      <YAxis axisLine={false} tickLine={false} width={46} tickFormatter={cost ? formatCost : formatTokens} />
       <ChartTooltip wrapperStyle={{ zIndex: 10 }} content={({ active, payload }) => {
         const point: UsageTrendChartPoint | undefined = payload?.[0]?.payload;
-        return active && point ? <TrendDetails point={point} cost={cost} /> : null;
+        return active && point ? <TrendDetails point={point} cost={cost} formatCost={formatCost} /> : null;
       }} />
     </>
   );
@@ -68,6 +77,7 @@ export function UsageTrendCharts({ days, hourlyRows, dailyRows }: {
   hourlyRows: DashboardHourlyUsageRow[];
   dailyRows: DashboardDailyUsageRow[];
 }) {
+  const { formatCost } = useCurrency();
   const [tokenView, setTokenView] = useState<'all' | 'detail'>('all');
   const [trendView, setTrendView] = useState<'tokens' | 'cost'>('tokens');
   const today = localDateNow();
@@ -99,7 +109,7 @@ export function UsageTrendCharts({ days, hourlyRows, dailyRows }: {
         {rows.length ? (
           <ChartContainer config={config} className={chartSize}>
             <AreaChart accessibilityLayer data={rows} margin={{ top: 8, right: 10 }}>
-              {chartAxes()}
+              {chartAxes(false, formatCost)}
               {(tokenView === 'all' ? ['totalTokens'] as const : breakdown).map(key => (
                 <Area key={key} dataKey={key} type="monotone" stroke={config[key].color}
                   fill={config[key].color} fillOpacity={0.12} strokeWidth={2}
@@ -117,7 +127,7 @@ export function UsageTrendCharts({ days, hourlyRows, dailyRows }: {
         {rows.length ? (
           <ChartContainer config={config} className={chartSize}>
             <BarChart accessibilityLayer data={rows} maxBarSize={32} margin={{ top: 8, right: 10 }}>
-              {chartAxes(trendView === 'cost')}
+              {chartAxes(trendView === 'cost', formatCost)}
               {(trendView === 'cost' ? ['costUsd'] as const : breakdown).map(key => (
                 <Bar key={key} dataKey={key} stackId="usage" fill={config[key].color} isAnimationActive="auto" animationDuration={260} animationEasing="ease-out" />
               ))}

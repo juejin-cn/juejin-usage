@@ -25,7 +25,8 @@ import type {
   DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
 import { formatDashboardMetricCompact } from '@/lib/dashboard-metric-format';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 
 const METRICS = ['tokens', 'cost'] as const;
@@ -80,6 +81,7 @@ export function DailyUsageTrendCard({
   /** Selected multi-day window; ignored in hourly / today mode. */
   rangeDays?: number;
 }) {
+  const { formatCost } = useCurrency();
   const gradientId = useId().replace(/:/g, '');
   const [metric, setMetric] = useState<TrendMetric>('tokens');
 
@@ -169,7 +171,7 @@ export function DailyUsageTrendCard({
               ) : (
                 <YAxis
                   axisLine={false}
-                  tickFormatter={(value: number) => formatUsd(value)}
+                  tickFormatter={(value: number) => formatCost(value)}
                   tickLine={false}
                   tickMargin={8}
                   width="auto"
@@ -250,6 +252,7 @@ function DailyTrendTooltip({
   metric: TrendMetric;
   payload?: Array<{ payload?: UsageTrendChartPoint }>;
 }) {
+  const { formatCost } = useCurrency();
   const point = payload?.[0]?.payload;
   if (!active || !point) return null;
 
@@ -267,7 +270,7 @@ function DailyTrendTooltip({
         <span className="font-semibold text-overlay-foreground tabular-nums">
           {metric === 'tokens'
             ? formatTokens(point.totalTokens)
-            : formatUsd(point.costUsd)}
+            : formatCost(point.costUsd)}
         </span>
       </div>
       {metric === 'tokens' ? (

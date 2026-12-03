@@ -6,6 +6,8 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { ProviderSvgIcon } from '@/components/ProviderIcon';
 import { StyledShareQrCode } from '@/components/ShareCardCarousel';
 import { formatTokens } from '@/lib/format';
+import { formatCurrencyRate } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { blobToDataUrl, copyShareCardPng, downloadShareCardPng } from '@/lib/share-card-image';
 import ioskeleyRegularUrl from '../assets/fonts/IoskeleyMono-Regular.woff2?url&inline';
 import ioskeleyMediumUrl from '../assets/fonts/IoskeleyMono-Medium.woff2?url&inline';
@@ -142,7 +144,6 @@ async function renderReceiptPng(svg: SVGSVGElement) {
 
 const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 });
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-const illustrativeCnyPerUsd = 7;
 
 function charUnits(char: string) {
   return char.codePointAt(0)! > 127 ? 2 : 1;
@@ -261,6 +262,7 @@ function isBoolean(value: unknown): value is boolean {
 export function UsageReceipt() {
   const { snapshot } = useShareSnapshot();
   const { userName, avatarLarge } = useJuejinAuth();
+  const { currency, rate, rateFor, formatCost } = useCurrency();
   const name = userName?.trim() || '掘金用户';
   const svg = useRef<SVGSVGElement>(null);
   const id = useId();
@@ -682,7 +684,7 @@ export function UsageReceipt() {
                 <g fill={theme.inkMuted} fontSize="11" fontWeight="600">
                   <text x="50" y={tableHeaderY}>工具</text>
                   <text x="262" y={tableHeaderY} textAnchor="end">Token</text>
-                  <text x="350" y={tableHeaderY} textAnchor="end">USD</text>
+                  <text x="350" y={tableHeaderY} textAnchor="end">{currency}</text>
                 </g>
 
                 {items.map((tool, index) => (
@@ -704,7 +706,7 @@ export function UsageReceipt() {
                     </text>
                     <g textAnchor="end" fontSize="13">
                       <text x="262" y="1" fontWeight="700" fill={theme.inkPrimary}>{formatTokens(tool.tokens)}</text>
-                      <text x="350" y="1" fontWeight="500" fill={theme.inkSecondary}>{usd.format(tool.costUsd)}</text>
+                      <text x="350" y="1" fontWeight="500" fill={theme.inkSecondary}>{formatCost(tool.costUsd)}</text>
                     </g>
                   </g>
                 ))}
@@ -741,13 +743,17 @@ export function UsageReceipt() {
 
                   <text x="50" y="68" fontSize="13.5" fontWeight="700" fill={theme.inkPrimary}>预估费用</text>
                   <text x="350" y="70" textAnchor="end" fontSize="22" fontWeight="700" fill={theme.inkPrimary}>
-                    {usd.format(summary.totalCostUsd)}
+                    {formatCost(summary.totalCostUsd)}
                   </text>
                   <text x="350" y="86" textAnchor="end" fontSize="11.5" fill={theme.inkSecondary}>
-                    ≈ 人民币 {compact.format(summary.totalCostUsd * illustrativeCnyPerUsd)} 元
+                    {currency === 'USD'
+                      ? `≈ 人民币 ${compact.format(summary.totalCostUsd * rateFor('CNY'))} 元`
+                      : `≈ ${usd.format(summary.totalCostUsd)}`}
                   </text>
                   <text x="350" y="102" textAnchor="end" fontSize="10.5" fill={theme.inkMuted}>
-                    API 等值估算 · 按 1 USD = {illustrativeCnyPerUsd} CNY 折算
+                    {currency === 'USD'
+                      ? 'API 等值估算'
+                      : `API 等值估算 · 按 1 USD = ${formatCurrencyRate(rate)} ${currency} 折算`}
                   </text>
                 </g>
 

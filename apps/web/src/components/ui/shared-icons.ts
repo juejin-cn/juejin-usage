@@ -11,6 +11,7 @@ export {
   IconDeviceDesktopAnalytics as DisplayPulse,
   IconDownload as ArrowDownToLine,
   IconHeadset as Headset,
+  IconInfoCircle as CircleHelp,
   IconMoon as MoonIcon,
   IconPhoto as CopyPicture,
   IconPlus as Plus,

@@ -5,6 +5,7 @@ import type {
   LeaderboardUserProfile,
 } from '@/lib/api';
 import { formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import {
   formatRankUsd,
   getPodiumRows,
@@ -73,6 +74,7 @@ interface PodiumEntry {
 }
 
 export function LeaderboardPodium({ entries, metric }: { entries: PodiumEntry[]; metric: LeaderboardMetric }) {
+  useCurrency();
   const podiumRows = getPodiumRows(entries);
   if (podiumRows.length === 0) return null;
 

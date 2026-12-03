@@ -16,7 +16,8 @@ import {
   buildModelRanking,
   buildStackedByModel,
 } from '@/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 import { ProviderIcon } from '@/components/ProviderIcon';
@@ -42,6 +43,7 @@ const TOP_N = 8;
  * Legend toggles series visibility; hover reveals select-all / deselect-all.
  */
 export function ModelUsageCard({ daily, models }: ModelUsageCardProps) {
+  const { formatCost } = useCurrency();
   const colorMap = useMemo(() => buildModelColorMap(models), [models]);
 
   const stacked = useMemo(
@@ -257,7 +259,7 @@ export function ModelUsageCard({ daily, models }: ModelUsageCardProps) {
                           | undefined;
                         const num = Number(value);
                         const tokens = formatTokens(payload?.tokens ?? num);
-                        const cost = formatUsd(payload?.costUsd ?? 0);
+                        const cost = formatCost(payload?.costUsd ?? 0);
                         const pct = formatPct(payload?.pct ?? 0);
                         const source = payload?.source;
                         const model = payload?.model ?? String(_name);

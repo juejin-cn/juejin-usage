@@ -11,6 +11,7 @@ import {
   resolveLeaderboardCurrentUser,
 } from '@/lib/leaderboard';
 import { formatRankUsd, resolveRankUser } from '@web/lib/rank-view';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@web/lib/utils';
 import { UserLeaderboardAvatar } from './UserLeaderboardAvatar';
 
@@ -39,6 +40,8 @@ export function UserLeaderboardTable({
   onMetricChange: (metric: LeaderboardMetric) => void;
   profiles: Record<string, LeaderboardUserProfile>;
 }) {
+  // Leaderboard cost cells are formatted through the shared preference.
+  useCurrency();
   const rows = board?.rows ?? [];
   const currentUser = hideFromLeaderboard
     ? null

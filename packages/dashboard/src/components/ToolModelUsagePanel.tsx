@@ -10,7 +10,8 @@ import {
   type ToolModelChartSeries,
   type ToolModelStackedChartRow,
 } from '@/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 
@@ -119,6 +120,7 @@ export function ToolModelUsagePanel({
 }
 
 function ToolLabelColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
+  const { formatCost } = useCurrency();
   return (
     <div className="min-w-0" aria-hidden="true">
       {rows.map((row) => (
@@ -139,9 +141,9 @@ function ToolLabelColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
             </span>
             <span
               className="mt-0.5 block truncate text-[9px] text-muted tabular-nums sm:text-[11px]"
-              title={`${row.modelCount} 个模型 · ${formatUsd(row.costUsd)}`}
+              title={`${row.modelCount} 个模型 · ${formatCost(row.costUsd)}`}
             >
-              {row.modelCount} 个模型 · {formatUsd(row.costUsd)}
+              {row.modelCount} 个模型 · {formatCost(row.costUsd)}
             </span>
           </span>
         </div>
@@ -167,6 +169,7 @@ function ToolStackedBars({
   rows: ToolModelStackedChartRow[];
   series: ToolModelChartSeries[];
 }) {
+  const { formatCost } = useCurrency();
   const [hovered, setHovered] = useState<HoveredSegment | null>(null);
 
   return (
@@ -274,7 +277,7 @@ function ToolStackedBars({
               </div>
               <span className="text-muted tabular-nums">
                 {formatTokens(hovered.segment.tokens)} ·{' '}
-                {formatUsd(hovered.segment.costUsd)} ·{' '}
+                {formatCost(hovered.segment.costUsd)} ·{' '}
                 {formatPct(hovered.segment.pct)}
               </span>
               <span className="text-[10px] text-muted">
@@ -316,6 +319,7 @@ function AccessibleUsageDetails({
   rows: ToolModelStackedChartRow[];
   series: ToolModelChartSeries[];
 }) {
+  const { formatCost } = useCurrency();
   return (
     <div className="sr-only">
       <h4>平台与模型精确用量</h4>
@@ -323,7 +327,7 @@ function AccessibleUsageDetails({
         {rows.map((row) => (
           <li key={row.source}>
             {sourceLabel(row.source)}：{formatTokens(row.tokens)}，
-            {formatUsd(row.costUsd)}，占全部 Token {formatPct(row.pct)}，
+            {formatCost(row.costUsd)}，占全部 Token {formatPct(row.pct)}，
             {row.modelCount} 个模型。
             <ul>
               {series.map((item) => {
@@ -333,7 +337,7 @@ function AccessibleUsageDetails({
                 return (
                   <li key={item.key}>
                     {segment.model}：{formatTokens(segment.tokens)}，
-                    {formatUsd(segment.costUsd)}，占当前平台 Token{' '}
+                    {formatCost(segment.costUsd)}，占当前平台 Token{' '}
                     {formatPct(segment.pct)}。
                   </li>
                 );

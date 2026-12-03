@@ -19,8 +19,8 @@ import type {
 import {
   formatTokens,
   formatTokensExact,
-  formatUsd,
 } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
 
@@ -53,6 +53,7 @@ export function DashboardOverviewCard({
   showLocalMetrics = false,
   belowMetrics,
 }: DashboardOverviewCardProps) {
+  const { formatCost } = useCurrency();
   const tauriDesktop = Boolean(getTauriDesktopBridge());
   const metricTrendValues = useMemo(
     () => buildUsageMetricTrendValues(metricTrendRows),
@@ -70,8 +71,8 @@ export function DashboardOverviewCard({
       id: 'cost',
       label: '预估费用',
       value: summary.totalCostUsd,
-      format: formatUsd,
-      exactFormat: formatUsd,
+      format: formatCost,
+      exactFormat: formatCost,
       caption: null as string | null,
       trend: {
         comparison: metricTrends.totalCostUsd,

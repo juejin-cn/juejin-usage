@@ -1,3 +1,4 @@
+import { CurrencySettings } from './CurrencySettings';
 import { TauriPetSettings } from './TauriPetSettings';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
 import { TauriAppSettings } from './TauriAppSettings';
@@ -133,7 +134,7 @@ export function SettingsPanel({
         ) : null}
         <Tabs.Panel className={SETTINGS_SCROLL_PANEL} id="pet">{resolvedTab === 'pet' && <TauriPetSettings />}</Tabs.Panel>
         <Tabs.Panel className={SETTINGS_SCROLL_PANEL} id="app">
-          {resolvedTab === 'app' && <div className="flex flex-col gap-5"><TauriAppSettings /><TauriUpdateSettings /><AppSettingsPanel /></div>}
+          {resolvedTab === 'app' && <div className="flex flex-col gap-5"><CurrencySettings /><TauriAppSettings /><TauriUpdateSettings /><AppSettingsPanel /></div>}
         </Tabs.Panel>
         <Tabs.Panel className={SETTINGS_SCROLL_PANEL} id="about">
           {resolvedTab === 'about' && <AboutContent />}
