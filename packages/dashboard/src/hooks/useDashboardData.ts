@@ -15,6 +15,7 @@ import { resolveDashboardFetchDays } from '@/lib/dashboard-fetch-days';
 import {
   MAX_LOOKBACK_DAYS,
   WEB_MAX_LOOKBACK_DAYS,
+  resolveDashboardQueryWindow,
   type DashboardQueryWindow,
 } from '@/lib/dashboard-range';
 import {
@@ -23,6 +24,7 @@ import {
   type DashboardMockData,
 } from '@/lib/dashboard-mock-data';
 import { isMockDataEnabled } from '@/lib/env';
+import { localDateNow } from '@/lib/stats-timezone';
 import { fingerprintUsageDataset } from '@/lib/usage-dataset-fingerprint';
 
 export type DashboardDataSource = 'api' | 'sample';
@@ -62,16 +64,29 @@ export function useDashboardData(
       ? range
       : { ...range, lookbackDays };
   }, [maxLookbackDays, range]);
-  const rangeDays = typeof queryWindow === 'number' ? queryWindow : queryWindow.days;
+  // Preset/总计 windows follow the calendar; custom ranges keep their end date.
+  const today = localDateNow();
+  const liveWindow = useMemo(() => {
+    if (typeof queryWindow === 'number') return queryWindow;
+    const base =
+      queryWindow.range === 'custom'
+        ? queryWindow
+        : resolveDashboardQueryWindow(queryWindow.range, null);
+    const lookbackDays = Math.min(base.lookbackDays, maxLookbackDays);
+    return lookbackDays === base.lookbackDays
+      ? base
+      : { ...base, lookbackDays };
+  }, [maxLookbackDays, queryWindow, today]);
+  const rangeDays = typeof liveWindow === 'number' ? liveWindow : liveWindow.days;
   const lookbackDays =
-    typeof queryWindow === 'number' ? queryWindow : queryWindow.lookbackDays;
+    typeof liveWindow === 'number' ? liveWindow : liveWindow.lookbackDays;
   const windowKey =
-    typeof queryWindow === 'number'
-      ? `days:${queryWindow}`
-      : `${queryWindow.range}:${queryWindow.from}:${queryWindow.to}`;
-  const toDate = typeof queryWindow === 'number' ? undefined : queryWindow.to;
-  const isPreset = typeof queryWindow === 'number' || (
-    queryWindow.range !== 'custom' && queryWindow.range !== 'all'
+    typeof liveWindow === 'number'
+      ? `days:${liveWindow}`
+      : `${liveWindow.range}:${liveWindow.from}:${liveWindow.to}`;
+  const toDate = typeof liveWindow === 'number' ? undefined : liveWindow.to;
+  const isPreset = typeof liveWindow === 'number' || (
+    liveWindow.range !== 'custom' && liveWindow.range !== 'all'
   );
   const { authStatus } = useJuejinAuth();
   const [revision, setRevision] = useState(0);
@@ -107,15 +122,15 @@ export function useDashboardData(
     // Cleanup runs before the next effect, so only the active view owns this flag.
     rangeFetchInFlightRef.current = false;
     const fetchDays = resolveDashboardFetchDays(
-      typeof queryWindow === 'number'
-        ? queryWindow
+      typeof liveWindow === 'number'
+        ? liveWindow
         : isPreset
-          ? queryWindow.days
+          ? liveWindow.days
           : {
               lookbackDays,
               days: rangeDays,
               ...(toDate ? { to: toDate } : {}),
-              all: queryWindow.all,
+              all: liveWindow.all,
             },
       selectedDate,
     );
@@ -292,7 +307,7 @@ export function useDashboardData(
           }
           lastFingerprintRef.current = fingerprint;
           applyResult({
-            data: buildDashboardDataFromDataset(dataset, queryWindow),
+            data: buildDashboardDataFromDataset(dataset, liveWindow),
             source: 'api',
             loading: false,
             refreshing: false,
@@ -362,7 +377,7 @@ export function useDashboardData(
       rangeFetchInFlightRef.current = false;
     };
   }, [
-    queryWindow,
+    liveWindow,
     windowKey,
     lookbackDays,
     rangeDays,

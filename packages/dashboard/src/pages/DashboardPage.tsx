@@ -89,9 +89,10 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const { publishSnapshot } = useShareSnapshot();
+  const today = localDateNow();
   const rangeWindow = useMemo(
     () => resolveDashboardQueryWindow(range, customRange),
-    [range, customRange],
+    [customRange, range, today],
   );
   const dataWindow = useDeferredDashboardRange(rangeWindow);
   const rangeDays = dataWindow.days;
@@ -115,7 +116,7 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     ? MAX_LOOKBACK_DAYS
     : WEB_MAX_LOOKBACK_DAYS;
   const minDate = minDashboardDate(maxLookbackDays);
-  const maxDate = localDateNow();
+  const maxDate = today;
   const hourlyDayScoped =
     dayScoped || (isHourly && dataWindow.to !== maxDate);
 

@@ -67,7 +67,16 @@ for (const file of [
       '@/lib/dashboard-range': {
         MAX_LOOKBACK_DAYS: 36_500,
         WEB_MAX_LOOKBACK_DAYS: 365,
+        resolveDashboardQueryWindow: (range: string) => ({
+          range,
+          from: '2026-11-27',
+          to: '2026-12-03',
+          all: false,
+          days: 7,
+          lookbackDays: 7,
+        }),
       },
+      '@/lib/stats-timezone': { localDateNow: () => '2026-12-03' },
       '@/lib/dashboard-mock-data': { emptyDashboardData: empty },
       '@/lib/env': { isMockDataEnabled: () => false },
       '@/lib/usage-dataset-fingerprint': { fingerprintUsageDataset: (_: unknown, range: number) => String(range) },

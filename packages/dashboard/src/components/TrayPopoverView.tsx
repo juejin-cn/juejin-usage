@@ -105,9 +105,10 @@ export function TrayPopoverView() {
     (value): value is DashboardDateRange | null =>
       value === null || isValidDashboardDateRange(value),
   );
+  const today = localDateNow();
   const rangeWindow = useMemo(
     () => resolveDashboardQueryWindow(range, customRange),
-    [customRange, range],
+    [customRange, range, today],
   );
   const dataWindow = useDeferredDashboardRange(rangeWindow);
   const rangeDays = dataWindow.days;
@@ -646,7 +647,7 @@ export function TrayPopoverView() {
                 {visibility.trend && (
                   <DailyUsageTrendCard
                     compact
-                    dayScoped={isHourly && dataWindow.to !== localDateNow()}
+                    dayScoped={isHourly && dataWindow.to !== today}
                     hourly={isHourly}
                     hourlyRows={visibleTrendRows.hourlyRows}
                     rangeDays={rangeDays}

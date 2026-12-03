@@ -48,14 +48,15 @@ function MyUsagePage() {
   const [customOpen, setCustomOpen] = useState(false);
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
+  const today = localDateNow();
   const rangeWindow = useMemo(
     () => resolveDashboardQueryWindow(range, customRange),
-    [customRange, range],
+    [customRange, range, today],
   );
   const days = rangeWindow.days;
   const rangeLabel = formatDashboardRangeLabel(range, customRange);
   const minDate = minDashboardDate(WEB_MAX_LOOKBACK_DAYS);
-  const maxDate = localDateNow();
+  const maxDate = today;
   const { data, error, loading, refreshing, reload, source } = useDashboardData(rangeWindow);
   const receiptDisabled = loading || refreshing || Boolean(error && source === 'api');
   const customActive = range === 'custom';
