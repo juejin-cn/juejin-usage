@@ -10,7 +10,27 @@ pub struct StartupSettings {
     supported: bool,
     open_at_login: bool,
     launch_hidden: bool,
+    dock_mode: String,
 }
+
+#[cfg(target_os = "macos")]
+pub fn apply_dock_visibility(app: &tauri::AppHandle, main_visible: bool) {
+    let mode = app.state::<crate::pet::PetState>().snapshot().dock_mode;
+    let show = match mode.as_str() {
+        "show" => true,
+        "hide" => false,
+        _ => main_visible,
+    };
+    let policy = if show {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    let _ = app.set_activation_policy(policy);
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn apply_dock_visibility(_app: &tauri::AppHandle, _main_visible: bool) {}
 
 pub fn hidden_launch(autostart: bool, hidden: bool) -> bool {
     autostart && hidden
@@ -59,6 +79,7 @@ pub fn initialize(app: &tauri::AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn startup_get(app: tauri::AppHandle) -> Result<StartupSettings, String> {
+    let prefs = app.state::<crate::pet::PetState>().snapshot();
     Ok(StartupSettings {
         // Never register cargo/tauri dev executables as login items.
         supported: !cfg!(debug_assertions),
@@ -67,7 +88,8 @@ pub fn startup_get(app: tauri::AppHandle) -> Result<StartupSettings, String> {
         } else {
             app.autolaunch().is_enabled().map_err(|e| e.to_string())?
         },
-        launch_hidden: app.state::<crate::pet::PetState>().snapshot().launch_hidden,
+        launch_hidden: prefs.launch_hidden,
+        dock_mode: prefs.dock_mode,
     })
 }
 
@@ -77,9 +99,15 @@ pub fn startup_set(
     window: tauri::WebviewWindow,
     open_at_login: Option<bool>,
     launch_hidden: Option<bool>,
+    dock_mode: Option<String>,
 ) -> Result<StartupSettings, String> {
     if window.label() == "pet" {
         return Err("桌宠窗口不支持修改开机自启设置".into());
+    }
+    if let Some(ref mode) = dock_mode {
+        if !matches!(mode.as_str(), "hide" | "window" | "show") {
+            return Err("无效的程序坞显示模式".into());
+        }
     }
     if let Some(enabled) = open_at_login {
         if cfg!(debug_assertions) {
@@ -87,7 +115,7 @@ pub fn startup_set(
         }
         register(&app, enabled)?;
     }
-    if open_at_login.is_some() || launch_hidden.is_some() {
+    if open_at_login.is_some() || launch_hidden.is_some() || dock_mode.is_some() {
         app.state::<crate::pet::PetState>().update(|p| {
             if let Some(enabled) = open_at_login {
                 p.open_at_login = enabled;
@@ -95,7 +123,17 @@ pub fn startup_set(
             if let Some(hidden) = launch_hidden {
                 p.launch_hidden = hidden;
             }
+            if let Some(ref mode) = dock_mode {
+                p.dock_mode = mode.clone();
+            }
         })?;
+    }
+    if dock_mode.is_some() {
+        let main_visible = app
+            .get_webview_window("main")
+            .and_then(|w| w.is_visible().ok())
+            .unwrap_or(false);
+        apply_dock_visibility(&app, main_visible);
     }
     let state = startup_get(app.clone())?;
     let _ = app.emit("app:startup-settings", &state);

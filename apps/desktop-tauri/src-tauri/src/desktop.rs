@@ -111,6 +111,7 @@ fn show_main_now(app: &tauri::AppHandle) -> tauri::Result<()> {
         window.show()?;
         window.set_focus()?;
     }
+    crate::app_settings::apply_dock_visibility(app, true);
     Ok(())
 }
 pub fn show_main(app: &tauri::AppHandle) {
@@ -130,6 +131,7 @@ pub fn close_main(app: &tauri::AppHandle) -> Result<(), String> {
         *app.state::<DesktopState>().main_hidden_at.lock().unwrap() = Some(Instant::now());
         schedule_main_cleanup(app, MAIN_IDLE_LIFETIME);
     }
+    crate::app_settings::apply_dock_visibility(app, false);
     Ok(())
 }
 pub fn open_settings(app: &tauri::AppHandle, tab: &str) {

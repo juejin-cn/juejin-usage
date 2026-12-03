@@ -287,12 +287,14 @@ fn main() {
             }
             updater::initialize(app.handle()).map_err(|e| std::io::Error::other(e.to_string()))?;
             desktop::install_tray(app.handle())?;
-            if !app_settings::hidden_launch(
+            let hidden = app_settings::hidden_launch(
                 std::env::args().any(|arg| arg == "--autostart"),
                 app.state::<pet::PetState>().snapshot().launch_hidden,
-            ) {
+            );
+            if !hidden {
                 desktop::create_main(app.handle())?;
             }
+            app_settings::apply_dock_visibility(app.handle(), !hidden);
             // The tray WebView is created on the first click, then released
             // after two minutes hidden. Background sync needs no renderer.
             pet::sync_window(app.handle()).map_err(std::io::Error::other)?;

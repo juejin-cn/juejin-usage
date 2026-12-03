@@ -16,6 +16,7 @@ pub struct Preferences {
     pub sync_feedback_duration_sec: u64,
     pub launch_hidden: bool,
     pub open_at_login: bool,
+    pub dock_mode: String,
     pub selected_pet_id: String,
     pub notifications_enabled: bool,
     pub show_tray_usage: bool,
@@ -34,6 +35,7 @@ impl Default for Preferences {
             sync_feedback_duration_sec: 3,
             launch_hidden: true,
             open_at_login: true,
+            dock_mode: "window".into(),
             selected_pet_id: "hawking".into(),
             notifications_enabled: false,
             show_tray_usage: false,
@@ -71,6 +73,9 @@ impl PetState {
                 }
                 if !matches!(prefs.tray_usage_mode.as_str(), "both" | "tokens" | "cost") {
                     prefs.tray_usage_mode = defaults.tray_usage_mode;
+                }
+                if !matches!(prefs.dock_mode.as_str(), "hide" | "window" | "show") {
+                    prefs.dock_mode = defaults.dock_mode;
                 }
                 *self.prefs.lock().unwrap() = prefs;
             }
