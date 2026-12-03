@@ -31,6 +31,7 @@ for (const file of [
     const react = {
       startTransition: (fn: () => void) => fn(),
       useCallback: (fn: unknown) => fn,
+      useMemo: (fn: () => unknown) => fn(),
       useRef: (initial: unknown) => {
         const index = cursor++;
         return slots[index] ??= { current: initial };
@@ -62,6 +63,10 @@ for (const file of [
       },
       '@/lib/dashboard-fetch-days': {
         resolveDashboardFetchDays: (range: number) => ({ dailyDays: 365, hourlyDays: range, breakdownDays: range }),
+      },
+      '@/lib/dashboard-range': {
+        MAX_LOOKBACK_DAYS: 36_500,
+        WEB_MAX_LOOKBACK_DAYS: 365,
       },
       '@/lib/dashboard-mock-data': { emptyDashboardData: empty },
       '@/lib/env': { isMockDataEnabled: () => false },

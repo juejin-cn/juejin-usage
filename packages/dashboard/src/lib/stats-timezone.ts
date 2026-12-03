@@ -1,5 +1,6 @@
 import {
   DEFAULT_STATS_TIMEZONE,
+  addLocalDays,
   localDateAndHour,
   localDateDaysAgo,
   localDateNow,
@@ -8,6 +9,7 @@ import {
 
 export {
   DEFAULT_STATS_TIMEZONE,
+  addLocalDays,
   localDateAndHour,
   localDateDaysAgo,
   localDateNow,

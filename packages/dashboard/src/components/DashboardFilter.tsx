@@ -1,41 +1,45 @@
 import { PanelTabs } from './PanelTabs';
-import { type ComponentType, startTransition, useMemo, useOptimistic } from 'react';
+import { type ComponentType, startTransition, useMemo, useOptimistic, useState } from 'react';
 import { Xmark } from '@gravity-ui/icons';
 import {
   Button,
   ButtonGroup,
   Label,
   ListBox,
+  Popover,
   Select,
   Tabs,
 } from '@heroui/react';
+import { DashboardDateRangePicker } from '@/components/DashboardDateRangePicker';
 import { FilterChromeActions } from '@/components/FilterChromeActions';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
+import {
+  DASHBOARD_RANGE_DAYS,
+  DASHBOARD_RANGE_OPTIONS,
+  type DashboardDateRange,
+  type DashboardRange,
+} from '@/lib/dashboard-range';
 import { sourceLabel } from '@/lib/tokens';
 
-export type DashboardRange = 'today' | 'last-7-days' | 'last-30-days' | 'last-90-days';
-
-export const DASHBOARD_RANGE_DAYS: Record<DashboardRange, number> = {
-  today: 1,
-  'last-7-days': 7,
-  'last-30-days': 30,
-  'last-90-days': 90,
-};
-
-export const RANGE_OPTIONS: readonly { id: DashboardRange; label: string }[] = [
-  { id: 'today', label: '今天' },
-  { id: 'last-7-days', label: '7D' },
-  { id: 'last-30-days', label: '30D' },
-  { id: 'last-90-days', label: '90D' },
-];
+export { DASHBOARD_RANGE_DAYS, DASHBOARD_RANGE_OPTIONS as RANGE_OPTIONS };
+export type { DashboardRange };
 
 const FILTER_CONTROL_HEIGHT = '!h-8 !min-h-8';
+
+const RANGE_SELECT_OPTIONS: readonly { id: DashboardRange; label: string }[] = [
+  ...DASHBOARD_RANGE_OPTIONS,
+  { id: 'custom', label: '自定义' },
+];
 
 export interface DashboardRangeControlProps {
   value: DashboardRange;
   onChange: (value: DashboardRange) => void;
   disabled: boolean;
+  customRange?: DashboardDateRange | null;
+  minDate?: string;
+  maxDate?: string;
+  onCustomRangeApply?: (range: DashboardDateRange) => void;
 }
 
 export function DashboardFilter({
@@ -45,6 +49,10 @@ export function DashboardFilter({
   selectedTools,
   onToolsChange,
   disabled = false,
+  customRange = null,
+  minDate,
+  maxDate,
+  onCustomRangeApply,
   RangeControl = DefaultRangeControl,
 }: {
   value: DashboardRange;
@@ -55,6 +63,10 @@ export function DashboardFilter({
   onToolsChange: (sources: string[]) => void;
   /** When true, ignore range/tool changes (e.g. while local range sync runs). */
   disabled?: boolean;
+  customRange?: DashboardDateRange | null;
+  minDate?: string;
+  maxDate?: string;
+  onCustomRangeApply?: (range: DashboardDateRange) => void;
   RangeControl?: ComponentType<DashboardRangeControlProps>;
 }) {
   // Commit the indicator first; the dashboard can render at transition priority.
@@ -75,7 +87,15 @@ export function DashboardFilter({
   return (
     <div className="mb-5 flex min-w-0 select-none flex-wrap items-center gap-2" aria-label="筛选条件">
       <PanelTabs />
-      <RangeControl disabled={disabled} value={selectedRange} onChange={handleRangeChange} />
+      <RangeControl
+        customRange={customRange}
+        disabled={disabled}
+        maxDate={maxDate}
+        minDate={minDate}
+        onCustomRangeApply={onCustomRangeApply}
+        value={selectedRange}
+        onChange={handleRangeChange}
+      />
 
       {/* Always reserve the tools slot so Tabs don't shift when tools appear/vanish. */}
       <div className="flex min-h-8 min-w-0 shrink-0 items-center">
@@ -98,46 +118,177 @@ export function DashboardFilter({
   );
 }
 
-function DefaultRangeControl({ disabled, value, onChange }: DashboardRangeControlProps) {
+function DefaultRangeControl({
+  disabled,
+  value,
+  onChange,
+  customRange = null,
+  minDate = '1970-01-01',
+  maxDate,
+  onCustomRangeApply,
+}: DashboardRangeControlProps) {
+  const [desktopPickerOpen, setDesktopPickerOpen] = useState(false);
+  const [mobilePickerOpen, setMobilePickerOpen] = useState(false);
+  const applyCustomRange = (range: DashboardDateRange) => {
+    onCustomRangeApply?.(range);
+    if (value !== 'custom') onChange('custom');
+  };
+  const customActive = value === 'custom';
+
   return (
     <>
-      <div className="shrink-0 sm:hidden">
+      <div className="flex shrink-0 items-center gap-1 sm:hidden">
         <RangeSelect
           disabled={disabled}
           value={value}
           onChange={onChange}
+          onCustomRequest={() => setMobilePickerOpen(true)}
+        />
+        <CustomRangePopover
+          compact
+          customRange={customRange}
+          disabled={disabled}
+          maxDate={maxDate}
+          minDate={minDate}
+          open={mobilePickerOpen}
+          onOpenChange={setMobilePickerOpen}
+          onApply={applyCustomRange}
         />
       </div>
-      <Tabs
-        className="hidden w-fit shrink-0 text-center sm:block"
-        selectedKey={value}
-        onSelectionChange={(key) => onChange(String(key) as DashboardRange)}
-      >
-        <Tabs.ListContainer>
-          <Tabs.List
-            aria-label="时间范围"
-            className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:data-[selected=true]:text-accent-foreground"
-          >
-            {RANGE_OPTIONS.map((option) => (
-              <Tabs.Tab id={option.id} key={option.id}>
-                <span className="text-xs font-normal">{option.label}</span>
-                <Tabs.Indicator className="bg-accent" />
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs.ListContainer>
-      </Tabs>
+      <div className="hidden shrink-0 items-center gap-1 sm:flex">
+        <Tabs
+          className="w-fit shrink-0 text-center"
+          selectedKey={value === 'custom' ? '' : value}
+          onSelectionChange={(key) => onChange(String(key) as DashboardRange)}
+        >
+          <Tabs.ListContainer>
+            <Tabs.List
+              aria-label="时间范围"
+              className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:data-[selected=true]:text-accent-foreground"
+            >
+              {DASHBOARD_RANGE_OPTIONS.map((option) => (
+                <Tabs.Tab id={option.id} key={option.id}>
+                  <span className="text-xs font-normal">{option.label}</span>
+                  <Tabs.Indicator className="bg-accent" />
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </Tabs.ListContainer>
+        </Tabs>
+        <CustomRangePopover
+          customRange={customRange}
+          disabled={disabled}
+          maxDate={maxDate}
+          minDate={minDate}
+          open={desktopPickerOpen}
+          active={customActive}
+          onOpenChange={setDesktopPickerOpen}
+          onApply={applyCustomRange}
+        />
+      </div>
     </>
+  );
+}
+
+function CustomRangePopover({
+  compact = false,
+  customRange,
+  minDate,
+  maxDate,
+  open,
+  active = false,
+  disabled,
+  onOpenChange,
+  onApply,
+}: {
+  compact?: boolean;
+  customRange?: DashboardDateRange | null;
+  minDate?: string;
+  maxDate?: string;
+  open: boolean;
+  active?: boolean;
+  disabled: boolean;
+  onOpenChange: (open: boolean) => void;
+  onApply: (range: DashboardDateRange) => void;
+}) {
+  return (
+    <Popover isOpen={open && !disabled} onOpenChange={onOpenChange}>
+      <Button
+        aria-label="自定义时间范围"
+        className={
+          compact
+            ? 'size-8 min-h-8 min-w-8 rounded-full p-0 text-muted data-[hovered]:text-foreground'
+            : `h-6 min-h-6 rounded-full px-3 text-xs font-normal ${
+                active
+                  ? 'bg-accent text-accent-foreground'
+                  : 'text-muted data-[hovered]:bg-surface-secondary data-[hovered]:text-foreground'
+              }`
+        }
+        isDisabled={disabled}
+        isIconOnly={compact}
+        size="sm"
+        variant={compact ? 'secondary' : 'ghost'}
+      >
+        {compact ? (
+          <CalendarIcon />
+        ) : (
+          <span className="flex items-center gap-1">
+            <CalendarIcon />
+            自定义
+          </span>
+        )}
+      </Button>
+      <Popover.Content
+        className="max-h-[calc(100vh-2rem)] w-[min(38rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border-0 bg-overlay p-4 text-overlay-foreground shadow-surface"
+        placement="bottom start"
+      >
+        <Popover.Dialog className="outline-none">
+          <Popover.Heading className="sr-only">自定义时间范围</Popover.Heading>
+          {open ? (
+            <DashboardDateRangePicker
+              initialRange={customRange}
+              maxDate={maxDate}
+              minDate={minDate}
+              onApply={(range) => {
+                onApply(range);
+                onOpenChange(false);
+              }}
+              onCancel={() => onOpenChange(false)}
+            />
+          ) : null}
+        </Popover.Dialog>
+      </Popover.Content>
+    </Popover>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-3.5 shrink-0"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.6"
+      viewBox="0 0 16 16"
+    >
+      <rect width="12" height="11" x="2" y="3" rx="2" />
+      <path d="M5 1.5v3M11 1.5v3M2 6.5h12" />
+    </svg>
   );
 }
 
 function RangeSelect({
   disabled,
   onChange,
+  onCustomRequest,
   value,
 }: {
   disabled: boolean;
   onChange: (value: DashboardRange) => void;
+  onCustomRequest: () => void;
   value: DashboardRange;
 }) {
   return (
@@ -149,7 +300,12 @@ function RangeSelect({
       variant="secondary"
       onChange={(key) => {
         if (disabled || key == null) return;
-        onChange(String(key) as DashboardRange);
+        const next = String(key) as DashboardRange;
+        if (next === 'custom') {
+          onCustomRequest();
+          return;
+        }
+        onChange(next);
       }}
     >
       <Label className="sr-only">时间范围</Label>
@@ -161,7 +317,7 @@ function RangeSelect({
       </Select.Trigger>
       <Select.Popover className="w-50 rounded-xl bg-surface shadow-md" placement="bottom start">
         <ListBox aria-label="时间范围">
-          {RANGE_OPTIONS.map((option) => (
+          {RANGE_SELECT_OPTIONS.map((option) => (
             <ListBox.Item id={option.id} key={option.id} textValue={option.label}>
               {option.label}
               <ListBox.ItemIndicator />

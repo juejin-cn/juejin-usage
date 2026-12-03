@@ -56,3 +56,40 @@ test('hourlyDays expands to cover a heatmap date outside the range', () => {
     hourlyDays: 2,
   });
 });
+
+test('总计 / custom windows keep the full daily or breakdown lookback', () => {
+  const now = new Date('2026-12-03T04:00:00.000Z');
+  assert.deepEqual(
+    resolveDashboardFetchDays(
+      { lookbackDays: 365, days: 36_500, to: '2026-12-03', all: true },
+      undefined,
+      now,
+    ),
+    { dailyDays: 365, breakdownDays: 365, hourlyDays: 2 },
+  );
+  assert.deepEqual(
+    resolveDashboardFetchDays(
+      { lookbackDays: 40, days: 10, to: '2026-11-20' },
+      undefined,
+      now,
+    ),
+    { dailyDays: 365, breakdownDays: 40, hourlyDays: 2 },
+  );
+  // A single custom day in the past still needs that day + its comparison day.
+  assert.deepEqual(
+    resolveDashboardFetchDays(
+      { lookbackDays: 40, days: 1, to: '2026-11-20' },
+      undefined,
+      now,
+    ),
+    { dailyDays: 365, breakdownDays: 40, hourlyDays: 15 },
+  );
+  assert.deepEqual(
+    resolveDashboardFetchDays(
+      { lookbackDays: 40, days: 10, to: '2026-11-20' },
+      '2026-11-18',
+      now,
+    ),
+    { dailyDays: 365, breakdownDays: 40, hourlyDays: 17 },
+  );
+});

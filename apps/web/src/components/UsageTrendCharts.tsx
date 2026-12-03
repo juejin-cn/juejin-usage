@@ -63,15 +63,19 @@ function chartAxes(cost = false) {
 const chartSize = '@container mt-3 h-[220px] min-w-0 w-full aspect-auto sm:h-[260px]';
 const header = 'flex flex-wrap items-center justify-between gap-2';
 
-export function UsageTrendCharts({ days, hourlyRows, dailyRows }: {
+export function UsageTrendCharts({ days, rangeLabel, anchorDate, hourlyRows, dailyRows }: {
   days: number;
+  rangeLabel?: string;
+  /** Selected single-day anchor (defaults to today). */
+  anchorDate?: string;
   hourlyRows: DashboardHourlyUsageRow[];
   dailyRows: DashboardDailyUsageRow[];
 }) {
   const [tokenView, setTokenView] = useState<'all' | 'detail'>('all');
   const [trendView, setTrendView] = useState<'tokens' | 'cost'>('tokens');
   const today = localDateNow();
-  const period = days === 1 ? '今日' : `近 ${days} 天`;
+  const targetDate = anchorDate ?? today;
+  const period = rangeLabel ?? (days === 1 ? '今日' : `近 ${days} 天`);
   const tokenTitle = `${period} Token 用量`;
   const trendTitle = `${period}趋势`;
   const empty = <p className="grid h-[260px] place-items-center text-sm text-muted">{period}暂无用量数据</p>;
@@ -83,11 +87,11 @@ export function UsageTrendCharts({ days, hourlyRows, dailyRows }: {
     if (hourlyRows.some(row => row.totalTokens > 0 || row.costUsd > 0)) {
       return buildUsageTrendChartRows({ hourly: true, hourlyRows, dailyRows: [] });
     }
-    const daily = dailyRows.find(row => row.date === today && (row.totalTokens > 0 || row.costUsd > 0));
+    const daily = dailyRows.find(row => row.date === targetDate && (row.totalTokens > 0 || row.costUsd > 0));
     if (!daily) return [];
     return buildUsageTrendChartRows({ hourly: false, hourlyRows: [], dailyRows: [daily] })
-      .map(row => ({ ...row, label: '今日合计' }));
-  }, [days, dailyRows, hourlyRows, today]);
+      .map(row => ({ ...row, label: targetDate === today ? '今日合计' : '当日合计' }));
+  }, [days, dailyRows, hourlyRows, targetDate, today]);
 
   return (
     <>

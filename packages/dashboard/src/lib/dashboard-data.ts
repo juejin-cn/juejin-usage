@@ -32,6 +32,7 @@ import {
   localDateNow,
   localHourNow,
 } from './stats-timezone.ts';
+import type { DashboardQueryWindow } from './dashboard-range';
 import { buildSummaryFromRange } from './time-range.ts';
 
 const CHART_COLORS = [
@@ -115,18 +116,44 @@ export function withClippedTodayHourly(
   };
 }
 
+interface DashboardDataWindow {
+  days: number;
+  fromDate: string;
+  toDate: string;
+}
+
+function normalizeDataWindow(
+  range: number | DashboardQueryWindow,
+): DashboardDataWindow {
+  if (typeof range === 'number') {
+    const toDate = localDateNow();
+    return {
+      days: range,
+      fromDate: localDateDaysAgo(range),
+      toDate,
+    };
+  }
+  return {
+    days: range.days,
+    fromDate: range.from,
+    toDate: range.to,
+  };
+}
+
 export function buildDashboardDataFromDataset(
   dataset: UsageDataset,
-  rangeDays: number,
+  range: number | DashboardQueryWindow,
 ): DashboardMockData {
   if (dataset.dailyRows.length === 0 && !dataset.hourlyRows?.length) {
     return withClippedTodayHourly(dashboardMockData);
   }
 
+  const dataWindow = normalizeDataWindow(range);
+  const today = localDateNow();
   // Calendar window (Asia/Shanghai), not sparse-array slice — a day with no
   // usage is absent from dailyRows, so slice(-1) would wrongly pick yesterday.
-  const rangeEnd = localDateNow();
-  const rangeStart = localDateDaysAgo(rangeDays);
+  const rangeEnd = dataWindow.toDate;
+  const rangeStart = dataWindow.fromDate;
   const dailyRows = dataset.dailyRows.map(row => {
     const date = calendarDate(row.date);
     return date === row.date ? row : { ...row, date };
@@ -137,7 +164,7 @@ export function buildDashboardDataFromDataset(
 
   const heatmapStart = localDateDaysAgo(HEATMAP_LOOKBACK_DAYS);
   const heatmapApiDays = dailyRows.filter(
-    (row) => row.date >= heatmapStart && row.date <= rangeEnd,
+    (row) => row.date >= heatmapStart && row.date <= today,
   );
   const selectedModels = dataset.modelRows.filter((row) => row.tokens > 0);
   const rangeSummary = buildSummaryFromRange(
@@ -161,10 +188,11 @@ export function buildDashboardDataFromDataset(
   const dailyUsage = buildRecentSevenDays(allDailyUsage);
   const summary = aggregateDailyRows(allDailyUsage);
   const hourlyApiRows = dataset.hourlyRows ?? [];
+  const hourlyDate = dataWindow.days === 1 ? rangeEnd : today;
   const todayHourlyUsage = buildFilledHourlyForDate(
     hourlyApiRows,
-    rangeEnd,
-    localHourNow(),
+    hourlyDate,
+    hourlyDate === today ? localHourNow() : 23,
   );
 
   return {
@@ -178,11 +206,7 @@ export function buildDashboardDataFromDataset(
     dailyUsage,
     hourlyUsage: [],
     changes: buildMetricChanges(allDailyUsage),
-    metricTrends: buildMetricTrends(
-      dailyRows,
-      dataset.hourlyRows ?? [],
-      rangeDays,
-    ),
+    metricTrends: buildMetricTrends(dailyRows, dataset.hourlyRows ?? [], dataWindow),
     distributions: buildDistributions(
       rangeSummary.bySource,
       selectedModels,
@@ -619,23 +643,23 @@ function aggregateDailyRows(
 function buildMetricTrends(
   dailyRows: DailyUsageRow[],
   hourlyRows: HourlyUsageRow[],
-  rangeDays: number,
+  dataWindow: DashboardDataWindow,
 ): DashboardMetricTrends {
   const today = localDateNow();
-  if (rangeDays === 1) {
-    const currentHour = localHourNow();
-    const previousDay = addLocalDays(today, -1);
+  if (dataWindow.days === 1) {
+    const currentHour =
+      dataWindow.toDate === today ? localHourNow() : 23;
+    const previousDay = addLocalDays(dataWindow.toDate, -1);
     return buildMetricTrendSet(
-      sumHourlyMetrics(hourlyRows, today, currentHour),
+      sumHourlyMetrics(hourlyRows, dataWindow.toDate, currentHour),
       sumHourlyMetrics(hourlyRows, previousDay, currentHour),
     );
   }
 
-  const currentStart = addLocalDays(today, -(rangeDays - 1));
-  const previousStart = addLocalDays(currentStart, -rangeDays);
-  const previousEnd = addLocalDays(currentStart, -1);
+  const previousStart = addLocalDays(dataWindow.fromDate, -dataWindow.days);
+  const previousEnd = addLocalDays(dataWindow.fromDate, -1);
   return buildMetricTrendSet(
-    sumDailyMetrics(dailyRows, currentStart, today),
+    sumDailyMetrics(dailyRows, dataWindow.fromDate, dataWindow.toDate),
     sumDailyMetrics(dailyRows, previousStart, previousEnd),
   );
 }

@@ -19,7 +19,6 @@ import {
 } from '@heroui/react';
 import { buildUsageMetricTrendValues } from '@juejin-opensource/jusage-core/dashboard-trend';
 import {
-  DASHBOARD_RANGE_DAYS,
   ToolChannelSelect,
   type DashboardRange,
 } from './DashboardFilter';
@@ -28,6 +27,15 @@ import { DailyUsageTrendCard } from './DailyUsageTrendCard';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { fetchSyncStatus } from '@/lib/api';
+import {
+  DASHBOARD_RANGE_OPTIONS,
+  formatDashboardRangeLabel,
+  isDashboardRange,
+  isValidDashboardDateRange,
+  resolveDashboardQueryWindow,
+  type DashboardDateRange,
+  type DashboardQueryWindow,
+} from '@/lib/dashboard-range';
 import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
 import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
@@ -60,17 +68,25 @@ const POPOVER_MAX_HEIGHT = 700;
 const POPOVER_MIN_HEIGHT = 200;
 
 /** Tabs update immediately; data fetch waits until after paint. */
-function useDeferredDashboardRange(range: DashboardRange): DashboardRange {
-  const [dataRange, setDataRange] = useState(range);
+function useDeferredDashboardRange(
+  nextWindow: DashboardQueryWindow,
+): DashboardQueryWindow {
+  const [dataWindow, setDataWindow] = useState(nextWindow);
 
   useEffect(() => {
-    if (dataRange === range) return;
+    if (
+      dataWindow.range === nextWindow.range &&
+      dataWindow.from === nextWindow.from &&
+      dataWindow.to === nextWindow.to
+    ) {
+      return;
+    }
     return scheduleAfterPaint(() => {
-      setDataRange(range);
+      setDataWindow(nextWindow);
     });
-  }, [range, dataRange]);
+  }, [dataWindow.from, dataWindow.range, dataWindow.to, nextWindow]);
 
-  return dataRange;
+  return dataWindow;
 }
 
 /** Dedicated React surface loaded inside the macOS tray popover window. */
@@ -82,10 +98,21 @@ export function TrayPopoverView() {
   const [gatewayStatus, setGatewayStatus] = useState<TrayGatewayStatus>('loading');
   const gatewayAvailable = hasAgentRouter();
   const UsagePanel = gatewayAvailable ? Tabs.Panel : 'div';
-  const [range, setRange] = useLocalStorage<DashboardRange>('tud.dashboardRange', DEFAULT_DASHBOARD_RANGE, (value): value is DashboardRange => typeof value === 'string' && Object.hasOwn(DASHBOARD_RANGE_DAYS,value));
-  const dataRange = useDeferredDashboardRange(range);
-  const rangeDays = DASHBOARD_RANGE_DAYS[dataRange];
-  const { data, error, loading, refreshing, reload } = useDashboardData(rangeDays);
+  const [range, setRange] = useLocalStorage<DashboardRange>('tud.dashboardRange', DEFAULT_DASHBOARD_RANGE, isDashboardRange);
+  const [customRange] = useLocalStorage<DashboardDateRange | null>(
+    'tud.dashboardCustomRange',
+    null,
+    (value): value is DashboardDateRange | null =>
+      value === null || isValidDashboardDateRange(value),
+  );
+  const rangeWindow = useMemo(
+    () => resolveDashboardQueryWindow(range, customRange),
+    [customRange, range],
+  );
+  const dataWindow = useDeferredDashboardRange(rangeWindow);
+  const rangeDays = dataWindow.days;
+  const rangeLabel = formatDashboardRangeLabel(range, customRange);
+  const { data, error, loading, refreshing, reload } = useDashboardData(dataWindow);
   const {
     distributions,
     rangeDailyUsage,
@@ -169,13 +196,15 @@ export function TrayPopoverView() {
     });
   }, [availableTools]);
 
+  const isHourly = dataWindow.days === 1;
+
   const visibleTrendRows = useMemo(
     () =>
       filterTrendRowsBySources({
         dailyRows: rangeDailyUsage,
         hourlyRows: todayHourlyUsage,
         hourlyApiRows: data.hourlyApiRows,
-        hourlyDate: range === 'today' ? localDateNow() : undefined,
+        hourlyDate: isHourly ? dataWindow.to : undefined,
         heatmapDays: data.heatmapDays,
         modelRows: data.modelRows,
         toolRows: toolModelUsage,
@@ -185,7 +214,8 @@ export function TrayPopoverView() {
       data.heatmapDays,
       data.hourlyApiRows,
       data.modelRows,
-      range,
+      dataWindow.to,
+      isHourly,
       rangeDailyUsage,
       selectedTools,
       todayHourlyUsage,
@@ -197,9 +227,9 @@ export function TrayPopoverView() {
       summarizeTrendRows({
         dailyRows: visibleTrendRows.dailyRows,
         hourlyRows: visibleTrendRows.hourlyRows,
-        hourly: range === 'today',
+        hourly: isHourly,
       }),
-    [range, visibleTrendRows],
+    [isHourly, visibleTrendRows],
   );
   const visibleMetricTrends = useMemo(
     () =>
@@ -213,14 +243,18 @@ export function TrayPopoverView() {
         toolRows: toolModelUsage,
         selectedSources: selectedTools,
         rangeDays,
-        hourly: range === 'today',
+        hourly: isHourly,
+        fromDate: isHourly ? undefined : dataWindow.from,
+        toDate: dataWindow.to,
       }),
     [
       data.heatmapDailyUsage,
       data.heatmapDays,
       data.hourlyApiRows,
       data.modelRows,
-      range,
+      dataWindow.from,
+      dataWindow.to,
+      isHourly,
       rangeDays,
       selectedTools,
       toolModelUsage,
@@ -272,12 +306,15 @@ export function TrayPopoverView() {
 
   const metrics = useMemo(
     () => {
-      const trendRows = range === 'today'
+      const trendRows = isHourly
         ? visibleTrendRows.hourlyRows
         : visibleTrendRows.dailyRows;
       const trendValues = buildUsageMetricTrendValues(trendRows);
-      const trendPeriodLabel =
-        range === 'today' ? '今日小时' : `近 ${rangeDays} 日`;
+      const trendPeriodLabel = isHourly
+        ? dataWindow.range === 'custom'
+          ? '当日小时'
+          : '今日小时'
+        : rangeLabel;
 
       return [
         {
@@ -327,7 +364,9 @@ export function TrayPopoverView() {
       ] as const;
     },
     [
-      range,
+      dataWindow.range,
+      isHourly,
+      rangeLabel,
       rangeDays,
       visibleMetricTrends,
       visibleSummary,
@@ -506,22 +545,22 @@ export function TrayPopoverView() {
                     aria-label="时间范围"
                     className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:transition-none! *:data-[selected=true]:text-accent-foreground"
                   >
-                    <Tabs.Tab className="transition-none!" id="today">
-                      <span className="text-xs font-normal">今天</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
-                    </Tabs.Tab>
-                    <Tabs.Tab className="transition-none!" id="last-7-days">
-                      <span className="text-xs font-normal">7D</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
-                    </Tabs.Tab>
-                    <Tabs.Tab className="transition-none!" id="last-30-days">
-                      <span className="text-xs font-normal">30D</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
-                    </Tabs.Tab>
-                    <Tabs.Tab className="transition-none!" id="last-90-days">
-                      <span className="text-xs font-normal">90D</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
-                    </Tabs.Tab>
+                    {DASHBOARD_RANGE_OPTIONS.map((option) => (
+                      <Tabs.Tab
+                        className="transition-none!"
+                        id={option.id}
+                        key={option.id}
+                      >
+                        <span className="text-xs font-normal">{option.label}</span>
+                        <Tabs.Indicator className="bg-accent transition-none!" />
+                      </Tabs.Tab>
+                    ))}
+                    {range === 'custom' ? (
+                      <Tabs.Tab className="transition-none!" id="custom">
+                        <span className="text-xs font-normal">自定义</span>
+                        <Tabs.Indicator className="bg-accent transition-none!" />
+                      </Tabs.Tab>
+                    ) : null}
                   </Tabs.List>
                 </Tabs.ListContainer>
               </Tabs>
@@ -607,9 +646,11 @@ export function TrayPopoverView() {
                 {visibility.trend && (
                   <DailyUsageTrendCard
                     compact
-                    hourly={range === 'today'}
+                    dayScoped={isHourly && dataWindow.to !== localDateNow()}
+                    hourly={isHourly}
                     hourlyRows={visibleTrendRows.hourlyRows}
                     rangeDays={rangeDays}
+                    rangeLabel={rangeLabel}
                     rows={visibleTrendRows.dailyRows}
                   />
                 )}
