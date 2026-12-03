@@ -6,7 +6,8 @@ import type {
   ModelBreakdownRow,
   UsageSummary,
 } from '@/lib/api';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 
 interface OverviewCardProps {
@@ -21,15 +22,16 @@ export function OverviewCard({
   dailyRows,
   modelRows = [],
 }: OverviewCardProps) {
+  const { formatCost } = useCurrency();
   const activeDays = useMemo(
     () => dailyRows.filter((d) => d.tokens > 0).length,
     [dailyRows],
   );
 
   const nested = [
-    { label: '估算费用', value: formatUsd(summary.totalCostUsd) },
+    { label: '估算费用', value: formatCost(summary.totalCostUsd) },
     { label: '今日 Token', value: formatTokens(summary.todayTokens) },
-    { label: '今日费用', value: formatUsd(summary.todayCostUsd) },
+    { label: '今日费用', value: formatCost(summary.todayCostUsd) },
     { label: '活跃天数', value: String(activeDays) },
   ];
 

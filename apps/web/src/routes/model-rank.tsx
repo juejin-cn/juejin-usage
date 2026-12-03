@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { ModelProviderIcon } from '@/components/ModelProviderIcon';
 import { ModelChange, ModelTrend } from '@/components/ModelRankTrend';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { useCurrency } from '@/hooks/useCurrency';
 import { useModelLeaderboardData } from '@/hooks/useModelLeaderboardData';
 import type { LeaderboardMetric } from '@/lib/api';
 import { formatPct, formatTokens } from '@/lib/format';
@@ -24,6 +25,7 @@ const columns = 'grid grid-cols-[1.75rem_minmax(0,1fr)_4.75rem_3.75rem] items-ce
 const metrics = [{ id: 'tokens', label: '按 Token' }, { id: 'cost', label: '按消费' }] as const;
 
 function ModelRankPage() {
+  useCurrency();
   const [range, setRange] = useLocalStorage<RankRange>('tud.modelRankRange', 'month', isRankRange);
   const [metric, setMetric] = useState<LeaderboardMetric>('tokens');
   const { data, error, loading, refreshing, reload } = useModelLeaderboardData(range, {});

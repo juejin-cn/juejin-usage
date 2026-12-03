@@ -1,4 +1,5 @@
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 
 export const RANK_LIST_CARD =
@@ -29,6 +30,7 @@ export function RankUsageMetrics({
   costUsd: number;
   tokens: number;
 }) {
+  const { formatCost } = useCurrency();
   return (
     <div className="flex shrink-0 items-center gap-2 sm:gap-8">
       <span
@@ -39,9 +41,9 @@ export function RankUsageMetrics({
       </span>
       <span
         className="w-[3.25rem] truncate text-right text-xs font-medium tabular-nums text-foreground sm:w-20 sm:text-sm"
-        title={formatUsd(costUsd)}
+        title={formatCost(costUsd)}
       >
-        {formatUsd(costUsd)}
+        {formatCost(costUsd)}
       </span>
     </div>
   );

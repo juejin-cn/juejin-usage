@@ -11,6 +11,7 @@ import { ActivityHeatmap } from '@/components/ActivityHeatmap';
 import { UsageDistribution } from './UsageDistribution';
 import { UsageTrendCharts } from './UsageTrendCharts';
 import { formatTokensExact } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { localDateNow } from '@/lib/stats-timezone';
 import { sourceLabel } from '@/lib/tokens';
 import {
@@ -51,18 +52,29 @@ const metricValueRow = 'mt-2.5 flex gap-2 sm:mt-3';
 const chartGrid = 'grid min-w-0 md:grid-cols-2 [&>:last-child]:border-black/6 dark:[&>:last-child]:border-white/6 max-md:[&>:last-child]:border-t md:[&>:last-child]:border-l';
 const placeholder = 'rounded bg-surface-secondary';
 
-const currencyFormat: Format = { style: 'currency', currency: 'USD', useGrouping: false };
+const usdFormat: Format = { style: 'currency', currency: 'USD', useGrouping: false };
+const cnyFormat: Format = {
+  style: 'currency',
+  currency: 'CNY',
+  currencyDisplay: 'narrowSymbol',
+  useGrouping: false,
+};
 const tokenFormat: Format = { notation: 'compact', maximumFractionDigits: 1 };
 
 const metricTiming = { duration: 320, easing: 'ease-out' };
 
 function MetricNumber({ value, currency = false, exact }: { value: number; currency?: boolean; exact?: string }) {
+  const { currency: displayCurrency, usdToCny } = useCurrency();
   const canAnimate = useCanAnimate();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const frame = requestAnimationFrame(() => setReady(true));
     return () => cancelAnimationFrame(frame);
   }, []);
+  const displayValue = currency && displayCurrency === 'CNY' ? value * usdToCny : value;
+  const format = currency
+    ? displayCurrency === 'CNY' ? cnyFormat : usdFormat
+    : tokenFormat;
 
   return (
     <NumberFlow
@@ -71,8 +83,8 @@ function MetricNumber({ value, currency = false, exact }: { value: number; curre
       transformTiming={metricTiming}
       spinTiming={metricTiming}
       locales="en-US"
-      format={currency ? currencyFormat : tokenFormat}
-      value={Number.isFinite(value) && (ready || !canAnimate) ? value : 0}
+      format={format}
+      value={Number.isFinite(displayValue) && (ready || !canAnimate) ? displayValue : 0}
     />
   );
 }

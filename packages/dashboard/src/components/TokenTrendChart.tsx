@@ -3,7 +3,8 @@ import { Card } from '@heroui/react';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import type { DailyUsageRow } from '@/lib/api';
 import { buildTokenTrend } from '@/lib/chart-data';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import {
   ChartContainer,
   ChartTooltip,
@@ -20,6 +21,7 @@ interface TokenTrendChartProps {
  * `useMemo` 在父级轮询时仅当 `data` 引用变化才重算。
  */
 export function TokenTrendChart({ data }: TokenTrendChartProps) {
+  const { formatCost } = useCurrency();
   const { config, rows } = useMemo(() => buildTokenTrend(data), [data]);
 
   return (
@@ -82,7 +84,7 @@ export function TokenTrendChart({ data }: TokenTrendChartProps) {
                         return [formatTokens(Number(value)), 'Token'];
                       }
                       if (name === 'costUsd') {
-                        return [formatUsd(Number(value)), '费用'];
+                        return [formatCost(Number(value)), '费用'];
                       }
                       return [String(value), String(name)];
                     }}

@@ -11,7 +11,8 @@ import {
   type ProjectModelChartSeries,
   type ProjectModelStackedChartRow,
 } from '@/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 
@@ -213,6 +214,7 @@ function ProjectLabelColumn({
 }: {
   rows: ProjectModelStackedChartRow[];
 }) {
+  const { formatCost } = useCurrency();
   return (
     <div className="min-w-0">
       {rows.map((row) => (
@@ -244,7 +246,7 @@ function ProjectLabelColumn({
               aria-hidden="true"
               className="mt-0.5 block truncate text-[9px] text-muted tabular-nums sm:text-[11px]"
             >
-              {row.modelCount} 个模型 · {formatUsd(row.costUsd)}
+              {row.modelCount} 个模型 · {formatCost(row.costUsd)}
             </span>
           </span>
         </div>
@@ -270,6 +272,7 @@ function ProjectStackedBars({
   rows: ProjectModelStackedChartRow[];
   series: ProjectModelChartSeries[];
 }) {
+  const { formatCost } = useCurrency();
   const [hovered, setHovered] = useState<HoveredSegment | null>(null);
 
   return (
@@ -379,7 +382,7 @@ function ProjectStackedBars({
               </div>
               <span className="text-muted tabular-nums">
                 {formatTokens(hovered.segment.tokens)} ·{' '}
-                {formatUsd(hovered.segment.costUsd)} ·{' '}
+                {formatCost(hovered.segment.costUsd)} ·{' '}
                 {formatPct(hovered.segment.pct)}
               </span>
               <span className="text-[10px] text-muted">
@@ -425,6 +428,7 @@ function AccessibleProjectDetails({
   rows: ProjectModelStackedChartRow[];
   series: ProjectModelChartSeries[];
 }) {
+  const { formatCost } = useCurrency();
   return (
     <div className="sr-only">
       <h4>项目与模型精确用量</h4>
@@ -432,7 +436,7 @@ function AccessibleProjectDetails({
         {rows.map((row) => (
           <li key={row.project}>
             {row.label}：{formatTokens(row.tokens)}，
-            {formatUsd(row.costUsd)}，占全部 Token {formatPct(row.pct)}，
+            {formatCost(row.costUsd)}，占全部 Token {formatPct(row.pct)}，
             {row.modelCount} 个模型。
             <ul>
               {series.map((item) => {
@@ -445,7 +449,7 @@ function AccessibleProjectDetails({
                       ? `${sourceLabel(segment.source)} · ${segment.model}`
                       : segment.model}
                     ：{formatTokens(segment.tokens)}，
-                    {formatUsd(segment.costUsd)}，占当前项目 Token{' '}
+                    {formatCost(segment.costUsd)}，占当前项目 Token{' '}
                     {formatPct(segment.pct)}。
                   </li>
                 );

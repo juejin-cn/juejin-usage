@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Card } from '@heroui/react';
 import type { SourceUsageRow } from '@/lib/api';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { sourceColor, sourceLabel, TOOLTIP_SHADOW } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 import { ProviderIcon } from '@/components/ProviderIcon';
@@ -181,6 +182,7 @@ function AgentMetric({
 }
 
 function ModelBreakdownWell({ row }: { row: SourceUsageRow }) {
+  const { formatCost } = useCurrency();
   const models = row.models.filter((model) => model.tokens > 0);
 
   return (
@@ -193,7 +195,7 @@ function ModelBreakdownWell({ row }: { row: SourceUsageRow }) {
           </span>
         </div>
         <span className="shrink-0 text-xs font-medium text-muted">
-          {formatTokens(row.tokens)} · {formatUsd(row.costUsd)}
+          {formatTokens(row.tokens)} · {formatCost(row.costUsd)}
         </span>
       </div>
 
@@ -211,7 +213,7 @@ function ModelBreakdownWell({ row }: { row: SourceUsageRow }) {
                   {model.model}
                 </span>
                 <span className="whitespace-nowrap text-xs font-medium text-muted">
-                  {formatTokens(model.tokens)} · {formatUsd(model.costUsd)} ·{' '}
+                  {formatTokens(model.tokens)} · {formatCost(model.costUsd)} ·{' '}
                   {formatPct(model.pct)}
                 </span>
               </div>
