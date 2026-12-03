@@ -1,4 +1,5 @@
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 @import "tailwindcss";
 @import "@heroui/styles";
 
@@ -30,9 +31,9 @@
 }
 
 :root {
-  --font-dashboard-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-dashboard-sans: "Geist Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-dashboard-din: "DIN Alternate", "Arial Narrow", Arial, sans-serif;
-  --font-dashboard-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --font-dashboard-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   --chart-1: #0485f7;
   --chart-2: #4fbd91;
   --chart-3: #f0a12b;

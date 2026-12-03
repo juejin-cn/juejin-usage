@@ -16,7 +16,8 @@
     "test": "node --experimental-strip-types --test \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "5.2.8",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
     "@gravity-ui/icons": "^2.20.0",
     "@heroui/react": "3.2.7",
     "@heroui/styles": "3.2.7",
