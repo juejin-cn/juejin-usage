@@ -374,11 +374,60 @@
 @media (prefers-reduced-motion: no-preference) {
   .usage-receipt-paper {
     transform-box: fill-box;
+    will-change: transform;
+    backface-visibility: hidden;
     animation: usage-receipt-feed 2.85s cubic-bezier(0.16, 0.72, 0.3, 1) forwards;
   }
 
+  .usage-notch-shell {
+    transform-origin: top center;
+    will-change: transform, opacity;
+    animation: usage-notch-expand 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .usage-receipt-paper-gpu {
+    will-change: transform;
+    backface-visibility: hidden;
+    animation: usage-receipt-feed-gpu 2.4s cubic-bezier(0.16, 0.72, 0.3, 1) 100ms both;
+  }
+
   .usage-receipt-led-printing {
+    will-change: opacity;
     animation: usage-receipt-led-pulse 0.55s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes usage-notch-expand {
+  from {
+    opacity: 0.9;
+    transform: translate3d(0, -6px, 0) scaleX(0.56) scaleY(0.52);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleX(1) scaleY(1);
+  }
+}
+
+/* Smooth GPU-composited thermal-roller feed for HTML wrapper around static SVG */
+@keyframes usage-receipt-feed-gpu {
+  0% {
+    transform: translate3d(0, -100%, 0);
+    animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+  10% {
+    transform: translate3d(0, -92%, 0);
+    animation-timing-function: linear;
+  }
+  86% {
+    transform: translate3d(0, -4.5%, 0);
+    animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  93% {
+    transform: translate3d(0, -1.2%, 0);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
   }
 }
 

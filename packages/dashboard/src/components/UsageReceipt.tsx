@@ -20,6 +20,9 @@ import {
 } from './receipt-themes';
 
 const RECEIPT_WIDTH = 400;
+const PRINTER_VIEWBOX_HEIGHT = 96;
+const PRINTER_PAPER_TOP = 70;
+const PRINTER_OVERLAP_PCT = `${((PRINTER_VIEWBOX_HEIGHT - PRINTER_PAPER_TOP) / RECEIPT_WIDTH) * 100}%`;
 const EXPORT_SCALE = 3;
 
 const RECEIPT_FONT = '"Ioskeley Mono", Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -78,11 +81,21 @@ const EMBEDDED_FONT_CSS = `
  * import a component library (the web app ships shadcn/Base UI, the panel
  * ships HeroUI).
  */
-export function UsageReceipt() {
+export function UsageReceipt({
+  mode = 'modal',
+  onClose,
+  replayToken = 0,
+}: {
+  mode?: 'modal' | 'notch';
+  onClose?: () => void;
+  replayToken?: number;
+} = {}) {
+  const isNotch = mode === 'notch';
   const { snapshot } = useShareSnapshot();
   const { userName, avatarLarge } = useJuejinAuth();
   const name = userName?.trim() || '掘金用户';
   const svg = useRef<SVGSVGElement>(null);
+  const printerSvg = useRef<SVGSVGElement>(null);
   const id = useId();
   const [themeId, setThemeId] = useLocalStorage<ReceiptThemeId>(
     'tud.receiptTheme',
@@ -94,23 +107,21 @@ export function UsageReceipt() {
     true,
     isBoolean,
   );
+  const effectiveShowPrinter = isNotch ? false : showPrinter;
+  const animatePaper = isNotch || showPrinter;
   const theme = getReceiptTheme(themeId);
   const [print, setPrint] = useState(0);
-  const [printing, setPrinting] = useState(() => showPrinter && !prefersReducedMotion());
-  const [dotCount, setDotCount] = useState(1);
+  const animCycle = isNotch ? `${replayToken}-${print}` : String(print);
+  const [printing, setPrinting] = useState(() => animatePaper && !prefersReducedMotion());
   const [busy, setBusy] = useState(false);
   const [doneAction, setDoneAction] = useState<'copy' | 'download' | null>(null);
   const [errorStatus, setErrorStatus] = useState('');
-  const printedAt = useMemo(() => formatReceiptTime(new Date()), [print]);
+  const printedAt = useMemo(() => formatReceiptTime(new Date()), [animCycle]);
 
   useEffect(() => {
-    if (!printing || !showPrinter) return;
-    setDotCount(1);
-    const timer = window.setInterval(() => {
-      setDotCount(c => (c % 3) + 1);
-    }, 340);
-    return () => window.clearInterval(timer);
-  }, [printing, print, showPrinter]);
+    if (!isNotch) return;
+    setPrinting(!prefersReducedMotion());
+  }, [isNotch, replayToken]);
 
   useEffect(() => {
     if (!doneAction) return;
@@ -125,7 +136,7 @@ export function UsageReceipt() {
   const metaText = `${rangeLabel} · ${toolLabel}`;
 
   // Compact, balanced thermal receipt vertical cadence
-  const paperTop = showPrinter ? 70 : 14;
+  const paperTop = effectiveShowPrinter || isNotch ? 0 : 14;
   const signatureTop = paperTop + 20;
   const metaTop = paperTop + 62;
   const tableDividerY = metaTop + 60;
@@ -142,8 +153,8 @@ export function UsageReceipt() {
   const footerTop = totalTop + 112;
   const bottom = footerTop + 84;
   const height = bottom + 18;
-  const svgViewBoxX = showPrinter ? 0 : 16;
-  const svgWidth = showPrinter ? RECEIPT_WIDTH : 368;
+  const svgViewBoxX = effectiveShowPrinter ? 0 : 16;
+  const svgWidth = effectiveShowPrinter ? RECEIPT_WIDTH : 368;
 
   const detailRows = [
     ['输入 Token', formatTokens(summary.inputTokens)],
@@ -171,7 +182,7 @@ export function UsageReceipt() {
   }
 
   function replay() {
-    if (!showPrinter) return;
+    if (!animatePaper) return;
     setPrinting(!prefersReducedMotion());
     setPrint(n => n + 1);
   }
@@ -181,7 +192,7 @@ export function UsageReceipt() {
     setBusy(true);
     setErrorStatus('');
     try {
-      const png = renderReceiptPng(svg.current);
+      const png = renderReceiptPng(svg.current, effectiveShowPrinter ? printerSvg.current : null);
       if (action === 'copy') await copyShareCardPng(png);
       else downloadShareCardPng(await png);
       setDoneAction(action);
@@ -196,10 +207,63 @@ export function UsageReceipt() {
     || (doneAction === 'copy' ? '小票已复制到剪贴板' : doneAction === 'download' ? '小票图片已保存' : '');
 
   return (
-    <div className="flex max-h-[calc(100svh-2rem)] flex-col overflow-hidden md:flex-row">
-      {/* Desktop Left Column: Paper Themes + Bottom Actions (no vertical divider border) */}
+    <div
+      className={cn(
+        'flex flex-col overflow-hidden',
+        isNotch
+          ? 'h-full w-full items-center bg-transparent'
+          : 'max-h-[calc(100svh-2rem)] md:flex-row',
+      )}
+    >
+      {/* Notch Thermal Printer Housing — pure black MacBook Notch shell with concave top ears */}
+      {isNotch && (
+        <div
+          key={`notch-shell-${animCycle}`}
+          className="usage-notch-shell relative z-20 flex shrink-0 items-start justify-center"
+        >
+          {/* Left concave top ear */}
+          <svg
+            aria-hidden="true"
+            className="block size-3 shrink-0"
+            viewBox="0 0 12 12"
+            fill="none"
+          >
+            <path d="M12 0H0C6.627 0 12 5.373 12 12V0Z" fill="#000000" />
+          </svg>
+
+          {/* Pure black Notch body matching desktop printer anatomy */}
+          <div className="flex w-[372px] shrink-0 flex-col items-center rounded-b-[22px] bg-[#000000] px-3 pt-2.5 pb-3 shadow-[0_12px_28px_rgba(0,0,0,0.42)]">
+            {/* Recessed display panel — identical layout to desktop SVG printer */}
+            <div className="flex h-9 w-full items-center justify-between rounded-[11px] bg-[#141417] px-3 ring-1 ring-white/[0.07]">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'h-[18px] w-[4.5px] shrink-0 rounded-full bg-[#34d399] shadow-[0_0_8px_rgba(52,211,153,0.75)]',
+                  printing && 'usage-receipt-led-printing',
+                )}
+              />
+              <NotchPrinterStatusLabel printKey={print} printing={printing} />
+            </div>
+            {/* Recessed dark thermal paper feed slot */}
+            <div className="mt-2.5 h-[10px] w-full rounded-full bg-gradient-to-b from-[#040405] to-[#1a1a20] shadow-[inset_0_2px_4px_rgba(0,0,0,0.98)] ring-1 ring-white/[0.06]" />
+          </div>
+
+          {/* Right concave top ear */}
+          <svg
+            aria-hidden="true"
+            className="block size-3 shrink-0"
+            viewBox="0 0 12 12"
+            fill="none"
+          >
+            <path d="M0 0H12C5.373 0 0 5.373 0 12V0Z" fill="#000000" />
+          </svg>
+        </div>
+      )}
+
+      {/* Desktop Left Column: Paper Themes + Bottom Actions (HeroUI soft surface style) */}
+      {!isNotch && (
       <aside className="hidden w-[276px] shrink-0 flex-col bg-surface p-5 md:flex">
-        <h2 className="text-base font-semibold text-foreground">打印小票</h2>
+        <h2 className="text-base font-semibold tracking-tight text-foreground">打印小票</h2>
 
         <div className="mt-5">
           <div className="text-xs font-medium text-muted">纸张风格</div>
@@ -218,10 +282,10 @@ export function UsageReceipt() {
                   aria-checked={active}
                   onClick={() => setThemeId(item.id)}
                   className={cn(
-                    'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+                    'flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] font-medium transition-[background-color,color,box-shadow,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-[0.98]',
                     active
-                      ? 'border-accent bg-accent-soft text-accent'
-                      : 'border-border bg-surface text-foreground hover:border-foreground/20 hover:bg-surface-secondary/70',
+                      ? 'bg-accent-soft text-accent ring-1 ring-inset ring-accent/40'
+                      : 'bg-surface-secondary/75 text-foreground hover:bg-surface-secondary',
                   )}
                 >
                   <ThemeSwatchThumbnail theme={item} active={active} />
@@ -232,15 +296,29 @@ export function UsageReceipt() {
           </div>
         </div>
 
-        <label className="mt-4 flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/20 hover:bg-surface-secondary/70">
-          <input
-            checked={showPrinter}
-            type="checkbox"
-            className="size-4 shrink-0 accent-accent"
-            onChange={(event) => handleShowPrinterChange(event.currentTarget.checked)}
-          />
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showPrinter}
+          onClick={() => handleShowPrinterChange(!showPrinter)}
+          className="mt-3.5 flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-surface-secondary/75 px-3.5 py-2.5 text-left text-sm font-normal text-foreground transition-colors hover:bg-surface-secondary outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
           <span>展示打印机</span>
-        </label>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200',
+              showPrinter ? 'bg-accent' : 'bg-default ring-1 ring-inset ring-border/70',
+            )}
+          >
+            <span
+              className={cn(
+                'block size-4 rounded-full bg-white shadow-sm transition-transform duration-200',
+                showPrinter ? 'translate-x-4' : 'translate-x-0',
+              )}
+            />
+          </span>
+        </button>
 
         {/* Actions pinned at the bottom of the left control column */}
         <div className="mt-auto flex flex-col gap-2 pt-6">
@@ -273,8 +351,10 @@ export function UsageReceipt() {
           )}
         </div>
       </aside>
+      )}
 
       {/* Mobile Top Header + Horizontal Theme Strip */}
+      {!isNotch && (
       <div className="shrink-0 px-4 pt-4 pb-2 md:hidden">
         <div className="flex items-center justify-between gap-2 pr-8">
           <div className="text-base font-semibold text-foreground">打印小票</div>
@@ -303,7 +383,7 @@ export function UsageReceipt() {
                 aria-checked={active}
                 onClick={() => setThemeId(item.id)}
                 className={cn(
-                  'inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors',
+                  'inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors',
                   active
                     ? 'border-accent bg-accent-soft text-accent'
                     : 'border-border bg-surface text-foreground hover:bg-surface-secondary',
@@ -320,23 +400,40 @@ export function UsageReceipt() {
           })}
         </div>
       </div>
+      )}
 
       {/* Right Column (Desktop): Pure Receipt Preview Stage */}
-      <div className="flex min-h-0 min-w-0 flex-1 items-start justify-center overflow-y-auto bg-surface-secondary/45 px-4 py-4 md:max-h-[min(680px,calc(100svh-2rem))] md:px-6 md:pt-8 md:pb-6 dark:bg-white/[0.025] [scrollbar-width:thin]">
-        <svg
-          ref={svg}
-          xmlns="http://www.w3.org/2000/svg"
-          width={svgWidth}
-          height={height}
-          viewBox={`${svgViewBoxX} 0 ${svgWidth} ${height}`}
-          role="img"
-          aria-label={`${rangeLabel}用量小票，${toolLabel}，共 ${summary.totalTokens} Token`}
-          className="my-auto h-auto w-full max-w-[310px] shrink-0 md:max-w-[356px]"
-          fontFamily={RECEIPT_FONT}
+      <div
+        className={cn(
+          'flex min-h-0 min-w-0 flex-1 items-start justify-center overscroll-none',
+          isNotch
+            ? '-mt-2.5 w-full overflow-hidden px-3 pt-0 pb-2'
+            : 'overflow-y-auto bg-surface-secondary/45 px-4 py-4 [transform:translateZ(0)] [scrollbar-width:thin] md:max-h-[min(680px,calc(100dvh-4rem))] md:px-6 md:pt-8 md:pb-6 dark:bg-white/[0.025]',
+        )}
+      >
+        <div
+          className={cn(
+            'flex w-full flex-col items-center',
+            isNotch
+              ? 'overflow-hidden'
+              : effectiveShowPrinter
+                ? 'my-auto max-w-[310px] md:max-w-[356px]'
+                : 'my-auto',
+          )}
         >
-          <defs>
-            {showPrinter && (
-              <>
+          {/* Static desktop printer housing — separate tiny SVG so LED & status text never re-rasterize the paper */}
+          {effectiveShowPrinter && (
+            <svg
+              ref={printerSvg}
+              aria-hidden="true"
+              xmlns="http://www.w3.org/2000/svg"
+              width={RECEIPT_WIDTH}
+              height={PRINTER_VIEWBOX_HEIGHT}
+              viewBox={`0 0 ${RECEIPT_WIDTH} ${PRINTER_VIEWBOX_HEIGHT}`}
+              className="relative z-0 block h-auto w-full shrink-0"
+              fontFamily={RECEIPT_FONT}
+            >
+              <defs>
                 <linearGradient id={`${id}-chassis`} x1="0" y1="12" x2="0" y2="84" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor={theme.chassisTop} />
                   <stop offset="100%" stopColor={theme.chassisBottom} />
@@ -344,10 +441,6 @@ export function UsageReceipt() {
                 <linearGradient id={`${id}-slot`} x1="0" y1="64" x2="0" y2="75" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor={theme.slotTop} />
                   <stop offset="100%" stopColor={theme.slotBottom} />
-                </linearGradient>
-                <linearGradient id={`${id}-slot-shadow`} x1="0" y1={paperTop} x2="0" y2={paperTop + 18} gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#000000" stopOpacity={theme.slotShadowOpacity} />
-                  <stop offset="100%" stopColor="#000000" stopOpacity="0" />
                 </linearGradient>
                 <filter id={`${id}-chassis-shadow`} x="-8%" y="-16%" width="116%" height="145%">
                   <feDropShadow dx="0" dy="3" stdDeviation="4" floodColor={theme.shadowColor} floodOpacity={theme.shadowOpacity * 1.1} />
@@ -359,10 +452,82 @@ export function UsageReceipt() {
                     <feMergeNode in="SourceGraphic" />
                   </feMerge>
                 </filter>
-                <clipPath id={`${id}-slot-clip`}>
-                  <rect x="16" y={paperTop} width="368" height={height - paperTop} />
-                </clipPath>
-              </>
+              </defs>
+              <g>
+                <g filter={`url(#${id}-chassis-shadow)`}>
+                  <rect
+                    x="14"
+                    y="12"
+                    width="372"
+                    height="72"
+                    rx="16"
+                    fill={`url(#${id}-chassis)`}
+                    stroke={theme.chassisStroke}
+                    strokeWidth="1"
+                  />
+                </g>
+                {/* Recessed display panel */}
+                <rect x="22" y="20" width="356" height="36" rx="10" fill={theme.panelFill} stroke={theme.panelStroke} strokeWidth="1" />
+                {/* Vertical glowing status LED */}
+                <rect
+                  x="34"
+                  y="29"
+                  width="4.5"
+                  height="18"
+                  rx="2.25"
+                  fill={theme.ledColor}
+                  filter={`url(#${id}-led-glow)`}
+                  className={printing ? 'usage-receipt-led-printing' : undefined}
+                />
+                {/* Printer status readout: animated Printing... -> Printer */}
+                <PrinterStatusText
+                  fill={theme.statusText}
+                  printKey={print}
+                  printing={printing}
+                />
+                {/* Recessed paper feed slot */}
+                <rect x="24" y="64" width="352" height="11" rx="5.5" fill={`url(#${id}-slot)`} />
+              </g>
+            </svg>
+          )}
+          <div
+            className={cn(
+              'flex w-full justify-center',
+              animatePaper && 'overflow-hidden',
+              effectiveShowPrinter && 'relative z-10',
+            )}
+            style={effectiveShowPrinter ? { marginTop: `-${PRINTER_OVERLAP_PCT}` } : undefined}
+          >
+            <div
+              key={animatePaper ? `paper-gpu-${animCycle}` : 'paper-only'}
+              className={cn(
+                'flex w-full justify-center',
+                animatePaper && !prefersReducedMotion() && 'usage-receipt-paper-gpu',
+              )}
+              onAnimationEnd={animatePaper ? () => setPrinting(false) : undefined}
+            >
+        <svg
+          ref={svg}
+          xmlns="http://www.w3.org/2000/svg"
+          width={svgWidth}
+          height={height}
+          viewBox={`${svgViewBoxX} 0 ${svgWidth} ${height}`}
+          role="img"
+          aria-label={`${rangeLabel}用量小票，${toolLabel}，共 ${summary.totalTokens} Token`}
+          className={cn(
+            'block h-auto w-full shrink-0 [transform:translateZ(0)]',
+            isNotch
+              ? 'max-w-[368px]'
+              : !effectiveShowPrinter && 'max-w-[310px] md:max-w-[356px]',
+          )}
+          fontFamily={RECEIPT_FONT}
+        >
+          <defs>
+            {animatePaper && (
+              <linearGradient id={`${id}-slot-shadow`} x1="0" y1={paperTop} x2="0" y2={paperTop + 18} gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#000000" stopOpacity={theme.slotShadowOpacity} />
+                <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+              </linearGradient>
             )}
             <linearGradient id={`${id}-paper`} x1="0" y1={paperTop} x2="0" y2={bottom} gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor={theme.paperTop} />
@@ -401,73 +566,15 @@ export function UsageReceipt() {
             </clipPath>
           </defs>
 
-          {/* Minimalist thermal printer housing (transparent canvas — printer + paper only) */}
-          {showPrinter && (
-            <g>
-              <g filter={`url(#${id}-chassis-shadow)`}>
-                <rect
-                  x="14"
-                  y="12"
-                  width="372"
-                  height="72"
-                  rx="16"
-                  fill={`url(#${id}-chassis)`}
-                  stroke={theme.chassisStroke}
-                  strokeWidth="1"
-                />
-              </g>
-              {/* Recessed display panel */}
-              <rect x="22" y="20" width="356" height="36" rx="10" fill={theme.panelFill} stroke={theme.panelStroke} strokeWidth="1" />
-              {/* Vertical glowing status LED */}
-              <rect
-                x="34"
-                y="29"
-                width="4.5"
-                height="18"
-                rx="2.25"
-                fill={theme.ledColor}
-                filter={`url(#${id}-led-glow)`}
-                className={printing ? 'usage-receipt-led-printing' : undefined}
-              />
-              {/* Printer status readout: animated Printing... -> Printer */}
-              <text
-                data-printer-status=""
-                x="362"
-                y="43"
-                textAnchor="end"
-                fontFamily={SERIF_FONT}
-                fontSize="13.5"
-                fontWeight="600"
-                fill={theme.statusText}
-              >
-                {printing ? (
-                  <>
-                    <tspan>Printing</tspan>
-                    <tspan opacity={dotCount >= 1 ? 1 : 0}>.</tspan>
-                    <tspan opacity={dotCount >= 2 ? 1 : 0}>.</tspan>
-                    <tspan opacity={dotCount >= 3 ? 1 : 0}>.</tspan>
-                  </>
-                ) : 'Printer'}
-              </text>
-              {/* Recessed paper feed slot */}
-              <rect x="24" y="64" width="352" height="11" rx="5.5" fill={`url(#${id}-slot)`} />
-            </g>
-          )}
-
-          {/* Thermal paper feeding step-by-step from the slot (or standalone paper receipt) */}
-          <g clipPath={showPrinter ? `url(#${id}-slot-clip)` : undefined}>
-            <g
-              key={showPrinter ? `printer-${print}` : 'paper-only'}
-              className={showPrinter ? 'usage-receipt-paper' : undefined}
-              onAnimationEnd={showPrinter ? () => setPrinting(false) : undefined}
-            >
-              <path
-                d={paperPath}
-                fill={`url(#${id}-paper)`}
-                stroke={theme.paperStroke}
-                strokeWidth="1"
-                filter={`url(#${id}-paper-shadow)`}
-              />
+          {/* Thermal paper receipt (static SVG animated via outer GPU HTML wrapper) */}
+          <g>
+            <path
+              d={paperPath}
+              fill={`url(#${id}-paper)`}
+              stroke={theme.paperStroke}
+              strokeWidth="1"
+              filter={`url(#${id}-paper-shadow)`}
+            />
               {theme.texture !== 'none' && (
                 <rect
                   x="32"
@@ -478,7 +585,7 @@ export function UsageReceipt() {
                   clipPath={`url(#${paperClipId})`}
                 />
               )}
-              {showPrinter && (
+              {animatePaper && (
                 <rect x="32.5" y={paperTop} width="335" height="16" fill={`url(#${id}-slot-shadow)`} />
               )}
 
@@ -635,12 +742,92 @@ export function UsageReceipt() {
                   </g>
                 </g>
               </g>
-            </g>
           </g>
         </svg>
+            </div>
+          </div>
+        </div>
       </div>
 
+      {/* Notch Floating Action Toolbar — HeroUI-aligned pill dock */}
+      {isNotch && (
+        <div className="z-20 mt-1.5 mb-2 flex shrink-0 flex-col items-center gap-1.5 px-3">
+          <div className="flex items-center gap-1 rounded-full bg-surface px-2 py-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.18),0_1px_3px_rgba(0,0,0,0.08)] ring-1 ring-border/70">
+            <div
+              role="radiogroup"
+              aria-label="小票风格"
+              className="flex items-center gap-2 px-1.5"
+            >
+              {RECEIPT_THEMES.map((item) => {
+                const active = item.id === theme.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={item.label}
+                    title={item.label}
+                    onClick={() => setThemeId(item.id)}
+                    className={cn(
+                      'size-4 cursor-pointer rounded-full border transition-[transform,opacity,box-shadow] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                      active
+                        ? 'scale-105 ring-2 ring-accent ring-offset-2 ring-offset-surface'
+                        : 'opacity-85 hover:scale-105 hover:opacity-100',
+                    )}
+                    style={{ backgroundColor: item.swatchBg, borderColor: item.swatchAccent }}
+                  />
+                );
+              })}
+            </div>
+            <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/80" />
+            <button
+              type="button"
+              aria-label="重播打印动画"
+              title="重播"
+              onClick={replay}
+              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted transition-[background-color,color,transform] duration-150 hover:bg-surface-secondary hover:text-foreground active:scale-95"
+            >
+              <PrinterGlyph />
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void save('copy')}
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-surface-secondary px-2.5 text-xs font-medium text-foreground transition-[background-color,transform] duration-150 hover:bg-surface-tertiary active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+            >
+              {doneAction === 'copy' ? <CheckGlyph /> : <CopyGlyph />}
+              {doneAction === 'copy' ? '已复制' : '复制'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void save('download')}
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-accent px-3 text-xs font-medium text-accent-foreground transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+            >
+              {doneAction === 'download' ? <CheckGlyph /> : <DownloadGlyph />}
+              {doneAction === 'download' ? '已保存' : '下载'}
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex h-7 cursor-pointer items-center rounded-full px-2.5 text-xs font-medium text-muted transition-[background-color,color,transform] duration-150 hover:bg-surface-secondary hover:text-foreground active:scale-[0.97]"
+              >
+                取消
+              </button>
+            )}
+          </div>
+          {errorStatus && (
+            <p className="rounded-full bg-surface/95 px-2.5 py-0.5 text-xs text-danger shadow">
+              {errorStatus}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Mobile Sticky Bottom Action Bar */}
+      {!isNotch && (
       <div className="shrink-0 bg-surface px-4 py-3 md:hidden">
         <div className="flex items-center gap-2">
           {showPrinter && (
@@ -674,9 +861,90 @@ export function UsageReceipt() {
           <p className="mt-1.5 text-center text-xs text-danger">{errorStatus}</p>
         )}
       </div>
+      )}
 
       <span role="status" className="sr-only">{liveStatus}</span>
     </div>
+  );
+}
+
+/** Isolated HTML status label for the Notch printer (matches desktop serif style). */
+function NotchPrinterStatusLabel({
+  printing,
+  printKey,
+}: {
+  printing: boolean;
+  printKey: number;
+}) {
+  const [dotCount, setDotCount] = useState(1);
+
+  useEffect(() => {
+    if (!printing) return;
+    setDotCount(1);
+    const timer = window.setInterval(() => {
+      setDotCount(c => (c % 3) + 1);
+    }, 340);
+    return () => window.clearInterval(timer);
+  }, [printing, printKey]);
+
+  return (
+    <span
+      className="select-none text-[13.5px] font-semibold tracking-tight text-white/85"
+      style={{ fontFamily: SERIF_FONT }}
+    >
+      {printing ? (
+        <>
+          <span>Printing</span>
+          <span style={{ opacity: dotCount >= 1 ? 1 : 0 }}>.</span>
+          <span style={{ opacity: dotCount >= 2 ? 1 : 0 }}>.</span>
+          <span style={{ opacity: dotCount >= 3 ? 1 : 0 }}>.</span>
+        </>
+      ) : 'Printer'}
+    </span>
+  );
+}
+
+/** Isolated printer status label so dot animation never re-renders the receipt SVG. */
+function PrinterStatusText({
+  fill,
+  printing,
+  printKey,
+}: {
+  fill: string;
+  printing: boolean;
+  printKey: number;
+}) {
+  const [dotCount, setDotCount] = useState(1);
+
+  useEffect(() => {
+    if (!printing) return;
+    setDotCount(1);
+    const timer = window.setInterval(() => {
+      setDotCount(c => (c % 3) + 1);
+    }, 340);
+    return () => window.clearInterval(timer);
+  }, [printing, printKey]);
+
+  return (
+    <text
+      data-printer-status=""
+      x="362"
+      y="43"
+      textAnchor="end"
+      fontFamily={SERIF_FONT}
+      fontSize="13.5"
+      fontWeight="600"
+      fill={fill}
+    >
+      {printing ? (
+        <>
+          <tspan>Printing</tspan>
+          <tspan opacity={dotCount >= 1 ? 1 : 0}>.</tspan>
+          <tspan opacity={dotCount >= 2 ? 1 : 0}>.</tspan>
+          <tspan opacity={dotCount >= 3 ? 1 : 0}>.</tspan>
+        </>
+      ) : 'Printer'}
+    </text>
   );
 }
 
@@ -705,8 +973,8 @@ function ReceiptButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:pointer-events-none disabled:opacity-50',
-        size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-9 px-3',
+        'inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-[background-color,opacity,transform] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
+        size === 'sm' ? 'h-8 px-3 text-xs' : 'h-9 px-4',
         variant === 'primary'
           ? 'bg-accent text-accent-foreground hover:opacity-90'
           : 'bg-surface-secondary text-foreground hover:bg-surface-tertiary',
@@ -807,28 +1075,88 @@ async function inlineSvgImages(artwork: SVGSVGElement) {
   }));
 }
 
-async function renderReceiptPng(svg: SVGSVGElement) {
-  // Standalone SVG omits the page stylesheet, so embed Ioskeley Mono & finish print state.
-  const artwork = svg.cloneNode(true) as SVGSVGElement;
-  artwork.removeAttribute('class');
-  artwork.style.background = 'transparent';
+async function renderReceiptPng(svg: SVGSVGElement, printerSvg?: SVGSVGElement | null) {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const paperWidth = svg.viewBox.baseVal.width || RECEIPT_WIDTH;
+  const paperHeight = svg.viewBox.baseVal.height;
+  let artwork: SVGSVGElement;
+  let width: number;
+  let height: number;
+
+  if (printerSvg) {
+    // Compose printer housing + paper receipt into one standalone SVG matching the exact on-screen layout.
+    width = RECEIPT_WIDTH;
+    height = PRINTER_PAPER_TOP + paperHeight;
+    artwork = document.createElementNS(SVG_NS, 'svg');
+    artwork.setAttribute('xmlns', SVG_NS);
+    artwork.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    const fontFamily = svg.getAttribute('font-family');
+    if (fontFamily) artwork.setAttribute('font-family', fontFamily);
+    artwork.style.background = 'transparent';
+
+    const defs = document.createElementNS(SVG_NS, 'defs');
+    const printerClone = printerSvg.cloneNode(true) as SVGSVGElement;
+    const paperClone = svg.cloneNode(true) as SVGSVGElement;
+
+    const printerDefs = printerClone.querySelector('defs');
+    if (printerDefs) {
+      while (printerDefs.firstChild) defs.appendChild(printerDefs.firstChild);
+      printerDefs.remove();
+    }
+    const paperDefs = paperClone.querySelector('defs');
+    if (paperDefs) {
+      while (paperDefs.firstChild) defs.appendChild(paperDefs.firstChild);
+      paperDefs.remove();
+    }
+
+    const slotClip = document.createElementNS(SVG_NS, 'clipPath');
+    slotClip.setAttribute('id', 'export-slot-clip');
+    const slotRect = document.createElementNS(SVG_NS, 'rect');
+    slotRect.setAttribute('x', '16');
+    slotRect.setAttribute('y', String(PRINTER_PAPER_TOP));
+    slotRect.setAttribute('width', '368');
+    slotRect.setAttribute('height', String(paperHeight));
+    slotClip.appendChild(slotRect);
+    defs.appendChild(slotClip);
+
+    const styleEl = document.createElementNS(SVG_NS, 'style');
+    styleEl.textContent = EMBEDDED_FONT_CSS;
+    defs.appendChild(styleEl);
+    artwork.appendChild(defs);
+
+    while (printerClone.firstChild) artwork.appendChild(printerClone.firstChild);
+
+    const clippedPaper = document.createElementNS(SVG_NS, 'g');
+    clippedPaper.setAttribute('clip-path', 'url(#export-slot-clip)');
+    const translatedPaper = document.createElementNS(SVG_NS, 'g');
+    translatedPaper.setAttribute('transform', `translate(0 ${PRINTER_PAPER_TOP})`);
+    while (paperClone.firstChild) translatedPaper.appendChild(paperClone.firstChild);
+    clippedPaper.appendChild(translatedPaper);
+    artwork.appendChild(clippedPaper);
+  } else {
+    // Standalone SVG omits the page stylesheet, so embed Ioskeley Mono & finish print state.
+    width = paperWidth;
+    height = paperHeight;
+    artwork = svg.cloneNode(true) as SVGSVGElement;
+    artwork.removeAttribute('class');
+    artwork.style.background = 'transparent';
+    const defs = artwork.querySelector('defs') ?? artwork.insertBefore(
+      document.createElementNS(SVG_NS, 'defs'),
+      artwork.firstChild,
+    );
+    const styleEl = document.createElementNS(SVG_NS, 'style');
+    styleEl.textContent = EMBEDDED_FONT_CSS;
+    defs.appendChild(styleEl);
+  }
+
   artwork.querySelectorAll('.usage-receipt-paper, .usage-receipt-led-printing').forEach(node => {
     node.removeAttribute('class');
   });
   const statusEl = artwork.querySelector<SVGTextElement>('[data-printer-status]');
   if (statusEl) statusEl.textContent = 'Printer';
-  const defs = artwork.querySelector('defs') ?? artwork.insertBefore(
-    document.createElementNS('http://www.w3.org/2000/svg', 'defs'),
-    artwork.firstChild,
-  );
-  const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-  styleEl.textContent = EMBEDDED_FONT_CSS;
-  defs.appendChild(styleEl);
 
   await inlineSvgImages(artwork);
 
-  const width = svg.viewBox.baseVal.width || RECEIPT_WIDTH;
-  const height = svg.viewBox.baseVal.height;
   // Scale intrinsic SVG dimensions before rasterizing so browsers render at 3x directly.
   artwork.setAttribute('width', String(width * EXPORT_SCALE));
   artwork.setAttribute('height', String(height * EXPORT_SCALE));

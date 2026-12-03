@@ -14,23 +14,23 @@ export function UsageReceiptModal() {
   }, []);
 
   return (
-    <Modal.Backdrop isOpen={open} onOpenChange={setOpen} variant="opaque">
-      <Modal.Container scroll="inside" size="lg">
-        <Modal.Dialog
-          aria-label="掘金用量小票"
-          className="flex min-h-0 flex-col overflow-hidden font-sans"
-          style={{
-            width: 740,
-            maxWidth: 'calc(100vw - 2rem)',
-            maxHeight: 'calc(100dvh - 5rem)',
-          }}
-        >
-          <Modal.CloseTrigger aria-label="关闭小票" />
-          <Modal.Body className="min-h-0 flex-1 overflow-hidden p-0">
-            {open ? <UsageReceipt /> : null}
-          </Modal.Body>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <Modal isOpen={open} onOpenChange={setOpen}>
+      <Modal.Backdrop variant="opaque">
+        <Modal.Container className="max-w-[740px]" scroll="inside">
+          <Modal.Dialog
+            aria-label="掘金用量小票"
+            className="flex min-h-0 w-[min(740px,calc(100vw-2rem))] max-w-none flex-col overflow-hidden p-0 font-sans"
+            style={{
+              maxHeight: 'calc(100dvh - 4rem)',
+            }}
+          >
+            <Modal.CloseTrigger aria-label="关闭小票" className="z-30 cursor-pointer" />
+            <Modal.Body className="min-h-0 flex-1 overflow-hidden p-0">
+              {open ? <UsageReceipt /> : null}
+            </Modal.Body>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </Modal>
   );
 }

@@ -4,6 +4,7 @@ mod app_settings;
 mod desktop;
 mod diagnostics;
 mod native_daily;
+mod notch_receipt;
 mod pet;
 mod sidecar;
 mod supervisor;
@@ -201,6 +202,7 @@ fn main() {
                 .build(),
         )
         .manage(tray_popover::PopoverState::default())
+        .manage(notch_receipt::NotchReceiptState::default())
         .manage(diagnostics::LoadState::default())
         .manage(desktop::DesktopState::default())
         .manage(desktop::UsageState::default())
@@ -244,7 +246,11 @@ fn main() {
             updater::update_status,
             updater::update_ack_completed,
             updater::update_check,
-            updater::update_install
+            updater::update_install,
+            notch_receipt::notch_receipt_open,
+            notch_receipt::notch_receipt_close,
+            notch_receipt::notch_receipt_state,
+            notch_receipt::notch_receipt_resize
         ])
         .on_window_event(|window, event| {
             if window.label() == "pet" {
@@ -264,6 +270,12 @@ fn main() {
                         tray_popover::hide(window.app_handle());
                     }
                     _ => {}
+                }
+            }
+            if window.label() == "notch-receipt" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    notch_receipt::hide(window.app_handle());
                 }
             }
             if window.label() == "main" {

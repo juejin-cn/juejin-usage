@@ -147,6 +147,30 @@ fn distance_to_area(point: (f64, f64), area: (f64, f64, f64, f64)) -> f64 {
     dx * dx + dy * dy
 }
 
+pub fn anchor_monitor(app: &tauri::AppHandle) -> Option<tauri::Monitor> {
+    let rect = *app.state::<PopoverState>().anchor.lock().unwrap();
+    let rect = rect?;
+    let monitors = app.available_monitors().ok()?;
+    monitors.into_iter().min_by(|a, b| {
+        let distance = |m: &tauri::Monitor| {
+            let p = rect.position.to_physical::<f64>(m.scale_factor());
+            let size = rect.size.to_physical::<f64>(m.scale_factor());
+            let origin = m.position();
+            let extent = m.size();
+            distance_to_area(
+                (p.x + size.width / 2.0, p.y + size.height / 2.0),
+                (
+                    origin.x as f64,
+                    origin.y as f64,
+                    extent.width as f64,
+                    extent.height as f64,
+                ),
+            )
+        };
+        distance(a).total_cmp(&distance(b))
+    })
+}
+
 fn position(app: &tauri::AppHandle) -> Result<(), String> {
     let window = app
         .get_webview_window("tray-popover")
