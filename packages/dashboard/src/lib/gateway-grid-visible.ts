@@ -5,10 +5,8 @@ export function splitVisibleRows<T>(items: readonly T[], columns: number, rows: 
   return { visible: items.slice(0, capacity), rest: items.slice(capacity) };
 }
 
-/** Matches `grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5`. */
+/** Matches `grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-3`. */
 export function gatewayProviderColumns(viewportWidth: number): number {
-  if (viewportWidth >= 1536) return 5;
-  if (viewportWidth >= 1280) return 4;
   if (viewportWidth >= 640) return 3;
   if (viewportWidth >= 480) return 2;
   return 1;
