@@ -96,8 +96,8 @@ function SubscriptionUsageCardContent({
     (metric): metric is SubscriptionUsageMetric & { remainingPercent: number } =>
       metric.remainingPercent !== null && Number.isFinite(metric.remainingPercent),
   );
-  const displayedMetrics = selectProgressMetrics(visibleMetrics, collapsed, data.metricLimit === undefined ? 3 : data.metricLimit, data.expandMetrics);
-  const previewMetrics = selectProgressMetrics(visibleMetrics, true, data.metricLimit === undefined ? 3 : data.metricLimit, data.expandMetrics);
+  const displayedMetrics = selectProgressMetrics(visibleMetrics, collapsed, data.metricLimit === undefined ? 2 : data.metricLimit, data.expandMetrics);
+  const previewMetrics = selectProgressMetrics(visibleMetrics, true, data.metricLimit === undefined ? 2 : data.metricLimit, data.expandMetrics);
   const hasMoreMetrics = Boolean(data.expandMetrics && visibleMetrics.length > previewMetrics.length);
   const detailRows = [...(data.detailRows ?? []), ...flattenedSubscriptionDetails(data.details ?? [], displayedMetrics)];
   const hasDetails = detailRows.length > 0 || hasMoreMetrics;

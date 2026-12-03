@@ -51,7 +51,7 @@ export function AntigravitySubscriptionCard() {
       data={{
         icon: <SubscriptionBrandIcon brand="antigravity" />,
         metrics: geminiProgressMetrics(snapshot),
-        metricLimit: 3,
+        metricLimit: 2,
         expandMetrics: true,
         detailRows: snapshot.accountEmail
           ? [{ label: '账号', value: snapshot.accountEmail }]
