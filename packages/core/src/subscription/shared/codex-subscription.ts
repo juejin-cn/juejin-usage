@@ -16,6 +16,10 @@ export interface CodexRateLimitWindow {
   resetsAt: number | null;
 }
 
+export interface CodexLabeledWindow extends CodexRateLimitWindow {
+  label: string;
+}
+
 export interface CodexSubscriptionSnapshot {
   resetCredits?: { availableCount: number };
   credits?: { balance?: number; unlimited?: boolean; hasCredits?: boolean };
@@ -26,6 +30,8 @@ export interface CodexSubscriptionSnapshot {
   planLabel: string | null;
   fiveHour: CodexRateLimitWindow | null;
   weekly: CodexRateLimitWindow | null;
+  monthly?: CodexRateLimitWindow | null;
+  extraWindows?: CodexLabeledWindow[];
   message: string | null;
 }
 
@@ -57,20 +63,35 @@ function normalizeWindow(raw: RawRateLimitWindow): CodexRateLimitWindow | null {
   };
 }
 
+function formatWindowDurationLabel(minutes: number): string {
+  if (minutes >= 1440) return `${Math.round(minutes / 1440)}d`;
+  if (minutes >= 60) return `${Math.round(minutes / 60)}h`;
+  return `${Math.max(1, Math.round(minutes))}m`;
+}
+
 /** Codex names windows primary/secondary; their duration is the discriminator. */
 export function mapCodexRateLimitWindows(input: {
   primary?: RawRateLimitWindow | null;
   secondary?: RawRateLimitWindow | null;
-}): Pick<CodexSubscriptionSnapshot, 'fiveHour' | 'weekly'> {
+}): Pick<CodexSubscriptionSnapshot, 'fiveHour' | 'weekly' | 'monthly' | 'extraWindows'> {
   let fiveHour: CodexRateLimitWindow | null = null;
   let weekly: CodexRateLimitWindow | null = null;
+  let monthly: CodexRateLimitWindow | null = null;
+  const extraWindows: CodexLabeledWindow[] = [];
   for (const raw of [input.primary, input.secondary]) {
     if (!raw) continue;
     const minutes = Number(raw.windowDurationMins);
     const window = normalizeWindow(raw);
-    if (!window || !Number.isFinite(minutes)) continue;
+    if (!window || !Number.isFinite(minutes) || minutes <= 0) continue;
     if (minutes >= 240 && minutes <= 360) fiveHour = window;
-    if (minutes >= 10_000 && minutes <= 10_200) weekly = window;
+    else if (minutes >= 10_000 && minutes <= 10_200) weekly = window;
+    else if (minutes >= 40_000 && minutes <= 46_000) monthly = window;
+    else extraWindows.push({ ...window, label: formatWindowDurationLabel(minutes) });
   }
-  return { fiveHour, weekly };
+  return {
+    fiveHour,
+    weekly,
+    ...(monthly ? { monthly } : {}),
+    ...(extraWindows.length ? { extraWindows } : {}),
+  };
 }

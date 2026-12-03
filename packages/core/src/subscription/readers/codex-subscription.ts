@@ -81,7 +81,7 @@ export function createCodexSubscriptionReader(deps: {
         if (response.status === 429) return fail('unavailable', 'Codex 额度请求过于频繁，请稍后重试');
         if (!response.ok) return fail('unavailable', '暂时无法读取 Codex 额度');
         const windows = mapCodexUsage(await response.json());
-        if (!windows.fiveHour && !windows.weekly && !windows.credits && !windows.resetCredits) return fail('unavailable', 'Codex 暂未返回可用额度');
+        if (!windows.fiveHour && !windows.weekly && !windows.monthly && !windows.extraWindows?.length && !windows.credits && !windows.resetCredits) return fail('unavailable', 'Codex 暂未返回可用额度');
         return { status: 'ready', hasAccount: true, ...windows, planLabel: windows.planLabel ?? credentials.planLabel, fetchedAt: Math.floor(now() / 1000), stale: false, message: null };
       } catch { return fail('unavailable', '网络异常或读取超时，暂时无法读取 Codex 额度'); }
     }, options.forceRefresh);
