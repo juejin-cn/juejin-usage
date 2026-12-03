@@ -18,6 +18,20 @@ test('pet staging reuses existing sprite math and copies every builtin atlas', a
   assert.match(readFileSync(join(out,'pet.html'),'utf8'),/pet.js/);
   assert.equal(readFileSync(join(out,'desktop-pet.css'),'utf8'),readFileSync(new URL('../../desktop/src/renderer/pet.css',import.meta.url),'utf8'));
   assert.ok(existsSync(join(out,'dashboard-range.js')));
+  const ranges = await import(pathToFileURL(join(out,'dashboard-range.js')));
+  const now = new Date('2026-12-03T04:00:00.000Z');
+  assert.deepEqual(
+    ranges.resolveDashboardPetWindow('custom', { from: '2026-11-01', to: '2026-11-15' }, now),
+    { days: 33, from: '2026-11-01', to: '2026-11-15', label: '自定义' },
+  );
+  assert.deepEqual(
+    ranges.resolveDashboardPetWindow('all', null, now),
+    { days: 36_500, from: null, to: null, label: '总计' },
+  );
+  assert.deepEqual(
+    ranges.resolveDashboardPetWindow('custom', null, now),
+    { days: 7, from: null, to: null, label: '近 7 天' },
+  );
   assert.ok(existsSync(join(out,'pet-numbers.js')));
   assert.ok(existsSync(join(out,'pet-number-font.woff2')));
   const {DESKTOP_PETS}=await import(pathToFileURL(join(out,'pet-appearance.js')));

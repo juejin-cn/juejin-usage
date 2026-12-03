@@ -67,6 +67,7 @@ export function DailyUsageTrendCard({
   dayScoped = false,
   hideDescription = false,
   rangeDays = 7,
+  rangeLabel,
 }: {
   className?: string;
   /** Compact tray layout; data, metrics and interactions remain unchanged. */
@@ -79,6 +80,8 @@ export function DailyUsageTrendCard({
   hideDescription?: boolean;
   /** Selected multi-day window; ignored in hourly / today mode. */
   rangeDays?: number;
+  /** Overrides the 「最近 N 天」 description for 总计 / 自定义 windows. */
+  rangeLabel?: string;
 }) {
   const gradientId = useId().replace(/:/g, '');
   const [metric, setMetric] = useState<TrendMetric>('tokens');
@@ -100,7 +103,7 @@ export function DailyUsageTrendCard({
     ? dayScoped
       ? '当日按小时的 Token 与费用趋势'
       : '今日按小时的 Token 与费用趋势'
-    : `最近 ${rangeDays} 天的 Token 与费用趋势`;
+    : `${rangeLabel === '总计' ? '全部时间' : rangeLabel ?? `最近 ${rangeDays} 天`}的 Token 与费用趋势`;
 
   return (
     <Card className={`${compact ? 'min-w-0 p-3' : 'h-full min-w-0'} overflow-hidden rounded-2xl ${className}`}>

@@ -312,6 +312,52 @@ test('ensureLocalCollectRange only clears cursors when the floor moves earlier',
   assert.equal(shrink.config.localCollectSince, widened);
 });
 
+test('display-only 总计 expansion leaves the upload floor untouched', async () => {
+  const dataDir = await makeDataDir();
+  const config = configForDays(90);
+  const uploadFloor = config.statsSince;
+  const cleared: number[] = [];
+  const deps = {
+    dataDir,
+    getConfig: () => config,
+    bucketStore: new BucketStore(),
+    runSyncViaRunner: async () => [],
+    onCursorsCleared: () => {
+      cleared.push(Date.now());
+    },
+  };
+
+  const expanded = await ensureLocalCollectRange(deps, 36_500, {
+    expandStatsSince: false,
+  });
+  assert.equal(expanded.expanded, true);
+  assert.equal(cleared.length, 1);
+  assert.equal(expanded.config.statsSince, uploadFloor);
+  assert.ok(
+    Date.parse(expanded.config.localCollectSince ?? '') <
+      Date.parse(uploadFloor ?? ''),
+  );
+});
+
+test('ensureLocalCollectRange rejects nonsensical lookbacks', async () => {
+  const dataDir = await makeDataDir();
+  const deps = {
+    dataDir,
+    getConfig: () => configForDays(7),
+    bucketStore: new BucketStore(),
+    runSyncViaRunner: async () => [],
+  };
+
+  await assert.rejects(
+    () => ensureLocalCollectRange(deps, 0),
+    /INVALID_RANGE_DAYS/,
+  );
+  await assert.rejects(
+    () => ensureLocalCollectRange(deps, 36_501),
+    /INVALID_RANGE_DAYS/,
+  );
+});
+
 test(
   'sync worker: cursors cleared by another process only backfill once the cache is dropped',
   withHome(async () => {

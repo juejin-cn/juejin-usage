@@ -3,7 +3,6 @@ import { type ComponentType, startTransition, useEffect, useMemo, useState } fro
 import { Xmark } from '@gravity-ui/icons';
 import { Button, Chip } from '@heroui/react';
 import {
-  DASHBOARD_RANGE_DAYS,
   DashboardFilter,
   type DashboardRange,
   type DashboardRangeControlProps,
@@ -24,6 +23,17 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useShareSnapshot } from '@/hooks/ShareSnapshotContext';
 import { isCliBackend } from '@/lib/api';
 import { projectDashboardForDate } from '@/lib/dashboard-data';
+import {
+  MAX_LOOKBACK_DAYS,
+  WEB_MAX_LOOKBACK_DAYS,
+  formatDashboardRangeLabel,
+  isDashboardRange,
+  isValidDashboardDateRange,
+  minDashboardDate,
+  resolveDashboardQueryWindow,
+  type DashboardDateRange,
+  type DashboardQueryWindow,
+} from '@/lib/dashboard-range';
 import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { localDateNow } from '@/lib/stats-timezone';
@@ -38,28 +48,29 @@ import {
   summarizeTrendRows,
 } from '@/lib/usage-filter';
 
-const SHARE_RANGE_LABELS: Record<DashboardRange, string> = {
-  today: '今天',
-  'last-7-days': '近 7 天',
-  'last-30-days': '近 30 天',
-  'last-90-days': '近 90 天',
-};
-
 /**
  * Tabs `range` updates immediately; data fetch waits until after paint so
  * selected background + label colors can commit without contending with I/O.
  */
-function useDeferredDashboardRange(range: DashboardRange): DashboardRange {
-  const [dataRange, setDataRange] = useState(range);
+function useDeferredDashboardRange(
+  nextWindow: DashboardQueryWindow,
+): DashboardQueryWindow {
+  const [dataWindow, setDataWindow] = useState(nextWindow);
 
   useEffect(() => {
-    if (dataRange === range) return;
+    if (
+      dataWindow.range === nextWindow.range &&
+      dataWindow.from === nextWindow.from &&
+      dataWindow.to === nextWindow.to
+    ) {
+      return;
+    }
     return scheduleAfterPaint(() => {
-      startTransition(() => setDataRange(range));
+      startTransition(() => setDataWindow(nextWindow));
     });
-  }, [range, dataRange]);
+  }, [dataWindow.from, dataWindow.range, dataWindow.to, nextWindow]);
 
-  return dataRange;
+  return dataWindow;
 }
 
 /** HeroUI dashboard backed by the same usage dataset as the root route. */
@@ -67,29 +78,57 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
   const [range, setRange] = useLocalStorage<DashboardRange>(
     'tud.dashboardRange',
     'last-7-days',
-    (value): value is DashboardRange =>
-      typeof value === 'string' && value in DASHBOARD_RANGE_DAYS,
+    isDashboardRange,
+  );
+  const [customRange, setCustomRange] = useLocalStorage<DashboardDateRange | null>(
+    'tud.dashboardCustomRange',
+    null,
+    (value): value is DashboardDateRange | null =>
+      value === null || isValidDashboardDateRange(value),
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const { publishSnapshot } = useShareSnapshot();
-  const dataRange = useDeferredDashboardRange(range);
-  const rangeDays = DASHBOARD_RANGE_DAYS[dataRange];
-  const { data, error, loading, refreshing, reload, source } =
-    useDashboardData(rangeDays, selectedDate);
+  const maxLookbackDays = isCliBackend()
+    ? MAX_LOOKBACK_DAYS
+    : WEB_MAX_LOOKBACK_DAYS;
+  const today = localDateNow();
+  const rangeWindow = useMemo(
+    () =>
+      resolveDashboardQueryWindow(range, customRange, undefined, {
+        maxLookbackDays,
+      }),
+    [customRange, maxLookbackDays, range, today],
+  );
+  const dataWindow = useDeferredDashboardRange(rangeWindow);
+  const {
+    data,
+    error,
+    loading,
+    refreshing,
+    reload,
+    source,
+    rangeWindow: activeWindow,
+  } = useDashboardData(dataWindow, selectedDate);
+  const rangeDays = activeWindow.days;
   const view = useMemo(
     () => (selectedDate ? projectDashboardForDate(data, selectedDate) : data),
     [data, selectedDate],
   );
   const dayScoped = selectedDate != null;
-  const isHourly = dayScoped || rangeDays === 1;
+  const isHourly = dayScoped || activeWindow.days === 1;
+  const currentRangeLabel = formatDashboardRangeLabel(range, customRange);
   const shareRangeLabel = selectedDate
     ? formatFilterDayLabel(selectedDate)
-    : SHARE_RANGE_LABELS[range];
+    : currentRangeLabel;
   const shareToolLabel = selectedTools.length > 0
     ? selectedTools.map(sourceLabel).join('、')
     : '全部工具';
   const showProjectDistribution = isCliBackend();
+  const minDate = minDashboardDate(maxLookbackDays);
+  const maxDate = today;
+  const hourlyDayScoped =
+    dayScoped || (isHourly && activeWindow.to !== maxDate);
 
   useEffect(() => {
     const available = new Set(view.toolModelUsage.map((row) => row.source));
@@ -113,6 +152,12 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     setRange(next);
   };
 
+  const handleCustomRangeApply = (next: DashboardDateRange) => {
+    setCustomRange(next);
+    setSelectedDate(null);
+    if (range !== 'custom') setRange('custom');
+  };
+
   const visibleToolRows = useMemo(
     () => {
       if (selectedTools.length === 0) return view.toolModelUsage;
@@ -131,7 +176,7 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
         dailyRows: view.rangeDailyUsage,
         hourlyRows: view.todayHourlyUsage,
         hourlyApiRows: data.hourlyApiRows,
-        hourlyDate: selectedDate ?? (isHourly ? localDateNow() : undefined),
+        hourlyDate: selectedDate ?? (isHourly ? activeWindow.to : undefined),
         heatmapDays: data.heatmapDays,
         modelRows: view.modelRows,
         toolRows: view.toolModelUsage,
@@ -153,10 +198,10 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     ? visibleTrendRows.hourlyRows
     : visibleTrendRows.dailyRows;
   const metricTrendPeriodLabel = isHourly
-    ? dayScoped
+    ? dayScoped || activeWindow.range === 'custom'
       ? '当日小时'
       : '今日小时'
-    : `近 ${rangeDays} 日`;
+    : currentRangeLabel;
   const visibleProjectRows = useMemo(
     () => filterProjectRowsBySources(view.projectModelUsage, selectedTools),
     [selectedTools, view.projectModelUsage],
@@ -184,12 +229,16 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
         rangeDays: dayScoped ? 1 : rangeDays,
         hourly: isHourly,
         currentDate: selectedDate ?? undefined,
+        fromDate: dayScoped ? undefined : activeWindow.from,
+        toDate: dayScoped ? undefined : activeWindow.to,
       }),
     [
       data.heatmapDailyUsage,
       data.heatmapDays,
       data.hourlyApiRows,
       data.modelRows,
+      activeWindow.from,
+      activeWindow.to,
       dayScoped,
       isHourly,
       rangeDays,
@@ -239,10 +288,14 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
     >
       <DashboardFilter
         RangeControl={RangeControl}
+        customRange={customRange}
+        maxDate={maxDate}
+        minDate={minDate}
         selectedTools={selectedTools}
         tools={view.toolModelUsage}
         value={range}
         onChange={handleRangeChange}
+        onCustomRangeApply={handleCustomRangeApply}
         onToolsChange={setSelectedTools}
       />
 
@@ -300,15 +353,16 @@ export function DashboardPage({ RangeControl }: { RangeControl?: ComponentType<D
           >
             <TokenUsageTrendCard
               dailyRows={visibleTrendRows.dailyRows}
-              dayScoped={dayScoped}
+              dayScoped={hourlyDayScoped}
               hourly={isHourly}
               hourlyRows={visibleTrendRows.hourlyRows}
             />
             <DailyUsageTrendCard
-              dayScoped={dayScoped}
+              dayScoped={hourlyDayScoped}
               hourly={isHourly}
               hourlyRows={visibleTrendRows.hourlyRows}
-              rangeDays={DASHBOARD_RANGE_DAYS[range]}
+              rangeDays={rangeDays}
+              rangeLabel={currentRangeLabel}
               rows={visibleTrendRows.dailyRows}
             />
             {/* 分时活跃热力图：按天热力图已并入概览大卡片，此处注释便于以后恢复

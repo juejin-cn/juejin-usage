@@ -5,14 +5,17 @@ import type { ReactNode } from 'react';
 interface SegmentedProps<Value extends string> {
   label: string;
   options: readonly { id: Value; label: ReactNode }[];
-  value: Value;
+  /** Empty string clears the selection (e.g. a custom range outside the presets). */
+  value: Value | '';
   onChange: (value: Value) => void;
   disabled?: boolean;
   appearance?: 'compact' | 'pill';
+  /** Extra control rendered inside the segmented track (e.g. 自定义). */
+  endContent?: ReactNode;
 }
 
 export function Segmented<Value extends string>({
-  label, options, value, onChange, disabled, appearance = 'compact',
+  label, options, value, onChange, disabled, appearance = 'compact', endContent,
 }: SegmentedProps<Value>) {
   return (
     <Tabs
@@ -42,6 +45,7 @@ export function Segmented<Value extends string>({
             {option.label}
           </TabsTrigger>
         ))}
+        {endContent}
       </TabsList>
     </Tabs>
   );

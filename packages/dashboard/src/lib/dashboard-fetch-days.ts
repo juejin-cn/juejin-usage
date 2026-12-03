@@ -20,9 +20,23 @@ export function hourlyDaysForSelectedDate(
   return Math.max(2, Math.round((end - start) / 86_400_000) + 2);
 }
 
-/** Daily lookback for heatmap vs model/tool breakdown / hourly for the selected range. */
+export interface DashboardFetchRange {
+  /** Calendar lookback from the selected start through today. */
+  lookbackDays: number;
+  /** Selected inclusive span (start → end). */
+  days: number;
+  /** Selected inclusive end date. */
+  to?: string;
+  all?: boolean;
+}
+
+/**
+ * Daily lookback for heatmap vs model/tool breakdown / hourly for the selected range.
+ * Preset numbers keep the historical behavior (hourly follows the range).
+ * Custom / 总计 windows only need hourly for today or a single selected day.
+ */
 export function resolveDashboardFetchDays(
-  rangeDays: number,
+  range: number | DashboardFetchRange,
   selectedDate?: string | null,
   now = new Date(),
 ): {
@@ -34,12 +48,22 @@ export function resolveDashboardFetchDays(
    */
   hourlyDays: number;
 } {
+  if (typeof range === 'number') {
+    return {
+      dailyDays: Math.max(range, HEATMAP_LOOKBACK_DAYS),
+      breakdownDays: range,
+      hourlyDays: Math.max(
+        range === 1 ? 2 : range,
+        hourlyDaysForSelectedDate(selectedDate, now),
+      ),
+    };
+  }
+
+  const lookbackDays = Math.max(1, range.lookbackDays);
+  const hourlyAnchor = selectedDate ?? (range.days === 1 ? range.to : undefined);
   return {
-    dailyDays: Math.max(rangeDays, HEATMAP_LOOKBACK_DAYS),
-    breakdownDays: rangeDays,
-    hourlyDays: Math.max(
-      rangeDays === 1 ? 2 : rangeDays,
-      hourlyDaysForSelectedDate(selectedDate, now),
-    ),
+    dailyDays: Math.max(lookbackDays, HEATMAP_LOOKBACK_DAYS),
+    breakdownDays: lookbackDays,
+    hourlyDays: Math.max(2, hourlyDaysForSelectedDate(hourlyAnchor, now)),
   };
 }

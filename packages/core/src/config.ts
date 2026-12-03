@@ -91,6 +91,12 @@ export const DEFAULT_STATS_SINCE_DAYS = 90;
 export const LOCAL_RANGE_DAYS = [1, 7, 30, 90] as const;
 export type LocalRangeDays = (typeof LOCAL_RANGE_DAYS)[number];
 
+/**
+ * Upper bound for a user-selected local lookback (总计 / 自定义).
+ * 100 years is effectively "all history" while keeping date math finite.
+ */
+export const MAX_LOOKBACK_DAYS = 36_500;
+
 /** Old defaults / origins → rewrite to DEFAULT_JUEJIN_API_URL on load. */
 const LEGACY_DEFAULT_API_URLS = new Set([
   'http://127.0.0.1:8787',
@@ -112,6 +118,11 @@ export function resolveLocalCollectSince(config: TudConfig): string {
 
 export function isLocalRangeDays(days: number): days is LocalRangeDays {
   return (LOCAL_RANGE_DAYS as readonly number[]).includes(days);
+}
+
+/** 1..MAX_LOOKBACK_DAYS integer (presets plus 总计 / 自定义 windows). */
+export function isValidLookbackDays(days: number): boolean {
+  return Number.isInteger(days) && days >= 1 && days <= MAX_LOOKBACK_DAYS;
 }
 
 /**

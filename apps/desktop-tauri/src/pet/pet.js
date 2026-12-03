@@ -1,7 +1,7 @@
 import { createPetNumberRenderer } from './pet-numbers.js';
 import { DESKTOP_PETS } from './pet-appearance.js';
 import { chooseAutoMoveTarget, createAutoMoveSegments, cubicPoint, petFrameInterval, AUTO_MOVE_TICK_MS, AUTO_MOVE_MIN_DURATION_MS, AUTO_MOVE_MAX_DURATION_MS } from './desktop-pet-motion.js';
-import { DASHBOARD_RANGE_DAYS, DASHBOARD_RANGE_LABELS, DEFAULT_DASHBOARD_RANGE, isDashboardRange } from './dashboard-range.js';
+import { DEFAULT_DASHBOARD_RANGE, isDashboardRange, resolveDashboardPetWindow } from './dashboard-range.js';
 import { paintPetSpriteFrame, petSpriteCell } from './desktop-pet-sprite.js';
 import { getDesktopPetLayout } from './desktop-pet-layout.js';
 import { opaqueAt } from './pet-model.mjs';
@@ -139,23 +139,29 @@ function readRange() {
   try {const value=JSON.parse(localStorage.getItem('tud.dashboardRange'));return isDashboardRange(value)?value:DEFAULT_DASHBOARD_RANGE;}
   catch{return DEFAULT_DASHBOARD_RANGE;}
 }
+function readCustomRange() {
+  try {return JSON.parse(localStorage.getItem('tud.dashboardCustomRange'));}
+  catch{return null;}
+}
 async function showRange(reset=false) {
   if(!tooltipOpen)return;
   const request=++summarySequence, range=readRange();
+  const rangeWindow=resolveDashboardPetWindow(range, range==='custom'?readCustomRange():null);
   clearTimeout(bubbleTimer);summary.hidden=false;message.hidden=true;feedback.hidden=true;bubble.hidden=false;
-  rangeLabel.textContent=DASHBOARD_RANGE_LABELS[range];
+  rangeLabel.textContent=rangeWindow.label;
   if(reset){numberRenderer.loading();tokens.removeAttribute('title');tokens.removeAttribute('aria-label');}
   try {
-    const result=await invoke('api_request',{request:{path:`/functions/tud-usage-daily?days=${DASHBOARD_RANGE_DAYS[range]}`,method:'GET',body:null}});
+    const result=await invoke('api_request',{request:{path:`/functions/tud-usage-daily?days=${rangeWindow.days}`,method:'GET',body:null}});
     const body=JSON.parse(result.body);if(result.status!==200||!body.success)throw new Error('unavailable');
-    const totals=(body.data.days??[]).reduce((total,row)=>({tokens:total.tokens+row.tokens,cost:total.cost+row.costUsd}),{tokens:0,cost:0});
+    const rows=(body.data.days??[]).filter(row=>!rangeWindow.from||(row.date>=rangeWindow.from&&row.date<=rangeWindow.to));
+    const totals=rows.reduce((total,row)=>({tokens:total.tokens+row.tokens,cost:total.cost+row.costUsd}),{tokens:0,cost:0});
     if(!Number.isFinite(totals.tokens)||!Number.isFinite(totals.cost))throw new Error('invalid totals');
     if(disposed||!tooltipOpen||request!==summarySequence)return;
     tokens.title=Math.round(totals.tokens).toLocaleString();tokens.setAttribute('aria-label',`Token ${tokens.title}`);
     numberRenderer.update(totals);
   }catch{if(!disposed&&tooltipOpen&&request===summarySequence){numberRenderer.error();}}
 }
-window.addEventListener('storage',event=>{if(event.key===null||event.key==='tud.dashboardRange')void showRange(true);});
+window.addEventListener('storage',event=>{if(event.key===null||event.key==='tud.dashboardRange'||event.key==='tud.dashboardCustomRange')void showRange(true);});
 sprite.addEventListener('click',()=>{if(dragged){dragged=false;return;}if(tooltipOpen){hideBubble();return;}tooltipOpen=true;void showRange(true);});
 sprite.addEventListener('dblclick',()=>{hideBubble();void invoke('window_action',{action:'show'});});
 function releasePointer() {

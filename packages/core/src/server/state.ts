@@ -3,7 +3,7 @@ import { AggregateCache } from '../aggregate-cache.js';
 import { aggregateUsageSummary } from '../aggregate.js';
 import {
   daysAgoIso,
-  isLocalRangeDays,
+  isValidLookbackDays,
   resolveLocalCollectSince,
   saveConfig,
 } from '../config.js';
@@ -356,25 +356,30 @@ export async function runSync(
 }
 
 /**
- * Expand local collect floor to cover `days` (今天/7D/30D/90D).
+ * Expand local collect floor to cover `days` (今天/7D/30D/90D/总计/自定义).
  * When expansion is needed, clears cursors only (keeps queue) and re-syncs so
  * parsers re-read Agent logs for the wider window. Rows the rescan re-emits
  * replace their queue counterpart (see `parsedFullRescan`), so widening the
- * range backfills history without recounting what is already stored. Also
- * moves upload `statsSince` earlier (never later) so the cloud window can
- * catch up.
+ * range backfills history without recounting what is already stored.
+ *
+ * Preset ranges also move upload `statsSince` earlier (never later) so the
+ * cloud window can catch up. Wide display-only ranges pass
+ * `expandStatsSince: false`: the product upload window stays at its 90-day
+ * floor while local history can be shown in full.
  */
 export async function ensureLocalCollectRange(
   deps: LocalApiDeps,
   days: number,
+  options?: { expandStatsSince?: boolean },
 ): Promise<{
   expanded: boolean;
   config: TudConfig;
   sync: Awaited<ReturnType<typeof runSync>> | null;
 }> {
-  if (!isLocalRangeDays(days)) {
+  if (!isValidLookbackDays(days)) {
     throw new Error(`INVALID_RANGE_DAYS:${days}`);
   }
+  const expandStatsSince = options?.expandStatsSince !== false;
 
   const config = deps.getConfig();
   const neededSince = daysAgoIso(days);
@@ -383,7 +388,8 @@ export async function ensureLocalCollectRange(
   const collectCovered =
     current && new Date(current).getTime() <= neededMs;
   const statsMs = Date.parse(config.statsSince ?? '');
-  const statsNeedsExpand = !Number.isFinite(statsMs) || statsMs > neededMs;
+  const statsNeedsExpand =
+    expandStatsSince && (!Number.isFinite(statsMs) || statsMs > neededMs);
 
   if (collectCovered && !statsNeedsExpand) {
     return { expanded: false, config, sync: null };

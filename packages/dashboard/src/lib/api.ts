@@ -8,6 +8,8 @@ import type {
   ModelLeaderboardOverviewResponse,
 } from '@juejin-opensource/jusage-core';
 import type { LocalUsageMetrics } from '@juejin-opensource/jusage-core/local-metrics';
+import { daysInRange } from './dashboard-range.ts';
+import { localDateNow } from './stats-timezone.ts';
 import { appendDeviceIdsQuery } from './device-filter.ts';
 
 export type {
@@ -626,12 +628,18 @@ export type UsageDatasetFetchDays =
       dailyDays: number;
       breakdownDays: number;
       hourlyDays?: number;
+      /**
+       * Inclusive local end date for a custom range. When it is before today,
+       * model/project totals are clipped by subtracting the trailing window.
+       */
+      toDate?: string;
     };
 
 function normalizeUsageDatasetDays(days: UsageDatasetFetchDays): {
   dailyDays: number;
   breakdownDays: number;
   hourlyDays: number;
+  toDate?: string;
 } {
   if (typeof days === 'number') {
     return { dailyDays: days, breakdownDays: days, hourlyDays: days };
@@ -640,6 +648,163 @@ function normalizeUsageDatasetDays(days: UsageDatasetFetchDays): {
     dailyDays: days.dailyDays,
     breakdownDays: days.breakdownDays,
     hourlyDays: days.hourlyDays ?? days.breakdownDays,
+    ...(days.toDate ? { toDate: days.toDate } : {}),
+  };
+}
+
+function roundUsd(value: number): number {
+  return Math.round(value * 1e8) / 1e8;
+}
+
+function pct(part: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.round((part / total) * 1000) / 10;
+}
+
+function modelKey(row: { source: string; model: string }): string {
+  return `${row.source}\u0000${row.model}`;
+}
+
+export function subtractModelRows(
+  rows: ModelBreakdownRow[],
+  after: ModelBreakdownRow[],
+): ModelBreakdownRow[] {
+  const byKey = new Map<string, { model: string; source: string; tokens: number; costUsd: number }>();
+  for (const row of rows) {
+    const key = modelKey(row);
+    const entry = byKey.get(key) ?? {
+      model: row.model,
+      source: row.source,
+      tokens: 0,
+      costUsd: 0,
+    };
+    entry.tokens += row.tokens;
+    entry.costUsd += row.costUsd;
+    byKey.set(key, entry);
+  }
+  for (const row of after) {
+    const entry = byKey.get(modelKey(row));
+    if (!entry) continue;
+    entry.tokens -= row.tokens;
+    entry.costUsd -= row.costUsd;
+  }
+  const kept = Array.from(byKey.values()).filter(
+    (row) => row.tokens > 0 || row.costUsd > 0,
+  );
+  const total = kept.reduce((sum, row) => sum + Math.max(0, row.tokens), 0);
+  return kept
+    .map((row) => ({
+      model: row.model,
+      source: row.source,
+      tokens: Math.max(0, row.tokens),
+      costUsd: roundUsd(Math.max(0, row.costUsd)),
+      pct: pct(Math.max(0, row.tokens), total),
+    }))
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
+export function subtractProjectRows(
+  rows: ProjectBreakdownRow[],
+  after: ProjectBreakdownRow[],
+): ProjectBreakdownRow[] {
+  const byProject = new Map<
+    string,
+    {
+      project: string;
+      tokens: number;
+      costUsd: number;
+      models: Map<string, { model: string; source: string; tokens: number; costUsd: number }>;
+    }
+  >();
+  for (const row of rows) {
+    const entry = byProject.get(row.project) ?? {
+      project: row.project,
+      tokens: 0,
+      costUsd: 0,
+      models: new Map(),
+    };
+    entry.tokens += row.tokens;
+    entry.costUsd += row.costUsd;
+    for (const model of row.models ?? []) {
+      const key = modelKey(model);
+      const current = entry.models.get(key) ?? {
+        model: model.model,
+        source: model.source,
+        tokens: 0,
+        costUsd: 0,
+      };
+      current.tokens += model.tokens;
+      current.costUsd += model.costUsd;
+      entry.models.set(key, current);
+    }
+    byProject.set(row.project, entry);
+  }
+  for (const row of after) {
+    const entry = byProject.get(row.project);
+    if (!entry) continue;
+    entry.tokens -= row.tokens;
+    entry.costUsd -= row.costUsd;
+    for (const model of row.models ?? []) {
+      const current = entry.models.get(modelKey(model));
+      if (!current) continue;
+      current.tokens -= model.tokens;
+      current.costUsd -= model.costUsd;
+    }
+  }
+
+  const kept = Array.from(byProject.values()).filter(
+    (row) => row.tokens > 0 || row.costUsd > 0,
+  );
+  const total = kept.reduce((sum, row) => sum + Math.max(0, row.tokens), 0);
+  return kept
+    .map((row) => {
+      const tokens = Math.max(0, row.tokens);
+      const models = Array.from(row.models.values())
+        .filter((model) => model.tokens > 0 || model.costUsd > 0)
+        .map((model) => ({
+          model: model.model,
+          source: model.source,
+          tokens: Math.max(0, model.tokens),
+          costUsd: roundUsd(Math.max(0, model.costUsd)),
+          pct: pct(Math.max(0, model.tokens), tokens),
+        }))
+        .sort((a, b) => b.tokens - a.tokens);
+      return {
+        project: row.project,
+        tokens,
+        costUsd: roundUsd(Math.max(0, row.costUsd)),
+        pct: pct(tokens, total),
+        models,
+      };
+    })
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
+/**
+ * The cloud/local endpoints only accept a day count anchored at today.
+ * For a custom range ending in the past, fetch the trailing window as well
+ * and subtract it from the full lookback so tool/model totals stay exact.
+ */
+async function clipBreakdownToEndDate(
+  breakdown: ModelBreakdownResponse,
+  breakdownDays: number,
+  toDate?: string,
+): Promise<ModelBreakdownResponse> {
+  const rangeModels = breakdown.models ?? [];
+  const rangeProjects = breakdown.projects ?? [];
+  if (!toDate) return { models: rangeModels, projects: rangeProjects };
+
+  const today = localDateNow();
+  if (toDate >= today) return { models: rangeModels, projects: rangeProjects };
+
+  const afterDays = daysInRange(toDate, today) - 1;
+  if (afterDays <= 0) return { models: rangeModels, projects: rangeProjects };
+  if (afterDays >= breakdownDays) return { models: [], projects: [] };
+
+  const trailing = await fetchModelBreakdown(afterDays);
+  return {
+    models: subtractModelRows(rangeModels, trailing.models ?? []),
+    projects: subtractProjectRows(rangeProjects, trailing.projects ?? []),
   };
 }
 
@@ -661,7 +826,7 @@ export async function fetchUsageDataset(
     );
     hydrateActiveDeviceIds(resolveDeviceFilterUserKey());
   }
-  const { dailyDays, breakdownDays, hourlyDays } =
+  const { dailyDays, breakdownDays, hourlyDays, toDate } =
     normalizeUsageDatasetDays(days);
   const [summary, syncStatus, daily, hourly, models] = await Promise.all([
     fetchSummary(),
@@ -673,14 +838,15 @@ export async function fetchUsageDataset(
     })),
     fetchModelBreakdown(breakdownDays),
   ]);
+  const breakdown = await clipBreakdownToEndDate(models, breakdownDays, toDate);
 
   return {
     summary,
     syncStatus,
     dailyRows: daily.days ?? [],
     hourlyRows: hourly.hours ?? [],
-    modelRows: (models.models ?? []).filter((row) => row.tokens > 0),
-    projectRows: (models.projects ?? []).filter((row) => row.tokens > 0),
+    modelRows: (breakdown.models ?? []).filter((row) => row.tokens > 0),
+    projectRows: (breakdown.projects ?? []).filter((row) => row.tokens > 0),
   };
 }
 
@@ -689,6 +855,7 @@ export async function fetchUsageDatasetThin(
   previous: UsageDataset,
   breakdownDays: number,
   hourlyDays: number,
+  toDate?: string,
 ): Promise<UsageDataset> {
   if (!isCliBackend()) {
     const { hydrateActiveDeviceIds, resolveDeviceFilterUserKey } = await import(
@@ -705,14 +872,15 @@ export async function fetchUsageDatasetThin(
     })),
     fetchModelBreakdown(breakdownDays),
   ]);
+  const breakdown = await clipBreakdownToEndDate(models, breakdownDays, toDate);
 
   return {
     summary,
     syncStatus: syncStatus ?? previous.syncStatus,
     dailyRows: previous.dailyRows,
     hourlyRows: hourly.hours ?? [],
-    modelRows: (models.models ?? []).filter((row) => row.tokens > 0),
-    projectRows: (models.projects ?? []).filter((row) => row.tokens > 0),
+    modelRows: (breakdown.models ?? []).filter((row) => row.tokens > 0),
+    projectRows: (breakdown.projects ?? []).filter((row) => row.tokens > 0),
   };
 }
 
@@ -740,15 +908,19 @@ export interface EnsureLocalRangeResult {
   message: string;
 }
 
-/** Expand local collect floor for today/7D/30D/90D and re-sync when needed. */
+/** Expand local collect floor for 今天/7D/30D/90D/总计/自定义 and re-sync when needed. */
 export async function ensureLocalRange(
   days: number,
+  options: { expandStatsSince?: boolean } = {},
 ): Promise<EnsureLocalRangeResult> {
   const { others } = apiPrefixes();
   return request<EnsureLocalRangeResult>(`${others}ensure-local-range`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders() },
-    body: JSON.stringify({ days }),
+    body: JSON.stringify({
+      days,
+      expandStatsSince: options.expandStatsSince !== false,
+    }),
   });
 }
 

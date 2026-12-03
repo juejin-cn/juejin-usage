@@ -146,6 +146,9 @@ export function UsageOverview({
   source,
   selectedTools = [],
   selectedModels = [],
+  rangeLabel,
+  fromDate,
+  toDate,
 }: {
   days: number;
   data: DashboardMockData;
@@ -156,10 +159,17 @@ export function UsageOverview({
   source: DashboardDataSource;
   selectedTools?: string[];
   selectedModels?: string[];
+  /** 「总计」 / custom-range label; defaults to the day-count copy. */
+  rangeLabel?: string;
+  /** Explicit selected window for comparison trends. */
+  fromDate?: string;
+  toDate?: string;
 }) {
   const { publishSnapshot } = useShareSnapshot();
   const isHourly = days === 1;
   const hasFilters = selectedTools.length > 0 || selectedModels.length > 0;
+  const periodLabel = rangeLabel ?? (days === 1 ? '今天' : `近 ${days} 天`);
+  const hourlyDate = toDate ?? localDateNow();
 
   const visibleToolRows = useMemo(
     () => filterToolRows(data.toolModelUsage, selectedTools, selectedModels),
@@ -175,7 +185,7 @@ export function UsageOverview({
         dailyRows: data.rangeDailyUsage,
         hourlyRows: data.todayHourlyUsage,
         hourlyApiRows: data.hourlyApiRows,
-        hourlyDate: isHourly ? localDateNow() : undefined,
+        hourlyDate: isHourly ? hourlyDate : undefined,
         heatmapDays: data.heatmapDays,
         modelRows: data.modelRows,
         toolRows: data.toolModelUsage,
@@ -189,6 +199,7 @@ export function UsageOverview({
       data.rangeDailyUsage,
       data.todayHourlyUsage,
       data.toolModelUsage,
+      hourlyDate,
       isHourly,
       selectedModels,
       selectedTools,
@@ -220,6 +231,8 @@ export function UsageOverview({
             selectedModels,
             rangeDays: days,
             hourly: isHourly,
+            ...(fromDate ? { fromDate } : {}),
+            ...(toDate ? { toDate } : {}),
           })
         : data.metricTrends,
     [
@@ -230,10 +243,12 @@ export function UsageOverview({
       data.modelRows,
       data.toolModelUsage,
       days,
+      fromDate,
       hasFilters,
       isHourly,
       selectedModels,
       selectedTools,
+      toDate,
       visibleTrendRows,
     ],
   );
@@ -262,14 +277,14 @@ export function UsageOverview({
   useEffect(() => {
     if (loading || refreshing) return;
     publishSnapshot({
-      rangeLabel: days === 1 ? '今天' : `近 ${days} 天`,
+      rangeLabel: periodLabel,
       summary: visibleSummary,
       toolLabel: shareToolLabel,
       tools: visibleToolRows.filter(row => row.tokens > 0 || row.costUsd > 0).map(row => ({
         source: row.source, label: sourceLabel(row.source), tokens: row.tokens, costUsd: row.costUsd,
       })),
     });
-  }, [days, loading, publishSnapshot, refreshing, shareToolLabel, visibleSummary, visibleToolRows]);
+  }, [periodLabel, loading, publishSnapshot, refreshing, shareToolLabel, visibleSummary, visibleToolRows]);
 
   if (loading || refreshing) {
     return <UsageSkeleton />;
@@ -305,7 +320,7 @@ export function UsageOverview({
             <dd className={`${metricValueRow} items-baseline`}>
               <MetricNumber value={value} currency={currency} exact={exact} />
               <MetricBars
-                label={`${label} · ${days === 1 ? '今日每小时' : '近 ' + days + ' 天'}趋势`}
+                label={`${label} · ${isHourly ? `${periodLabel}每小时` : periodLabel}趋势`}
                 values={values}
                 color={!trend || trend.changeValue === 0 ? 'var(--muted)' : trend.changeValue > 0 ? 'var(--chart-2)' : 'var(--chart-5)'}
               />
@@ -333,7 +348,7 @@ export function UsageOverview({
       </section>
 
       <div className={chartGrid}>
-        <UsageTrendCharts days={days} hourlyRows={visibleTrendRows.hourlyRows} dailyRows={visibleTrendRows.dailyRows} />
+        <UsageTrendCharts days={days} rangeLabel={periodLabel} anchorDate={toDate} hourlyRows={visibleTrendRows.hourlyRows} dailyRows={visibleTrendRows.dailyRows} />
       </div>
       <div className={chartGrid}>
         <UsageDistribution category="工具" rows={visibleDistributions.tools} />

@@ -420,13 +420,16 @@ export function buildVisibleMetricTrends(opts: {
   rangeDays: number;
   hourly: boolean;
   currentDate?: string;
+  /** Explicit selected window for custom ranges. */
+  fromDate?: string;
+  toDate?: string;
 }): DashboardMetricTrends {
   const current = summarizeTrendRows({
     dailyRows: opts.currentDailyRows,
     hourlyRows: opts.currentHourlyRows,
     hourly: opts.hourly,
   });
-  const currentDate = opts.currentDate ?? localDateNow();
+  const currentDate = opts.toDate ?? opts.currentDate ?? localDateNow();
 
   if (opts.hourly) {
     const throughHour = Math.max(
@@ -460,7 +463,8 @@ export function buildVisibleMetricTrends(opts: {
     );
   }
 
-  const currentStart = addLocalDays(currentDate, -(opts.rangeDays - 1));
+  const currentStart =
+    opts.fromDate ?? addLocalDays(currentDate, -(opts.rangeDays - 1));
   const previousStart = addLocalDays(currentStart, -opts.rangeDays);
   const previousEnd = addLocalDays(currentStart, -1);
   const previousBase = opts.heatmapDailyRows.filter(

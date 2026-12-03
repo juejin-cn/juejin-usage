@@ -31,6 +31,7 @@ for (const file of [
     const react = {
       startTransition: (fn: () => void) => fn(),
       useCallback: (fn: unknown) => fn,
+      useMemo: (fn: () => unknown) => fn(),
       useRef: (initial: unknown) => {
         const index = cursor++;
         return slots[index] ??= { current: initial };
@@ -62,6 +63,25 @@ for (const file of [
       },
       '@/lib/dashboard-fetch-days': {
         resolveDashboardFetchDays: (range: number) => ({ dailyDays: 365, hourlyDays: range, breakdownDays: range }),
+      },
+      '@/lib/dashboard-range': {
+        MAX_LOOKBACK_DAYS: 36_500,
+        WEB_MAX_LOOKBACK_DAYS: 365,
+        resolveDashboardQueryWindow: (range: string) => ({
+          range,
+          from: '2026-11-27',
+          to: '2026-12-03',
+          all: false,
+          days: 7,
+          lookbackDays: 7,
+        }),
+      },
+      '@/lib/stats-timezone': {
+        localDateNow: () => '2026-12-03',
+        addLocalDays: (date: string, delta: number) => {
+          const ms = Date.parse(`${date}T00:00:00.000Z`) + delta * 86_400_000;
+          return new Date(ms).toISOString().slice(0, 10);
+        },
       },
       '@/lib/dashboard-mock-data': { emptyDashboardData: empty },
       '@/lib/env': { isMockDataEnabled: () => false },
