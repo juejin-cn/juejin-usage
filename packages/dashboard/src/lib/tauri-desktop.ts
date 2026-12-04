@@ -1,4 +1,5 @@
-export interface TauriPetPreferences {showTrayUsage:boolean;trayUsageMode:'both'|'tokens'|'cost';enabled:boolean;selectedPetId:string;scale:number;frameIntervalMs:number;autoMoveEnabled:boolean;autoMoveIntervalMinutes:number;syncFeedbackEnabled:boolean;syncFeedbackDurationSec:number;}
+export type TauriTrayUsageStyle = 'stacked' | 'compact';
+export interface TauriPetPreferences {showTrayUsage:boolean;trayUsageMode:'both'|'tokens'|'cost';trayUsageStyle?:TauriTrayUsageStyle;trayUsageChineseUnits?:boolean;enabled:boolean;selectedPetId:string;scale:number;frameIntervalMs:number;autoMoveEnabled:boolean;autoMoveIntervalMinutes:number;syncFeedbackEnabled:boolean;syncFeedbackDurationSec:number;}
 export type TauriDockMode = 'hide' | 'window' | 'show';
 export interface TauriStartupSettings { supported: boolean; openAtLogin: boolean; launchHidden: boolean; dockMode?: TauriDockMode; }
 export interface TauriUpdateSnapshot {status:'disabled'|'idle'|'checking'|'available'|'downloaded'|'notAvailable'|'downloading'|'installing'|'error';currentVersion:string;downloadedBytes?:number;totalBytes?:number|null;completedVersion?:string|null;availableVersion:string|null;message:string|null;}

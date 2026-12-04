@@ -189,33 +189,80 @@ export function TauriAppSettings() {
             </div>
 
             {showTrayUsage && (
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-sm text-muted">菜单栏显示方式</span>
-                <Select
-                  aria-label="菜单栏用量显示方式"
-                  className="w-36 shrink-0"
-                  isDisabled={trayDisabled}
-                  value={prefs?.trayUsageMode ?? 'both'}
-                  variant="primary"
-                  onChange={(value) => {
-                    if (value === 'both' || value === 'tokens' || value === 'cost') {
-                      void updateTray({ trayUsageMode: value });
-                    }
-                  }}
-                >
-                  <Select.Trigger className="!h-8 !min-h-8">
-                    <Select.Value>{({ selectedText }) => selectedText}</Select.Value>
-                    <Select.Indicator />
-                  </Select.Trigger>
-                  <Select.Popover>
-                    <ListBox aria-label="菜单栏用量显示方式列表">
-                      <ListBox.Item id="both" textValue="Token 和金额">Token 和金额<ListBox.ItemIndicator /></ListBox.Item>
-                      <ListBox.Item id="tokens" textValue="仅 Token">仅 Token<ListBox.ItemIndicator /></ListBox.Item>
-                      <ListBox.Item id="cost" textValue="仅金额">仅金额<ListBox.ItemIndicator /></ListBox.Item>
-                    </ListBox>
-                  </Select.Popover>
-                </Select>
-              </div>
+              <>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-sm text-muted">菜单栏显示方式</span>
+                  <Select
+                    aria-label="菜单栏用量显示方式"
+                    className="w-36 shrink-0"
+                    isDisabled={trayDisabled}
+                    value={prefs?.trayUsageMode ?? 'both'}
+                    variant="primary"
+                    onChange={(value) => {
+                      if (value === 'both' || value === 'tokens' || value === 'cost') {
+                        void updateTray({ trayUsageMode: value });
+                      }
+                    }}
+                  >
+                    <Select.Trigger className="!h-8 !min-h-8">
+                      <Select.Value>{({ selectedText }) => selectedText}</Select.Value>
+                      <Select.Indicator />
+                    </Select.Trigger>
+                    <Select.Popover>
+                      <ListBox aria-label="菜单栏用量显示方式列表">
+                        <ListBox.Item id="both" textValue="Token 和金额">Token 和金额<ListBox.ItemIndicator /></ListBox.Item>
+                        <ListBox.Item id="tokens" textValue="仅 Token">仅 Token<ListBox.ItemIndicator /></ListBox.Item>
+                        <ListBox.Item id="cost" textValue="仅金额">仅金额<ListBox.ItemIndicator /></ListBox.Item>
+                      </ListBox>
+                    </Select.Popover>
+                  </Select>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-sm text-muted">菜单栏上下顺序</span>
+                  <Select
+                    aria-label="菜单栏上下顺序"
+                    className="w-36 shrink-0"
+                    isDisabled={trayDisabled}
+                    value={prefs?.trayUsageStyle ?? 'stacked'}
+                    variant="primary"
+                    onChange={(value) => {
+                      if (value === 'stacked' || value === 'compact') {
+                        void updateTray({ trayUsageStyle: value });
+                      }
+                    }}
+                  >
+                    <Select.Trigger className="!h-8 !min-h-8">
+                      <Select.Value>{({ selectedText }) => selectedText}</Select.Value>
+                      <Select.Indicator />
+                    </Select.Trigger>
+                    <Select.Popover>
+                      <ListBox aria-label="菜单栏上下顺序列表">
+                        <ListBox.Item id="stacked" textValue="费用在上">费用在上<ListBox.ItemIndicator /></ListBox.Item>
+                        <ListBox.Item id="compact" textValue="Token 在上">Token 在上<ListBox.ItemIndicator /></ListBox.Item>
+                      </ListBox>
+                    </Select.Popover>
+                  </Select>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-sm text-muted">中文单位（万/亿）</span>
+                  <Switch
+                    aria-label="中文单位（万/亿）"
+                    id="desktop-tray-chinese-units"
+                    isDisabled={trayDisabled}
+                    isSelected={prefs?.trayUsageChineseUnits ?? false}
+                    size="sm"
+                    onChange={(value) => {
+                      void updateTray({ trayUsageChineseUnits: value });
+                    }}
+                  >
+                    <Switch.Content>
+                      <Switch.Control className="ring-1 ring-inset ring-border/70">
+                        <Switch.Thumb />
+                      </Switch.Control>
+                    </Switch.Content>
+                  </Switch>
+                </div>
+              </>
             )}
           </>
         )}
