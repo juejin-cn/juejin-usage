@@ -2517,7 +2517,8 @@
     "hy4-preview-f": "tencent/hy4",
     "tencent/hy4-preview": "tencent/hy4",
     "hy4-flash-free": "tencent/hy4-flash",
-    "tencent/hy4-flash-free": "tencent/hy4-flash"
+    "tencent/hy4-flash-free": "tencent/hy4-flash",
+    "deepseek": "deepseek/deepseek-v4.1-flash"
   },
   "sourceAlias": {
     "claude": {
@@ -2953,7 +2954,7 @@
     },
     {
       "match": "deepseek",
-      "ref": "deepseek/deepseek-chat"
+      "ref": "deepseek/deepseek-v4.1-flash"
     },
     {
       "match": "qwen3-coder-480b",
@@ -3330,5 +3331,7 @@
     "cache_read": 0.1,
     "cache_write": 1.25
   },
-  "rankExcludedModels": []
+  "rankExcludedModels": [
+    "codex-auto-review"
+  ]
 }
