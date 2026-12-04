@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "pnpm build && node --test test/*.test.mjs",
     "prepare:app": "node scripts/prepare-app.mjs",
+    "prepare:app:dev": "node scripts/prepare-app.mjs --dev",
     "stage": "node scripts/stage-node-app.mjs",
     "dev": "node scripts/dev.mjs",
     "bundle": "node scripts/build-native.mjs",

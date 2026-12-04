@@ -2,7 +2,7 @@
   "build": {
     "devUrl": "http://127.0.0.1:5195",
     "beforeDevCommand": {
-      "script": "pnpm prepare:app",
+      "script": "pnpm prepare:app:dev",
       "wait": true
     }
   },
