@@ -1,5 +1,26 @@
 # @juejin-opensource/jusage-dashboard
 
+## 1.2.0
+
+### Minor Changes
+
+- d6d8fbe: 桌面端新增刘海小票窗口、程序坞显示模式与双行菜单栏图标；面板切换到 Geist 字体，用量图表改用组合条形图并新增 3D 等距热力图，桌面面板切换时保持状态；Antigravity 订阅额度可直接从本机语言服务器读取，Codex 展示月度与额外限额窗口。
+- df2b7ea: 用户排行旁新增模型排行，可按时间范围和 Token 或金额查看模型用量、占比、趋势及环比。
+- f3dedd1: 线上 AI 用量页支持按工具和模型筛选，新增可下载的用量小票，并改版用户排行、模型排行、价格页与下载页；Dashboard 面板复用设备筛选 hook，补充设置加载态。
+
+### Patch Changes
+
+- 146844f: 修复 Tauri HMR 下桌宠 Not Found；dev 准备跳过看板 vite build，正式打包仍走完整 prepare:app。
+- 8302bb5: 优化 Tauri 桌面客户端流畅度与窗口响应速度：关闭主窗口时先隐藏复用（闲置 15 分钟后再回收），降低 WKWebView 滚动与缩放重绘开销，并在窗口隐藏时暂停网关轮询与优化桌宠命中检测。
+- 18c8060: macOS 菜单栏用量：可选「Token 在上」只调换上下顺序；「中文单位（万/亿）」为独立勾选项，互不影响。
+- bef577e: 网关运行工具新增 VS Code Chat 接入引导，可复制端点、密钥与所选模型配置。
+- Updated dependencies [d6d8fbe]
+- Updated dependencies [df2b7ea]
+- Updated dependencies [7b4ae3d]
+- Updated dependencies [2f99338]
+- Updated dependencies [bef577e]
+  - @juejin-opensource/jusage-core@1.2.0
+
 ## 1.1.1
 
 ### Patch Changes

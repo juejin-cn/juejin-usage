@@ -1,5 +1,16 @@
 # @juejin-opensource/jusage
 
+## 1.1.2
+
+### Patch Changes
+
+- Updated dependencies [d6d8fbe]
+- Updated dependencies [df2b7ea]
+- Updated dependencies [7b4ae3d]
+- Updated dependencies [2f99338]
+- Updated dependencies [bef577e]
+  - @juejin-opensource/jusage-core@1.2.0
+
 ## 1.1.1
 
 ### Patch Changes

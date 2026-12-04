@@ -1,5 +1,18 @@
 # @juejin-opensource/jusage-core
 
+## 1.2.0
+
+### Minor Changes
+
+- d6d8fbe: 桌面端新增刘海小票窗口、程序坞显示模式与双行菜单栏图标；面板切换到 Geist 字体，用量图表改用组合条形图并新增 3D 等距热力图，桌面面板切换时保持状态；Antigravity 订阅额度可直接从本机语言服务器读取，Codex 展示月度与额外限额窗口。
+- df2b7ea: 用户排行旁新增模型排行，可按时间范围和 Token 或金额查看模型用量、占比、趋势及环比。
+
+### Patch Changes
+
+- 7b4ae3d: Sync models.dev rates for December 2: add Qwen4 Max, GPT-6.2 healthcare variants, Step 5, GLM-5.3 FlashX Legal, Doubao Seed 2.1 and Ministral 14B entries; flatten the ended Gemini 4 promo pricing and refresh Gemini 2.5 Pro, GPT-5.6 and Qwen 3.7 regional rates.
+- 2f99338: Add bundled rates for GPT-6.2 Astra and Sol, Gemini 4 Neon and Hydrogen, and two Gemma 4 models. Update the input, output, and cache read rates for Mistral Large Latest.
+- bef577e: 网关运行工具新增 VS Code Chat 接入引导，可复制端点、密钥与所选模型配置。
+
 ## 1.1.1
 
 ### Patch Changes
