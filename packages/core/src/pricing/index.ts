@@ -187,6 +187,24 @@ export function validatePricingData(raw: unknown): { ok: true; data: PricingData
     }
   }
 
+  let rankExcludedModels: string[] | undefined;
+  if (obj.rankExcludedModels !== undefined) {
+    if (!Array.isArray(obj.rankExcludedModels)) {
+      return { ok: false, error: 'rankExcludedModels must be an array' };
+    }
+    rankExcludedModels = [];
+    for (let i = 0; i < obj.rankExcludedModels.length; i++) {
+      const name = obj.rankExcludedModels[i];
+      if (typeof name !== 'string' || !name.trim()) {
+        return {
+          ok: false,
+          error: `rankExcludedModels[${i}] must be a non-empty string`,
+        };
+      }
+      rankExcludedModels.push(name.trim());
+    }
+  }
+
   let defaultRates: ModelPricingRates | undefined;
   if (obj.default !== undefined) {
     const err = validateRates(obj.default, 'default');
@@ -201,6 +219,7 @@ export function validatePricingData(raw: unknown): { ok: true; data: PricingData
   if (alias) data.alias = alias;
   if (fuzzy) data.fuzzy = fuzzy;
   if (sourceAlias) data.sourceAlias = sourceAlias;
+  if (rankExcludedModels) data.rankExcludedModels = rankExcludedModels;
   if (defaultRates) data.default = defaultRates;
 
   return { ok: true, data };
