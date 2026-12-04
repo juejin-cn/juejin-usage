@@ -1,6 +1,11 @@
-import { Checkbox, Label, ListBox, Select } from '@heroui/react';
+import { ListBox, Select, Surface, Switch, Tabs } from '@heroui/react';
 import { useEffect, useState } from 'react';
-import { getTauriDesktopBridge, type TauriPetPreferences, type TauriStartupSettings } from '@/lib/tauri-desktop';
+import {
+  getTauriDesktopBridge,
+  type TauriDockMode,
+  type TauriPetPreferences,
+  type TauriStartupSettings,
+} from '@/lib/tauri-desktop';
 import { StatusBanner } from './StatusBanner';
 
 /** Keep the application controls in the same order and layout as Electron. */
@@ -38,7 +43,7 @@ export function TauriAppSettings() {
   }, [bridge]);
 
   if (!bridge) return null;
-  const updateStartup = async (changes: { openAtLogin?: boolean; launchHidden?: boolean }) => {
+  const updateStartup = async (changes: { openAtLogin?: boolean; launchHidden?: boolean; dockMode?: TauriDockMode }) => {
     if (startupBusy) return;
     setStartupBusy(true); setStartupError(null);
     try { setSettings(await bridge.setStartupSettings(changes)); }
@@ -54,54 +59,151 @@ export function TauriAppSettings() {
   };
   const openAtLogin = settings?.openAtLogin ?? true;
   const launchHidden = settings?.launchHidden ?? true;
+  const dockMode: TauriDockMode = settings?.dockMode ?? 'window';
   const showTrayUsage = prefs?.showTrayUsage ?? true;
   const startupDisabled = !settings?.supported || startupBusy;
+  const dockDisabled = startupBusy;
   const trayDisabled = !prefs || trayBusy;
 
   return (
-    <>
+    <Surface className="rounded-xl p-4" variant="secondary">
+      <h3 className="mb-3 text-sm font-medium text-foreground">启动与托盘</h3>
       {startupError && <StatusBanner tone="error" title={startupError} />}
       {trayError && <StatusBanner tone="error" title={trayError} />}
-      <div className="flex flex-col gap-2">
-        <Checkbox id="desktop-open-at-login" isDisabled={startupDisabled} isSelected={openAtLogin}
-          onChange={value => { void updateStartup({ openAtLogin: value }); }}>
-          <Checkbox.Content>
-            <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
-            开机时自动启动
-          </Checkbox.Content>
-        </Checkbox>
+      <div className="flex flex-col gap-3.5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <span className="text-sm text-foreground">开机时自动启动</span>
+            {settings && !settings.supported && (
+              <p className="mt-0.5 text-xs text-muted">需在 release 应用中配置</p>
+            )}
+          </div>
+          <Switch
+            aria-label="开机时自动启动"
+            id="desktop-open-at-login"
+            isDisabled={startupDisabled}
+            isSelected={openAtLogin}
+            size="sm"
+            onChange={(value) => {
+              void updateStartup({ openAtLogin: value });
+            }}
+          >
+            <Switch.Content>
+              <Switch.Control className="ring-1 ring-inset ring-border/70">
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+        </div>
+
         {openAtLogin && (
-          <>
-            <Checkbox id="desktop-launch-hidden" isDisabled={startupDisabled} isSelected={launchHidden}
-              onChange={value => { void updateStartup({ launchHidden: value }); }}>
-              <Checkbox.Content>
-                <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
-                静默启动
-              </Checkbox.Content>
-            </Checkbox>
-            {launchHidden && <p className="text-xs text-muted">开机后只出现托盘，不弹出主窗口</p>}
-          </>
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <span className="text-sm text-foreground">静默启动</span>
+              <p className="mt-0.5 text-xs text-muted">开机后只出现托盘，不弹出主窗口</p>
+            </div>
+            <Switch
+              aria-label="静默启动"
+              id="desktop-launch-hidden"
+              isDisabled={startupDisabled}
+              isSelected={launchHidden}
+              size="sm"
+              onChange={(value) => {
+                void updateStartup({ launchHidden: value });
+              }}
+            >
+              <Switch.Content>
+                <Switch.Control className="ring-1 ring-inset ring-border/70">
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
+          </div>
         )}
+
         {bridge.platform === 'darwin' && (
           <>
-            <Checkbox id="desktop-show-tray-usage" isDisabled={trayDisabled} isSelected={showTrayUsage}
-              onChange={value => { void updateTray({ showTrayUsage: value }); }}>
-              <Checkbox.Content>
-                <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
-                在菜单栏托盘显示今日用量
-              </Checkbox.Content>
-            </Checkbox>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm text-foreground">显示程序坞</span>
+              <Tabs
+                aria-label="显示程序坞"
+                className="w-fit shrink-0"
+                isDisabled={dockDisabled}
+                selectedKey={dockMode}
+                onSelectionChange={(key) => {
+                  const next = String(key);
+                  if (next === 'hide' || next === 'window' || next === 'show') {
+                    void updateStartup({ dockMode: next });
+                  }
+                }}
+              >
+                <Tabs.ListContainer className="panel-tabs-fixed w-fit">
+                  <Tabs.List
+                    aria-label="显示程序坞"
+                    className="!h-8 !min-h-8 !w-auto !gap-0.5 !p-1"
+                  >
+                    <Tabs.Tab
+                      id="hide"
+                      className="!h-6 !min-h-6 !w-auto shrink-0 whitespace-nowrap px-3 text-xs font-normal"
+                    >
+                      隐藏
+                      <Tabs.Indicator />
+                    </Tabs.Tab>
+                    <Tabs.Tab
+                      id="window"
+                      className="!h-6 !min-h-6 !w-auto shrink-0 whitespace-nowrap px-3 text-xs font-normal"
+                    >
+                      跟随窗口
+                      <Tabs.Indicator />
+                    </Tabs.Tab>
+                    <Tabs.Tab
+                      id="show"
+                      className="!h-6 !min-h-6 !w-auto shrink-0 whitespace-nowrap px-3 text-xs font-normal"
+                    >
+                      显示
+                      <Tabs.Indicator />
+                    </Tabs.Tab>
+                  </Tabs.List>
+                </Tabs.ListContainer>
+              </Tabs>
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-sm text-foreground">在菜单栏托盘显示今日用量</span>
+              <Switch
+                aria-label="在菜单栏托盘显示今日用量"
+                id="desktop-show-tray-usage"
+                isDisabled={trayDisabled}
+                isSelected={showTrayUsage}
+                size="sm"
+                onChange={(value) => {
+                  void updateTray({ showTrayUsage: value });
+                }}
+              >
+                <Switch.Content>
+                  <Switch.Control className="ring-1 ring-inset ring-border/70">
+                    <Switch.Thumb />
+                  </Switch.Control>
+                </Switch.Content>
+              </Switch>
+            </div>
+
             {showTrayUsage && (
-              <div className="mt-2 max-w-xs pl-4">
-                <Select aria-label="菜单栏用量显示方式" isDisabled={trayDisabled}
-                  value={prefs?.trayUsageMode ?? 'both'} variant="secondary"
-                  onChange={value => {
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-sm text-muted">菜单栏显示方式</span>
+                <Select
+                  aria-label="菜单栏用量显示方式"
+                  className="w-36 shrink-0"
+                  isDisabled={trayDisabled}
+                  value={prefs?.trayUsageMode ?? 'both'}
+                  variant="primary"
+                  onChange={(value) => {
                     if (value === 'both' || value === 'tokens' || value === 'cost') {
                       void updateTray({ trayUsageMode: value });
                     }
-                  }}>
-                  <Label>显示方式</Label>
-                  <Select.Trigger>
+                  }}
+                >
+                  <Select.Trigger className="!h-8 !min-h-8">
                     <Select.Value>{({ selectedText }) => selectedText}</Select.Value>
                     <Select.Indicator />
                   </Select.Trigger>
@@ -117,8 +219,7 @@ export function TauriAppSettings() {
             )}
           </>
         )}
-        {settings && !settings.supported && <p className="text-xs text-muted">开机自启需在 release 应用中配置。</p>}
       </div>
-    </>
+    </Surface>
   );
 }

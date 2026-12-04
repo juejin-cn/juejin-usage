@@ -1,10 +1,16 @@
+import { HeatmapTooltip } from './HeatmapTooltip';
 import { MetricSparkline } from './MetricSparkline';
 import { TokenBreakdownPanel } from './TokenBreakdownPanel';
-import { AnimatedNumber } from './AnimatedNumber';
-import { useMemo, useState, type ReactNode } from 'react';
+import { TrendIcon } from './TrendIcon';
+import NumberFlow, {
+  NumberFlowGroup,
+  useCanAnimate,
+  type Format,
+} from '@number-flow/react';
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { Card } from '@/components/UsageCard';
-import { Button, Chip, Popover, Tooltip } from '@heroui/react';
+import { Button, Chip, Tooltip } from '@heroui/react';
 import { ActivityHeatmap } from '@/components/ActivityHeatmap';
 import {
   buildUsageMetricTrendValues,
@@ -17,12 +23,15 @@ import type {
   DashboardUsageSummary,
 } from '@/lib/dashboard-mock-data';
 import {
+  formatRmb,
   formatTokens,
   formatTokensExact,
   formatUsd,
 } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
+
+const MemoHeatmapSection = memo(HeatmapSection);
 
 interface DashboardOverviewCardProps {
   /** Ordered hourly or daily buckets for the selected dashboard range. */
@@ -64,15 +73,14 @@ export function DashboardOverviewCard({
   const cacheHitRate = showLocalMetrics
     ? cacheHitRateFromSummary(summary)
     : null;
-  const reserveCaption = showLocalMetrics;
+  const costCaption = formatRmb(summary.totalCostUsd);
   const metrics = [
     {
       id: 'cost',
       label: '预估费用',
       value: summary.totalCostUsd,
-      format: formatUsd,
       exactFormat: formatUsd,
-      caption: null as string | null,
+      caption: costCaption,
       trend: {
         comparison: metricTrends.totalCostUsd,
         display: 'percent' as const,
@@ -83,7 +91,6 @@ export function DashboardOverviewCard({
       id: 'total-tokens',
       label: '总 Token',
       value: summary.totalTokens,
-      format: formatTokens,
       exactFormat: formatTokensExact,
       caption: requestCaption,
       trend: {
@@ -96,7 +103,6 @@ export function DashboardOverviewCard({
       id: 'input-tokens',
       label: '输入 Token',
       value: summary.inputTokens,
-      format: formatTokens,
       exactFormat: formatTokensExact,
       caption:
         cacheHitRate == null
@@ -112,7 +118,6 @@ export function DashboardOverviewCard({
       id: 'output-tokens',
       label: '输出 Token',
       value: summary.outputTokens,
-      format: formatTokens,
       exactFormat: formatTokensExact,
       caption: null as string | null,
       trend: {
@@ -125,18 +130,14 @@ export function DashboardOverviewCard({
 
   return (
     <section aria-label="用量概览" className="w-full">
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+      <NumberFlowGroup>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-4">
         {metrics.map((metric) => (
           <Card
-            className={cn(
-              'min-w-0 overflow-hidden rounded-2xl p-3',
-              reserveCaption
-                ? 'h-[6.25rem] min-h-[6.25rem]'
-                : 'h-[5.5rem] min-h-[5.5rem]',
-            )}
+            className="h-full min-h-[5.5rem] min-w-0 overflow-hidden rounded-2xl px-3.5 py-2.5 [contain:layout_style]"
             key={metric.id}
           >
-            <Card.Content className="grid h-full grid-rows-[1.25rem_1fr] content-start gap-3 p-0">
+            <Card.Content className="flex h-full flex-col gap-1.5 p-0">
               <div className="flex h-5 min-w-0 items-center justify-between gap-2">
                 {metric.id === 'total-tokens' ? (
                   <TotalTokenLabel
@@ -159,23 +160,28 @@ export function DashboardOverviewCard({
                   ) : null}
                 </div>
               </div>
-              <div className="grid grid-cols-[minmax(0,1fr)_64px] items-end gap-2">
-                <div className="min-w-0">
+              <div className="grid grid-cols-[minmax(0,1fr)_3.25rem] items-end gap-1.5 lg:grid-cols-[minmax(0,1fr)_4.5rem] lg:gap-2">
+                <div className="flex min-w-0 flex-col gap-0.5">
                   <NestedAnimatedValue
+                    currency={metric.id === 'cost'}
                     exactFormat={metric.exactFormat}
-                    format={metric.format}
                     label={metric.label}
                     value={metric.value}
                   />
-                  {reserveCaption ? (
-                    <p className="mt-0.5 h-4 truncate text-[10px] leading-4 text-muted tabular-nums">
-                      {metric.caption ?? '\u00a0'}
+                  {metric.caption ? (
+                    <p className="truncate text-xs/4 text-muted tabular-nums">
+                      {metric.caption}
                     </p>
                   ) : null}
                 </div>
                 <MetricSparkline
-                  stroke={(metric.trend.comparison?.changeValue ?? 0) >= 0 ? 'var(--chart-2)' : 'var(--chart-5)'}
+                  className={cn(
+                    'w-[3.25rem] justify-self-end lg:w-[4.5rem]',
+                    metric.caption ? 'h-7' : 'h-6',
+                  )}
                   label={`${metricTrendPeriodLabel}${metric.label}趋势`}
+                  smooth
+                  stroke={(metric.trend.comparison?.changeValue ?? 0) >= 0 ? 'var(--chart-2)' : 'var(--chart-5)'}
                   values={metric.trend.values}
                 />
               </div>
@@ -183,12 +189,13 @@ export function DashboardOverviewCard({
           </Card>
         ))}
       </div>
+      </NumberFlowGroup>
 
       {belowMetrics}
 
-      <Card className="mt-4">
+      <Card className="mt-4 rounded-2xl [contain:layout_style]">
         <Card.Content>
-          <HeatmapSection days={heatmapDays} modelRows={modelRows}
+          <MemoHeatmapSection days={heatmapDays} modelRows={modelRows}
             onSelectDate={onSelectDate} selectedDate={selectedDate} hidePlatformFilter={tauriDesktop} />
         </Card.Content>
       </Card>
@@ -214,7 +221,6 @@ function cacheHitRateFromSummary(summary: DashboardUsageSummary): number | null 
 
 function MetricHelpLabel({
   ariaLabel,
-  heading,
   label,
   panel,
 }: {
@@ -223,41 +229,28 @@ function MetricHelpLabel({
   label: string;
   panel: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <div className="flex min-w-0 items-center gap-0.5">
+    <div className="flex min-w-0 items-center gap-1">
       <p className="min-w-0 truncate text-xs font-medium leading-5 text-muted">
         {label}
       </p>
-      <Popover isOpen={open} onOpenChange={setOpen}>
-        <Tooltip closeDelay={80} delay={120} isDisabled={open}>
-          <Button
-            aria-label={ariaLabel}
-            className="size-4 min-h-4 min-w-4 shrink-0 p-0 text-muted data-[hovered]:bg-transparent data-[hovered]:text-foreground"
-            isIconOnly
-            size="sm"
-            variant="ghost"
-          >
-            <CircleHelp aria-hidden className="size-3.5" />
-          </Button>
-          <Tooltip.Content
-            className="rounded-xl border-0 bg-overlay p-3 text-overlay-foreground shadow-surface"
-            placement="bottom"
-          >
-            {panel}
-          </Tooltip.Content>
-        </Tooltip>
-        <Popover.Content
-          className="rounded-xl border-0 bg-overlay p-0 text-overlay-foreground shadow-surface"
+      <Tooltip closeDelay={120} delay={80}>
+        <Button
+          aria-label={ariaLabel}
+          className="size-4 min-h-4 min-w-4 shrink-0 cursor-pointer p-0 text-muted data-[hovered]:bg-transparent data-[hovered]:text-foreground"
+          isIconOnly
+          size="sm"
+          variant="ghost"
+        >
+          <CircleHelp aria-hidden className="size-3.5" />
+        </Button>
+        <Tooltip.Content
+          className="max-w-none rounded-xl border-0 bg-overlay p-4 text-overlay-foreground shadow-surface"
           placement="bottom"
         >
-          <Popover.Dialog className="p-3 outline-none">
-            <Popover.Heading className="sr-only">{heading}</Popover.Heading>
-            {panel}
-          </Popover.Dialog>
-        </Popover.Content>
-      </Popover>
+          {panel}
+        </Tooltip.Content>
+      </Tooltip>
     </div>
   );
 }
@@ -321,38 +314,69 @@ function HeatmapSection({
 }) {
   return (
     <ActivityHeatmap
+      animated
       days={days}
+      edgePadding={0}
       embedded
       hidePlatformFilter={hidePlatformFilter}
       models={modelRows}
       onSelectDate={onSelectDate}
+      renderTooltip={(props) => <HeatmapTooltip {...props} />}
       selectedDate={selectedDate}
+      showViewToggle
+      tooltipClassName="z-110 w-96 max-w-[calc(100vw-32px)]"
+      tooltipFlipThreshold={380}
+      tooltipHalfWidth={208}
+      tooltipSurfaceClassName="rounded-xl border-0 bg-overlay p-4 text-overlay-foreground shadow-surface"
     />
   );
 }
 
 function NestedAnimatedValue({
+  currency,
   exactFormat,
-  format,
   label,
   value,
 }: {
+  currency: boolean;
   exactFormat: (value: number) => string;
-  format: (value: number) => string;
   label: string;
   value: number;
 }) {
+  const canAnimate = useCanAnimate();
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   return (
-    <div
+    <NumberFlow
       aria-label={`${label} ${exactFormat(value)}`}
       data-slot="metric-value"
-      className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums"
+      className="block min-w-0 truncate font-[family-name:var(--font-dashboard-din)] text-[20px]/5 font-bold tracking-tight text-foreground tabular-nums"
+      format={currency ? CURRENCY_FORMAT : TOKEN_FORMAT}
+      locales="en-US"
       title={exactFormat(value)}
-    >
-      <AnimatedNumber value={value} format={format} />
-    </div>
+      transformTiming={METRIC_TIMING}
+      spinTiming={METRIC_TIMING}
+      willChange
+      value={Number.isFinite(value) && (ready || !canAnimate) ? value : 0}
+    />
   );
 }
+
+const CURRENCY_FORMAT: Format = {
+  currency: 'USD',
+  style: 'currency',
+  useGrouping: false,
+};
+const TOKEN_FORMAT: Format = {
+  maximumFractionDigits: 1,
+  notation: 'compact',
+};
+const METRIC_TIMING = { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
 
 function MetricTrend({
   display,
@@ -365,18 +389,18 @@ function MetricTrend({
   const direction = isIncrease ? '上涨' : '下降';
   const label =
     display === 'tokens'
-      ? `${isIncrease ? '+' : '−'}${formatTokens(Math.abs(trend.changeValue))}`
+      ? formatTokens(Math.abs(trend.changeValue))
       : `${Math.abs(trend.changePct).toFixed(1)}%`;
 
   return (
     <Chip
       aria-label={`${direction} ${label}`}
-      className="shrink-0"
+      className="h-5 shrink-0 gap-1 px-1.5 text-xs font-medium leading-4"
       color={isIncrease ? 'success' : 'danger'}
       size="sm"
       variant="soft"
     >
-      <span aria-hidden="true">{isIncrease ? '↑' : '↓'}</span>
+      <TrendIcon direction={isIncrease ? 'up' : 'down'} />
       <Chip.Label className="tabular-nums">{label}</Chip.Label>
     </Chip>
   );

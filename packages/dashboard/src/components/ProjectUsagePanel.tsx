@@ -1,24 +1,45 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleQuestion, Folder } from '@gravity-ui/icons';
+import { CircleQuestion } from '@gravity-ui/icons';
 import { Button, Card, Modal, Switch, Tooltip } from '@heroui/react';
 import { CHART_TOOLTIP_SURFACE_CLASSNAME } from '@/components/ChartPrimitives';
 import { ProviderIcon } from '@/components/ProviderIcon';
+import {
+  CompositionBar,
+  CompositionTable,
+  OTHER_COMPOSITION_COLOR,
+  type CompositionTableRow,
+} from '@/components/UsageComposition';
 import type { DashboardProjectUsageRow } from '@/lib/dashboard-mock-data';
 import {
   buildProjectModelStackedChart,
-  type ProjectModelChartSegment,
   type ProjectModelChartSeries,
   type ProjectModelStackedChartRow,
 } from '@/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 
-const PROJECT_ROW_HEIGHT = 56;
-const MAX_VISIBLE_PROJECT_ROWS = 5;
+const MAX_VISIBLE_PROJECT_FOLDERS = 6;
+const MAX_TOOLTIP_MODELS = 6;
 const PROJECT_HELP =
   '按工作目录查看用量。仅本地展示，不上报。部分工具如 Cursor 暂无项目信息。';
+const HIDE_PROJECT_NAMES_KEY = 'tud.projectHideNames';
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean';
+}
+
+function getDisplayProjectLabel(
+  row: { project: string; label: string },
+  index: number,
+  hideNames: boolean,
+): string {
+  if (!hideNames) return row.label;
+  if (row.project === 'unknown' || row.label === '未知项目') return row.label;
+  return `项目 ${index + 1}`;
+}
 
 function percentage(part: number, total: number) {
   if (total <= 0) return 0;
@@ -31,12 +52,20 @@ function isUnknownProject(row: DashboardProjectUsageRow): boolean {
 
 export function ProjectUsagePanel({
   rows,
+  className,
 }: {
   rows: DashboardProjectUsageRow[];
+  className?: string;
 }) {
   const headingId = useId();
+  const modalPortalRef = useRef<HTMLDivElement>(null);
   const [isAllOpen, setIsAllOpen] = useState(false);
   const [showUnknown, setShowUnknown] = useState(false);
+  const [hideNames, setHideNames] = useLocalStorage<boolean>(
+    HIDE_PROJECT_NAMES_KEY,
+    false,
+    isBoolean,
+  );
   const hasUnknown = useMemo(() => rows.some(isUnknownProject), [rows]);
 
   const filteredRows = useMemo(
@@ -62,67 +91,74 @@ export function ProjectUsagePanel({
     () => buildProjectModelStackedChart(viewRows),
     [viewRows],
   );
-  const chartMaximum = Math.max(
-    1,
-    viewTotalTokens,
-    ...chart.rows.map((row) => row.tokens),
-  );
-  const hasMoreRows = chart.rows.length > MAX_VISIBLE_PROJECT_ROWS;
+  const hasMoreRows = chart.rows.length > MAX_VISIBLE_PROJECT_FOLDERS;
   const visibleRows = hasMoreRows
-    ? chart.rows.slice(0, MAX_VISIBLE_PROJECT_ROWS)
+    ? chart.rows.slice(0, MAX_VISIBLE_PROJECT_FOLDERS)
     : chart.rows;
 
   return (
-    <Card className="min-w-0 overflow-hidden rounded-2xl">
-      <Card.Header className="flex-row flex-nowrap items-start justify-between gap-3 pb-0">
+    <Card className={cn('min-w-0 gap-2 overflow-hidden rounded-2xl', className)}>
+      <Card.Header className="flex-row flex-nowrap items-center justify-between gap-3 pb-0">
         <div className="min-w-0 flex-1">
           <Card.Title className="flex items-center gap-1.5" id={headingId}>
             <span>项目分布</span>
             <ProjectHelpTooltip />
           </Card.Title>
-          <Card.Description className="mt-1">
-            按项目比较总 Token
-          </Card.Description>
         </div>
-        {hasUnknown ? (
+        <div className="flex shrink-0 items-center gap-3">
+          {hasUnknown ? (
+            <Switch
+              className="shrink-0"
+              isSelected={showUnknown}
+              size="sm"
+              onChange={setShowUnknown}
+            >
+              <Switch.Content className="gap-1.5 text-xs font-normal text-muted">
+                <Switch.Control className="ring-1 ring-inset ring-border/70">
+                  <Switch.Thumb />
+                </Switch.Control>
+                未知项目
+              </Switch.Content>
+            </Switch>
+          ) : null}
           <Switch
             className="shrink-0"
-            isSelected={showUnknown}
+            isSelected={hideNames}
             size="sm"
-            onChange={setShowUnknown}
+            onChange={setHideNames}
           >
             <Switch.Content className="gap-1.5 text-xs font-normal text-muted">
-              <Switch.Control>
+              <Switch.Control className="ring-1 ring-inset ring-border/70">
                 <Switch.Thumb />
               </Switch.Control>
-              未知项目
+              隐藏项目名
             </Switch.Content>
           </Switch>
-        ) : null}
+        </div>
       </Card.Header>
 
-      <Card.Content className="pt-2">
+      <Card.Content className="pt-0">
         {rows.length === 0 ? (
-          <p className="flex min-h-52 items-center justify-center px-4 text-center text-sm text-muted">
+          <p className="flex min-h-40 items-center justify-center px-4 text-center text-sm text-muted">
             暂无项目用量
           </p>
         ) : filteredRows.length === 0 || chart.rows.length === 0 ? (
-          <p className="mt-4 flex min-h-40 items-center justify-center px-4 text-center text-sm text-muted">
+          <p className="mt-4 flex min-h-36 items-center justify-center px-4 text-center text-sm text-muted">
             {hasUnknown && !showUnknown
               ? '当前仅有未知项目，可开启「未知项目」查看'
               : '当前范围暂无项目用量'}
           </p>
         ) : (
           <div aria-labelledby={headingId} className="min-w-0" role="region">
-            <ProjectStackedList
-              chartMaximum={chartMaximum}
-              headingId={headingId}
+            <ProjectFolderGrid
+              disableHover={isAllOpen}
+              hideNames={hideNames}
               rows={visibleRows}
               series={chart.series}
             />
             {hasMoreRows ? (
               <Button
-                className="mt-3 w-full"
+                className="mt-2.5 w-full"
                 size="sm"
                 variant="ghost"
                 onPress={() => setIsAllOpen(true)}
@@ -130,30 +166,35 @@ export function ProjectUsagePanel({
                 查看全部（{chart.rows.length}）
               </Button>
             ) : null}
-            <AccessibleProjectDetails rows={chart.rows} series={chart.series} />
+            <AccessibleProjectDetails
+              hideNames={hideNames}
+              rows={chart.rows}
+              series={chart.series}
+            />
           </div>
         )}
       </Card.Content>
 
       <Modal isOpen={isAllOpen} onOpenChange={setIsAllOpen}>
         <Modal.Backdrop>
-          <Modal.Container size="lg">
-            <Modal.Dialog>
-              <Modal.CloseTrigger aria-label="关闭" />
-              <Modal.Header>
-                <Modal.Heading>项目分布</Modal.Heading>
-              </Modal.Header>
-              <Modal.Body>
-                <div className="max-h-[60vh] overflow-y-auto pr-1">
-                  <ProjectStackedList
-                    chartMaximum={chartMaximum}
-                    headingId={`${headingId}-all`}
+          <Modal.Container className="max-w-4xl">
+            <div ref={modalPortalRef} className="relative">
+              <Modal.Dialog className="w-[min(56rem,calc(100vw-2rem))] max-w-4xl overflow-hidden p-0">
+                <Modal.CloseTrigger aria-label="关闭" />
+                <Modal.Header className="px-6 pt-5 pb-3">
+                  <Modal.Heading>项目分布</Modal.Heading>
+                </Modal.Header>
+                <Modal.Body className="max-h-[68vh] overflow-y-auto px-6 pt-1 pb-6">
+                  <ProjectFolderGrid
+                    compact
+                    hideNames={hideNames}
+                    portalContainerRef={modalPortalRef}
                     rows={chart.rows}
                     series={chart.series}
                   />
-                </div>
-              </Modal.Body>
-            </Modal.Dialog>
+                </Modal.Body>
+              </Modal.Dialog>
+            </div>
           </Modal.Container>
         </Modal.Backdrop>
       </Modal>
@@ -161,31 +202,270 @@ export function ProjectUsagePanel({
   );
 }
 
-function ProjectStackedList({
-  chartMaximum,
-  headingId,
+interface HoveredFolder {
+  row: ProjectModelStackedChartRow;
+  displayLabel: string;
+  x: number;
+  y: number;
+}
+
+function ProjectFolderGrid({
   rows,
   series,
+  compact = false,
+  disableHover = false,
+  hideNames = false,
+  portalContainerRef,
 }: {
-  chartMaximum: number;
-  headingId: string;
   rows: ProjectModelStackedChartRow[];
   series: ProjectModelChartSeries[];
+  compact?: boolean;
+  disableHover?: boolean;
+  hideNames?: boolean;
+  portalContainerRef?: React.RefObject<HTMLDivElement | null>;
 }) {
+  const [hovered, setHovered] = useState<HoveredFolder | null>(null);
+
+  useEffect(() => {
+    if (disableHover) setHovered(null);
+  }, [disableHover]);
+
+  useEffect(() => {
+    if (!hovered) return;
+    const clear = () => setHovered(null);
+    window.addEventListener('scroll', clear, { capture: true, passive: true });
+    return () => window.removeEventListener('scroll', clear, { capture: true });
+  }, [hovered]);
+
   return (
+    <>
+      <div
+        className={cn(
+          'grid min-w-0 gap-2',
+          compact
+            ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
+            : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3',
+        )}
+      >
+        {rows.map((row, index) => {
+          const displayLabel = getDisplayProjectLabel(row, index, hideNames);
+          const activeSegments = series.flatMap((item) => {
+            const segment = row.segments[item.key];
+            if (!segment || segment.tokens <= 0) return [];
+            return [{ item, segment }];
+          });
+
+          return (
+            <div
+              key={row.project}
+              className="group relative flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-transparent bg-surface-secondary/50 px-2.5 py-2 text-left transition-colors hover:border-border/70 hover:bg-surface-secondary"
+              onMouseEnter={(event) => {
+                if (disableHover) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                setHovered({
+                  row,
+                  displayLabel,
+                  x: rect.left + rect.width / 2,
+                  y: rect.top,
+                });
+              }}
+              onMouseLeave={() => setHovered(null)}
+            >
+              <FolderMark className="size-9 shrink-0 transition-transform duration-200 group-hover:scale-105" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p
+                    className="min-w-0 truncate text-sm font-medium text-foreground"
+                    title={hideNames ? undefined : displayLabel}
+                  >
+                    {displayLabel}
+                  </p>
+                  <span className="shrink-0 text-xs font-medium text-foreground tabular-nums">
+                    {formatPct(row.pct)}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-muted tabular-nums">
+                  {formatTokens(row.tokens)} · {formatUsd(row.costUsd)} · {row.modelCount} 模型
+                </p>
+                <div
+                  aria-hidden="true"
+                  className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-tertiary"
+                >
+                  <div className="composition-bar flex h-full">
+                    {activeSegments.map(({ item, segment }) => (
+                      <span
+                        key={item.key}
+                        className="min-w-[3px] border-surface not-first:border-l"
+                        style={{
+                          width: `${row.tokens > 0 ? (segment.tokens / row.tokens) * 100 : 0}%`,
+                          backgroundColor: item.color,
+                          opacity: item.isUnattributed ? 0.55 : 1,
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {hovered && !disableHover && typeof document !== 'undefined' && (
+        <ProjectFolderTooltip
+          hideNames={hideNames}
+          hovered={hovered}
+          portalTarget={portalContainerRef?.current ?? document.body}
+          series={series}
+        />
+      )}
+    </>
+  );
+}
+
+function ProjectFolderTooltip({
+  hideNames,
+  hovered,
+  portalTarget,
+  series,
+}: {
+  hideNames: boolean;
+  hovered: HoveredFolder;
+  portalTarget: Element;
+  series: ProjectModelChartSeries[];
+}) {
+  const { row, displayLabel, x, y } = hovered;
+  const clampedX = Math.max(
+    180,
+    Math.min(x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 180),
+  );
+  const flipBelow = y < 320;
+
+  const allEntries = series
+    .flatMap((item) => {
+      const segment = row.segments[item.key];
+      if (!segment || segment.tokens <= 0) return [];
+      return [{ item, segment }];
+    })
+    .sort((a, b) => b.segment.tokens - a.segment.tokens);
+
+  const tableRows: CompositionTableRow[] = [];
+  const collapseTail = allEntries.length > MAX_TOOLTIP_MODELS;
+  const direct = collapseTail
+    ? allEntries.slice(0, MAX_TOOLTIP_MODELS - 1)
+    : allEntries;
+  const tail = collapseTail ? allEntries.slice(MAX_TOOLTIP_MODELS - 1) : [];
+
+  for (const { item, segment } of direct) {
+    tableRows.push({
+      key: item.key,
+      label: segment.model,
+      title: segment.source
+        ? `${sourceLabel(segment.source)} · ${segment.model}`
+        : segment.model,
+      count: segment.tokens,
+      color: item.color,
+      icon: segment.source ? (
+        <ProviderIcon className="shrink-0" provider={segment.source} size={16} />
+      ) : undefined,
+    });
+  }
+
+  if (tail.length > 0) {
+    const tailTokens = tail.reduce((sum, entry) => sum + entry.segment.tokens, 0);
+    tableRows.push({
+      key: '__other__',
+      label: `其他 (${tail.length})`,
+      count: tailTokens,
+      color: OTHER_COMPOSITION_COLOR,
+    });
+  }
+
+  return createPortal(
     <div
-      aria-labelledby={headingId}
-      className="grid w-full min-w-0 grid-cols-[minmax(0,7rem)_minmax(0,1fr)_50px] gap-x-2 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_50px] sm:gap-x-3"
-      role="img"
+      aria-live="polite"
+      className="usage-heatmap-tooltip pointer-events-none fixed z-9999 w-80 max-w-[calc(100vw-32px)]"
+      data-side={flipBelow ? 'bottom' : 'top'}
+      role="status"
+      style={{
+        left: clampedX,
+        top: flipBelow ? y + 72 : y,
+        transform: flipBelow
+          ? 'translate(-50%, 10px)'
+          : 'translate(-50%, calc(-100% - 10px))',
+      }}
     >
-      <ProjectLabelColumn rows={rows} />
-      <ProjectStackedBars
-        chartMaximum={chartMaximum}
-        rows={rows}
-        series={series}
+      <div className={cn('p-3.5 text-left', CHART_TOOLTIP_SURFACE_CLASSNAME)}>
+        <div className="flex items-center justify-between gap-2">
+          <p
+            className="truncate text-sm font-semibold text-foreground"
+            title={hideNames ? undefined : displayLabel}
+          >
+            {displayLabel}
+          </p>
+          <span className="shrink-0 text-xs text-muted tabular-nums">
+            占比 {formatPct(row.pct)}
+          </span>
+        </div>
+
+        <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+          <strong
+            className="font-[family-name:var(--font-dashboard-din)] text-2xl/7 font-bold tabular-nums text-foreground"
+            title={formatTokensExact(row.tokens)}
+          >
+            {formatTokens(row.tokens)}
+          </strong>
+          <span className="text-sm text-muted">总 Token</span>
+          <span className="ml-auto font-[family-name:var(--font-dashboard-din)] text-sm font-semibold text-muted tabular-nums">
+            {formatUsd(row.costUsd)}
+          </span>
+        </p>
+
+        {tableRows.length > 0 && (
+          <>
+            <CompositionBar total={row.tokens} segments={tableRows} />
+            <CompositionTable
+              ariaLabel={`${displayLabel} 模型 Token 构成`}
+              categoryLabel="模型"
+              quantityLabel="Token"
+              rows={tableRows}
+              total={row.tokens}
+              hasShares={row.tokens > 0}
+            />
+          </>
+        )}
+      </div>
+    </div>,
+    portalTarget,
+  );
+}
+
+function FolderMark({ className }: { className?: string }) {
+  return (
+    <svg
+      className={cn('ui-as-folder-card__mark', className)}
+      viewBox="0 0 67 67"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M11.17 15.35v15.36h44.67v-6.98c0-3.86-3.13-6.98-6.98-6.98H33.5l-3.93-5.89a5.58 5.58 0 0 0-4.64-2.49h-6.78c-3.86 0-6.98 3.13-6.98 6.98Z"
+        fill="#00A1FF"
       />
-      <ProjectValueColumn rows={rows} />
-    </div>
+      <path
+        d="M33.5 16.75l-3.93-5.89a5.58 5.58 0 0 0-4.64-2.49h-6.78c-3.86 0-6.98 3.13-6.98 6.98v15.36h44.67v-6.98c0-3.86-3.13-6.98-6.98-6.98H33.5Zm0 0h-9.77"
+        stroke="#00A1FF"
+        strokeWidth="4.19"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M6.59 42.38c-1.05-5.26-1.57-7.89-.08-9.67l.31-.34c1.66-1.66 4.59-1.66 10.45-1.66h32.46c5.86 0 8.79 0 10.45 1.66l.31.34c1.49 1.78.97 4.41-.08 9.67-1.51 7.56-2.26 11.34-5.1 13.66l-.6.46c-3.01 2.13-7.23 2.13-15.66 2.13h-11.1c-8.43 0-12.64 0-15.66-2.13l-.6-.46c-2.84-2.32-3.6-6.1-5.1-13.66Z"
+        fill="#3CC7FF"
+        stroke="#3CC7FF"
+        strokeWidth="4.19"
+      />
+    </svg>
   );
 }
 
@@ -208,220 +488,12 @@ function ProjectHelpTooltip() {
   );
 }
 
-function ProjectLabelColumn({
-  rows,
-}: {
-  rows: ProjectModelStackedChartRow[];
-}) {
-  return (
-    <div className="min-w-0">
-      {rows.map((row) => (
-        <div
-          className="flex min-w-0 items-center gap-1.5 sm:gap-2"
-          key={row.project}
-          style={{ height: PROJECT_ROW_HEIGHT }}
-        >
-          <span
-            aria-hidden="true"
-            className="flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-tertiary text-muted sm:size-8 sm:rounded-lg"
-          >
-            <Folder className="size-3.5 sm:size-4" />
-          </span>
-          <span className="min-w-0">
-            <Tooltip closeDelay={80} delay={200}>
-              <button
-                aria-label={row.label}
-                className="block max-w-full truncate text-left text-xs font-normal text-foreground sm:text-sm"
-                type="button"
-              >
-                {row.label}
-              </button>
-              <Tooltip.Content className="max-w-72 p-2" placement="top" showArrow>
-                <p className="break-all text-xs text-foreground">{row.label}</p>
-              </Tooltip.Content>
-            </Tooltip>
-            <span
-              aria-hidden="true"
-              className="mt-0.5 block truncate text-[9px] text-muted tabular-nums sm:text-[11px]"
-            >
-              {row.modelCount} 个模型 · {formatUsd(row.costUsd)}
-            </span>
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-interface HoveredSegment {
-  color: string;
-  row: ProjectModelStackedChartRow;
-  segment: ProjectModelChartSegment;
-  x: number;
-  y: number;
-}
-
-function ProjectStackedBars({
-  chartMaximum,
-  rows,
-  series,
-}: {
-  chartMaximum: number;
-  rows: ProjectModelStackedChartRow[];
-  series: ProjectModelChartSeries[];
-}) {
-  const [hovered, setHovered] = useState<HoveredSegment | null>(null);
-
-  return (
-    <div className="relative min-w-0">
-      {rows.map((row) => {
-        const barWidthPct = Math.min(100, (row.tokens / chartMaximum) * 100);
-        const activeSegments = series.flatMap((item) => {
-          const segment = row.segments[item.key];
-          if (!segment || segment.tokens <= 0) return [];
-          return [{ item, segment }];
-        });
-
-        return (
-          <div
-            className="flex items-center"
-            key={row.project}
-            style={{ height: PROJECT_ROW_HEIGHT }}
-          >
-            <div className="relative h-7 w-full overflow-hidden rounded-[6px] bg-surface-tertiary">
-              <div
-                className="absolute inset-y-0 left-0 flex overflow-hidden"
-                style={{
-                  borderRadius:
-                    barWidthPct >= 99.95 ? '6px' : '6px 0 0 6px',
-                  width: `${barWidthPct}%`,
-                }}
-              >
-                {activeSegments.map(({ item, segment }) => {
-                  const modelWidthPct =
-                    row.tokens > 0 ? (segment.tokens / row.tokens) * 100 : 0;
-
-                  return (
-                    <div
-                      className="h-full cursor-default"
-                      key={item.key}
-                      onMouseEnter={(event) => {
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        setHovered({
-                          color: item.color,
-                          row,
-                          segment,
-                          x: rect.left + rect.width / 2,
-                          y: rect.top,
-                        });
-                      }}
-                      onMouseLeave={() => setHovered(null)}
-                      onMouseMove={(event) => {
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        setHovered({
-                          color: item.color,
-                          row,
-                          segment,
-                          x: rect.left + rect.width / 2,
-                          y: rect.top,
-                        });
-                      }}
-                      style={{
-                        backgroundColor: item.color,
-                        flex: `0 0 ${modelWidthPct}%`,
-                        opacity: item.isUnattributed ? 0.55 : 1,
-                      }}
-                      title={`${segment.source ? `${sourceLabel(segment.source)} · ` : ''}${segment.model} · ${formatTokens(segment.tokens)}`}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        );
-      })}
-
-      {hovered &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            aria-live="polite"
-            className="pointer-events-none fixed z-9999"
-            role="status"
-            style={{ left: hovered.x, top: hovered.y }}
-          >
-            <div
-              className={cn(
-                'grid min-w-52 -translate-x-1/2 -translate-y-[calc(100%+8px)] gap-2 px-3 py-2.5 text-xs',
-                CHART_TOOLTIP_SURFACE_CLASSNAME,
-              )}
-            >
-              {hovered.segment.source ? (
-                <div className="flex min-w-0 items-center gap-2">
-                  <ProviderIcon provider={hovered.segment.source} size={15} />
-                  <span className="truncate font-semibold">
-                    {sourceLabel(hovered.segment.source)}
-                  </span>
-                </div>
-              ) : null}
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="size-2.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: hovered.color }}
-                />
-                <span
-                  className="truncate font-normal"
-                  title={hovered.segment.model}
-                >
-                  {hovered.segment.model}
-                </span>
-              </div>
-              <span className="text-muted tabular-nums">
-                {formatTokens(hovered.segment.tokens)} ·{' '}
-                {formatUsd(hovered.segment.costUsd)} ·{' '}
-                {formatPct(hovered.segment.pct)}
-              </span>
-              <span className="text-[10px] text-muted">
-                占 {hovered.row.label} Token
-              </span>
-            </div>
-          </div>,
-          document.body,
-        )}
-    </div>
-  );
-}
-
-function ProjectValueColumn({
-  rows,
-}: {
-  rows: ProjectModelStackedChartRow[];
-}) {
-  return (
-    <div aria-hidden="true" className="min-w-0">
-      {rows.map((row) => (
-        <div
-          className="flex min-w-0 flex-col items-end justify-center text-right"
-          key={row.project}
-          style={{ height: PROJECT_ROW_HEIGHT }}
-        >
-          <strong className="text-xs font-semibold text-foreground tabular-nums sm:text-sm">
-            {formatPct(row.pct)}
-          </strong>
-          <span className="mt-0.5 max-w-full truncate text-[9px] text-muted tabular-nums sm:text-[11px]">
-            {formatTokens(row.tokens)}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function AccessibleProjectDetails({
+  hideNames,
   rows,
   series,
 }: {
+  hideNames: boolean;
   rows: ProjectModelStackedChartRow[];
   series: ProjectModelChartSeries[];
 }) {
@@ -429,9 +501,9 @@ function AccessibleProjectDetails({
     <div className="sr-only">
       <h4>项目与模型精确用量</h4>
       <ol>
-        {rows.map((row) => (
+        {rows.map((row, index) => (
           <li key={row.project}>
-            {row.label}：{formatTokens(row.tokens)}，
+            {getDisplayProjectLabel(row, index, hideNames)}：{formatTokens(row.tokens)}，
             {formatUsd(row.costUsd)}，占全部 Token {formatPct(row.pct)}，
             {row.modelCount} 个模型。
             <ul>

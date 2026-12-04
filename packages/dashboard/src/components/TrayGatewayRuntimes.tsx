@@ -38,12 +38,18 @@ export function TrayGatewayRuntimes({ onStatusChange, onPickerOpenChange, addOpe
 
   const active = useRef(false);
   const locked = useRef(false);
+  const inFlight = useRef(false);
+  const lastAutoRefreshAt = useRef(0);
   const revision = useRef(0);
 
   const refresh = useCallback(async (fresh = false) => {
     if (!fresh && adding.current) return;
     if (locked.current || document.visibilityState === 'hidden') return;
+    const now = Date.now();
+    if (!fresh && (inFlight.current || now - lastAutoRefreshAt.current < 500)) return;
     const current = ++revision.current;
+    inFlight.current = true;
+    if (!fresh) lastAutoRefreshAt.current = now;
     if (fresh) setDetecting(true);
     try {
       const next = await routerRequest<RuntimeView>('/agents/integrations' + (fresh ? '?refresh=1' : ''));
@@ -60,6 +66,7 @@ export function TrayGatewayRuntimes({ onStatusChange, onPickerOpenChange, addOpe
         setError(cause instanceof Error ? cause.message : '读取运行工具失败');
       }
     } finally {
+      if (current === revision.current) inFlight.current = false;
       if (active.current && fresh) setDetecting(false);
     }
   }, []);
@@ -67,8 +74,13 @@ export function TrayGatewayRuntimes({ onStatusChange, onPickerOpenChange, addOpe
   useEffect(() => {
     active.current = true;
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 5000);
-    const onVisible = () => void refresh();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void refresh();
+    }, 5000);
+    const onVisible = () => {
+      if (document.visibilityState !== 'hidden') void refresh();
+    };
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
     return () => {

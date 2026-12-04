@@ -10,9 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as RankRouteImport } from './routes/rank'
 import { Route as PricingRouteImport } from './routes/pricing'
-import { Route as ModelRankRouteImport } from './routes/model-rank'
 import { Route as GatewayRouteImport } from './routes/gateway'
 import { Route as DownloadRouteImport } from './routes/download'
 import { Route as DashboardRouteImport } from './routes/dashboard'
@@ -23,19 +21,9 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RankRoute = RankRouteImport.update({
-  id: '/rank',
-  path: '/rank',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const PricingRoute = PricingRouteImport.update({
   id: '/pricing',
   path: '/pricing',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ModelRankRoute = ModelRankRouteImport.update({
-  id: '/model-rank',
-  path: '/model-rank',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GatewayRoute = GatewayRouteImport.update({
@@ -64,9 +52,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/download': typeof DownloadRoute
   '/gateway': typeof GatewayRoute
-  '/model-rank': typeof ModelRankRoute
   '/pricing': typeof PricingRoute
-  '/rank': typeof RankRoute
   '/settings': typeof SettingsRoute
 }
 export interface FileRoutesByTo {
@@ -74,9 +60,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/download': typeof DownloadRoute
   '/gateway': typeof GatewayRoute
-  '/model-rank': typeof ModelRankRoute
   '/pricing': typeof PricingRoute
-  '/rank': typeof RankRoute
   '/settings': typeof SettingsRoute
 }
 export interface FileRoutesById {
@@ -85,41 +69,22 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/download': typeof DownloadRoute
   '/gateway': typeof GatewayRoute
-  '/model-rank': typeof ModelRankRoute
   '/pricing': typeof PricingRoute
-  '/rank': typeof RankRoute
   '/settings': typeof SettingsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    | '/'
-    | '/dashboard'
-    | '/download'
-    | '/gateway'
-    | '/model-rank'
-    | '/pricing'
-    | '/rank'
-    | '/settings'
+    '/' | '/dashboard' | '/download' | '/gateway' | '/pricing' | '/settings'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    | '/'
-    | '/dashboard'
-    | '/download'
-    | '/gateway'
-    | '/model-rank'
-    | '/pricing'
-    | '/rank'
-    | '/settings'
+  to: '/' | '/dashboard' | '/download' | '/gateway' | '/pricing' | '/settings'
   id:
     | '__root__'
     | '/'
     | '/dashboard'
     | '/download'
     | '/gateway'
-    | '/model-rank'
     | '/pricing'
-    | '/rank'
     | '/settings'
   fileRoutesById: FileRoutesById
 }
@@ -128,9 +93,7 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   DownloadRoute: typeof DownloadRoute
   GatewayRoute: typeof GatewayRoute
-  ModelRankRoute: typeof ModelRankRoute
   PricingRoute: typeof PricingRoute
-  RankRoute: typeof RankRoute
   SettingsRoute: typeof SettingsRoute
 }
 
@@ -143,25 +106,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/rank': {
-      id: '/rank'
-      path: '/rank'
-      fullPath: '/rank'
-      preLoaderRoute: typeof RankRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/pricing': {
       id: '/pricing'
       path: '/pricing'
       fullPath: '/pricing'
       preLoaderRoute: typeof PricingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/model-rank': {
-      id: '/model-rank'
-      path: '/model-rank'
-      fullPath: '/model-rank'
-      preLoaderRoute: typeof ModelRankRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/gateway': {
@@ -200,9 +149,7 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   DownloadRoute: DownloadRoute,
   GatewayRoute: GatewayRoute,
-  ModelRankRoute: ModelRankRoute,
   PricingRoute: PricingRoute,
-  RankRoute: RankRoute,
   SettingsRoute: SettingsRoute,
 }
 export const routeTree = rootRouteImport

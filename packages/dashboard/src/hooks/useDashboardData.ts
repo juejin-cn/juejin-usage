@@ -18,6 +18,7 @@ import {
   type DashboardMockData,
 } from '@/lib/dashboard-mock-data';
 import { isMockDataEnabled } from '@/lib/env';
+import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
 import { fingerprintUsageDataset } from '@/lib/usage-dataset-fingerprint';
 
 export type DashboardDataSource = 'api' | 'sample';
@@ -36,6 +37,8 @@ export { resolveDashboardFetchDays } from '@/lib/dashboard-fetch-days';
 
 /** Foreground poll interval; use setInterval (not rAF) to avoid 60Hz wakeups. */
 const POLL_MS = 10_000;
+// Tauri pushes data-synced on changes. Keep a slower retry for missed events.
+const DESKTOP_FALLBACK_POLL_MS = 120_000;
 
 /**
  * Load the same usage snapshot as the root page.
@@ -46,6 +49,7 @@ const POLL_MS = 10_000;
 export function useDashboardData(
   rangeDays: number,
   selectedDate?: string | null,
+  active = true,
 ) {
   const mockEnabled = isMockDataEnabled();
   const cliBackend = isCliBackend();
@@ -60,6 +64,9 @@ export function useDashboardData(
   const rangeFetchInFlightRef = useRef(false);
   const lastFingerprintRef = useRef<string | null>(null);
   const completedViewRef = useRef<{ rangeDays: number; state: DashboardDataState } | null>(null);
+  const rangeViewCacheRef = useRef<
+    Map<number, { state: DashboardDataState; hourlyDays: number; fingerprint: string | null }>
+  >(new Map());
   const dataRef = useRef<DashboardMockData>(
     mockEnabled ? withClippedTodayHourly(dashboardMockData) : emptyDashboardData,
   );
@@ -120,6 +127,18 @@ export function useDashboardData(
       lastFetchedRangeDaysRef.current !== rangeDays;
     const revisionChanged = lastRevisionRef.current !== revision;
     lastRevisionRef.current = revision;
+    if (revisionChanged) {
+      rangeViewCacheRef.current.clear();
+    }
+    const cachedRangeView =
+      !revisionChanged && !needsEnsure
+        ? rangeViewCacheRef.current.get(rangeDays)
+        : undefined;
+    const hasWarmRangeCache = Boolean(
+      cachedRangeView &&
+      cachedRangeView.hourlyDays >= fetchDays.hourlyDays &&
+      cachedRangeView.state.data !== emptyDashboardData,
+    );
     const hourlyAlreadyCovered =
       datasetCacheRef.current != null &&
       lastFetchedRangeDaysRef.current === rangeDays &&
@@ -144,27 +163,35 @@ export function useDashboardData(
 
     rangeFetchInFlightRef.current = true;
 
-    setState((current) => {
-      if (isEmpty(current.data)) {
-        return {
-          ...current,
-          loading: true,
-          refreshing: false,
-          syncingRange: false,
-          error: null,
-        };
-      }
-      if (isRangeDrivenRefresh) {
-        return {
-          ...current,
-          loading: false,
-          refreshing: true,
-          syncingRange: false,
-          error: null,
-        };
-      }
-      return current;
-    });
+    if (hasWarmRangeCache && cachedRangeView) {
+      // Stale-while-revalidate: commit cached range immediately (0ms UI switch),
+      // then silently revalidate in the background without flipping `refreshing`.
+      lastFingerprintRef.current = cachedRangeView.fingerprint;
+      dataRef.current = cachedRangeView.state.data;
+      setState(cachedRangeView.state);
+    } else {
+      setState((current) => {
+        if (isEmpty(current.data)) {
+          return {
+            ...current,
+            loading: true,
+            refreshing: false,
+            syncingRange: false,
+            error: null,
+          };
+        }
+        if (isRangeDrivenRefresh) {
+          return {
+            ...current,
+            loading: false,
+            refreshing: true,
+            syncingRange: false,
+            error: null,
+          };
+        }
+        return current;
+      });
+    }
 
     const applyResult = (next: DashboardDataState) => {
       startTransition(() => {
@@ -173,6 +200,13 @@ export function useDashboardData(
         rangeFetchInFlightRef.current = false;
         dataRef.current = next.data;
         completedViewRef.current = { rangeDays, state: next };
+        if (next.data !== emptyDashboardData && !next.error) {
+          rangeViewCacheRef.current.set(rangeDays, {
+            state: next,
+            hourlyDays: fetchDays.hourlyDays,
+            fingerprint: lastFingerprintRef.current,
+          });
+        }
         setState(next);
       });
     };
@@ -324,14 +358,17 @@ export function useDashboardData(
   }, [rangeDays, selectedDate, revision, mockEnabled, cliBackend, authStatus]);
 
   useEffect(() => {
-    if (!isCliBackend()) return;
+    if (!active || !isCliBackend()) return;
 
     const poll = () => {
       if (document.visibilityState === 'hidden') return;
       if (rangeFetchInFlightRef.current) return;
       reload();
     };
-    const timer = window.setInterval(poll, POLL_MS);
+    const timer = window.setInterval(
+      poll,
+      getTauriDesktopBridge() ? DESKTOP_FALLBACK_POLL_MS : POLL_MS,
+    );
 
     const onFocus = () => {
       if (document.visibilityState === 'hidden') return;
@@ -346,7 +383,7 @@ export function useDashboardData(
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
     };
-  }, [reload]);
+  }, [active, reload]);
 
   return {
     ...state,

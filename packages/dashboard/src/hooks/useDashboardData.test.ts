@@ -18,6 +18,8 @@ for (const file of [
     const listeners = new Map<string, () => void>();
     const timers = new Map<number, () => void>();
     let timerId = 0;
+    const desktopPush = warmB && file.pathname.includes('/packages/dashboard/');
+    let pollInterval = 0;
     const empty = {};
     let revision = 0;
     let calls = 0;
@@ -64,6 +66,7 @@ for (const file of [
         resolveDashboardFetchDays: (range: number) => ({ dailyDays: 365, hourlyDays: range, breakdownDays: range }),
       },
       '@/lib/dashboard-mock-data': { emptyDashboardData: empty },
+      '@/lib/tauri-desktop': { getTauriDesktopBridge: () => desktopPush ? {} : null },
       '@/lib/env': { isMockDataEnabled: () => false },
       '@/lib/usage-dataset-fingerprint': { fingerprintUsageDataset: (_: unknown, range: number) => String(range) },
     };
@@ -79,7 +82,7 @@ for (const file of [
       setTimeout: (fn: () => void) => { timers.set(++timerId, fn); return timerId; },
       clearTimeout: (id: number) => timers.delete(id),
       window: {
-        setInterval: (fn: () => void) => { listeners.set('poll', fn); return 1; },
+        setInterval: (fn: () => void, ms: number) => { listeners.set('poll', fn); pollInterval = ms; return 1; },
         clearInterval: () => {},
         addEventListener: (key: string, fn: () => void) => listeners.set(key, fn),
         removeEventListener: () => {},
@@ -103,6 +106,7 @@ for (const file of [
       callbacks.forEach(fn => fn()); await flush();
     };
     render(90); effects[1](); await runTimers();
+    assert.equal(pollInterval, desktopPush ? 120_000 : 10_000);
     assert.equal(render(90, false).data.range, 90);
     if (warmB) {
       render(7); await runTimers();
@@ -110,7 +114,7 @@ for (const file of [
     }
     pending = true;
     render(7); await runTimers();
-    assert.equal(render(7, false).refreshing, !(warmB && file.pathname.includes('/apps/desktop/')));
+    assert.equal(render(7, false).refreshing, !warmB);
     render(90); await flush();
     assert.equal(render(90, false).refreshing, false);
     resolvePending(dataset); await flush();

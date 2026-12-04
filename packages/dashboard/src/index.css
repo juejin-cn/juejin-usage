@@ -1,10 +1,39 @@
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 @import "tailwindcss";
 @import "@heroui/styles";
 
+@font-face {
+  font-family: "Ioskeley Mono";
+  src: url("./assets/fonts/IoskeleyMono-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A5, U+00B7, U+2014, U+2026, U+2248;
+}
+
+@font-face {
+  font-family: "Ioskeley Mono";
+  src: url("./assets/fonts/IoskeleyMono-Medium.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A5, U+00B7, U+2014, U+2026, U+2248;
+}
+
+@font-face {
+  font-family: "Ioskeley Mono";
+  src: url("./assets/fonts/IoskeleyMono-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A5, U+00B7, U+2014, U+2026, U+2248;
+}
+
 :root {
-  --font-dashboard-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-dashboard-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --font-dashboard-sans: "Geist Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-dashboard-din: "DIN Alternate", "Arial Narrow", Arial, sans-serif;
+  --font-dashboard-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   --chart-1: #0485f7;
   --chart-2: #4fbd91;
   --chart-3: #f0a12b;
@@ -54,8 +83,8 @@
   --source-teleagent: #0077be;
   --source-kinetaios: #7c5cff;
   --source-codearts-agent: #e60012;
-  /* Blue heatmap scale (empty → peak). Empty uses a soft blue wash, not gray. */
-  --heatmap-0: #f0f6ff;
+  /* Blue heatmap scale (empty → peak), aligned with Web. */
+  --heatmap-0: #eee;
   --heatmap-1: #bfdbfe;
   --heatmap-2: #93c5fd;
   --heatmap-3: #3b82f6;
@@ -113,20 +142,11 @@
   --source-teleagent: #3d9be8;
   --source-kinetaios: #9d85ff;
   --source-codearts-agent: #ff4d4d;
-  --heatmap-0: #1a2433;
+  --heatmap-0: #303030;
   --heatmap-1: #0c2d4d;
   --heatmap-2: #0f4d82;
   --heatmap-3: #1565b8;
   --heatmap-4: #007fff;
-}
-
-/* The Tauri panel follows the current Electron dashboard palette. */
-.tauri-desktop {
-  --heatmap-0: var(--default);
-  --heatmap-1: color-mix(in oklab, var(--accent) 18%, var(--surface));
-  --heatmap-2: color-mix(in oklab, var(--accent) 38%, var(--surface));
-  --heatmap-3: color-mix(in oklab, var(--accent) 62%, var(--surface));
-  --heatmap-4: var(--accent);
 }
 
 /* Top filter chrome is drag-adjacent; never treat its labels as selectable text. */
@@ -232,21 +252,21 @@
     outline: none;
   }
 
-  *::-webkit-scrollbar {
+  :root:not(.tauri-darwin) *::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
 
-  *::-webkit-scrollbar-thumb {
+  :root:not(.tauri-darwin) *::-webkit-scrollbar-thumb {
     background: rgb(0 0 0 / 10%);
     border-radius: 9999px;
   }
 
-  *::-webkit-scrollbar-track {
+  :root:not(.tauri-darwin) *::-webkit-scrollbar-track {
     background: transparent;
   }
 
-  /* WKWebView ignores ::-webkit-scrollbar once the standard properties are set. */
+  /* Use native overlay scrollbars in the macOS WebView. */
   .tauri-darwin * {
     scrollbar-width: auto;
     scrollbar-color: auto;
@@ -257,7 +277,7 @@
     font-family: var(--font-sans);
   }
 
-  /* Keep trackpad horizontal inertia from moving the whole dashboard. */
+  /* Keep trackpad inertia from bouncing or shifting the dashboard. */
   html,
   body,
   #root {
@@ -265,7 +285,7 @@
     max-width: 100%;
     overflow-x: clip;
     overflow-y: hidden;
-    overscroll-behavior-x: none;
+    overscroll-behavior: none;
   }
 
   button,
@@ -323,15 +343,77 @@
   cursor: pointer;
 }
 
+/* Fixed icon panel switchers never scroll; hide HeroUI overflow chevrons. */
+.panel-tabs-fixed > .tabs__list-container__scroll-prev,
+.panel-tabs-fixed > .tabs__list-container__scroll-next {
+  display: none !important;
+}
+
 /* Opacity-only panel transitions also work in the system WebKit WebView. */
 @keyframes panel-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
+@keyframes composition-bar-enter {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes usage-heatmap-enter {
+  from { opacity: 0; transform: scale(0.45); }
+  70% { transform: scale(1.07); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.usage-heatmap-placeholder {
+  --tile: max(19px, round(down, calc((100cqw + 4px) / 52), 1px));
+  width: min(calc(52 * var(--tile) - 4px), calc(round(down, calc(100% + 4px), var(--tile)) - 4px));
+  height: calc(7 * var(--tile) - 4px);
+  background: var(--surface-secondary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect rx='4' style='width:calc(100%25 - 4px);height:calc(100%25 - 4px)'/%3E%3C/svg%3E") 0 0 / var(--tile) var(--tile) repeat;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .panel-fade-in {
-    animation: panel-fade-in 200ms ease-out;
+    animation: panel-fade-in 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .composition-bar {
+    transform-origin: left;
+    animation: composition-bar-enter 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .usage-heatmap-motion [data-day] {
+    animation: usage-heatmap-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: calc((var(--week) + var(--weekday)) * 9ms);
+    transition: transform 180ms ease-out, background-color 140ms;
+  }
+
+  .usage-heatmap-motion [data-day]:hover {
+    transform: scale(1.14);
+  }
+
+  .usage-heatmap-tooltip {
+    transition: left 180ms cubic-bezier(0.22, 1, 0.36, 1), top 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .usage-heatmap-tooltip > div {
+    transform-origin: bottom center;
+    transition: opacity 180ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  .usage-heatmap-tooltip[data-side="bottom"] > div {
+    transform-origin: top center;
+  }
+
+  .usage-heatmap-tooltip[data-closing] > div {
+    opacity: 0;
+    transform: scale(0.96);
   }
 }
 
@@ -340,4 +422,96 @@
   .gateway-loading .skeleton::before {
     animation: none !important;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .usage-receipt-paper {
+    transform-box: fill-box;
+    will-change: transform;
+    backface-visibility: hidden;
+    animation: usage-receipt-feed 2.85s cubic-bezier(0.16, 0.72, 0.3, 1) forwards;
+  }
+
+  .usage-notch-shell {
+    transform-origin: top center;
+    will-change: transform, opacity;
+    animation: usage-notch-expand 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .usage-receipt-paper-gpu {
+    will-change: transform;
+    backface-visibility: hidden;
+    animation: usage-receipt-feed-gpu 2.4s cubic-bezier(0.16, 0.72, 0.3, 1) 100ms both;
+  }
+
+  .usage-receipt-led-printing {
+    will-change: opacity;
+    animation: usage-receipt-led-pulse 0.55s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes usage-notch-expand {
+  from {
+    opacity: 0.9;
+    transform: translate3d(0, -6px, 0) scaleX(0.56) scaleY(0.52);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleX(1) scaleY(1);
+  }
+}
+
+/* Smooth GPU-composited thermal-roller feed for HTML wrapper around static SVG */
+@keyframes usage-receipt-feed-gpu {
+  0% {
+    transform: translate3d(0, -100%, 0);
+    animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+  10% {
+    transform: translate3d(0, -92%, 0);
+    animation-timing-function: linear;
+  }
+  86% {
+    transform: translate3d(0, -4.5%, 0);
+    animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  93% {
+    transform: translate3d(0, -1.2%, 0);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Smooth thermal-roller feed with a subtle cutter release settle at the end */
+@keyframes usage-receipt-feed {
+  0% {
+    transform: translateY(-100%);
+    animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+  10% {
+    transform: translateY(-92%);
+    animation-timing-function: linear;
+  }
+  86% {
+    transform: translateY(-4.5%);
+    animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  93% {
+    transform: translateY(-1.2%);
+    animation-timing-function: cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+  97% {
+    transform: translateY(0.65%);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes usage-receipt-led-pulse {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
 }

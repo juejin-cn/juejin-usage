@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { OPEN_SHARE_EVENT } from '@/lib/shell-events';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
-import { UsageReceipt } from './UsageReceipt';
+import { UsageReceipt } from '@/components/UsageReceipt';
 
+/** Web-only shell around the shared receipt (Base UI dialog primitives). */
 export function UsageReceiptModal() {
   const [open, setOpen] = useState(false);
 

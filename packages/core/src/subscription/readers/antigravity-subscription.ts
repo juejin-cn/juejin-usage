@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { canonicalSubscriptionPlanLabel } from '../shared/subscription-plan.js';
@@ -11,11 +13,19 @@ import {
 } from '../shared/antigravity-subscription.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
+const LOCAL_RPC_TIMEOUT_MS = 2_500;
 const CACHE_TTL_MS = 60_000;
 const CLOUD_CODE_URL = 'https://cloudcode-pa.googleapis.com';
 const METADATA = { ideType: 'ANTIGRAVITY', platform: 'PLATFORM_UNSPECIFIED', pluginType: 'GEMINI' };
 
+const LOCAL_RPC_ENDPOINTS = [
+  '/exa.language_server_pb.LanguageServerService/GetUserStatus',
+  '/exa.language_server_pb.LanguageServerService/GetCommandModelConfigs',
+] as const;
+
 interface GoogleCredentials { accessToken: string; expiresAt: number | null; }
+interface LocalServerCandidate { pid: number; csrfToken: string; explicitPorts: number[]; }
+
 let lastSuccess: AntigravitySubscriptionSnapshot | null = null;
 let requestInFlight: Promise<AntigravitySubscriptionSnapshot> | null = null;
 const execFile = promisify(execFileCallback);
@@ -23,7 +33,7 @@ const execFile = promisify(execFileCallback);
 function antigravityHome(): string { return path.join(homedir(), '.gemini'); }
 
 function unavailable(status: Exclude<AntigravitySubscriptionSnapshot['status'], 'ready'>, message: string): AntigravitySubscriptionSnapshot {
-  return { status, planLabel: null, limits: [], fetchedAt: null, stale: false, message };
+  return { status, planLabel: null, accountEmail: null, limits: [], fetchedAt: null, stale: false, message };
 }
 
 function staleFallback(message: string): AntigravitySubscriptionSnapshot {
@@ -58,7 +68,13 @@ async function readGoogleCredentials(): Promise<GoogleCredentials | null> {
 
 function isInstalled(): boolean {
   const home = antigravityHome();
-  return ['antigravity', 'antigravity-cli', 'antigravity-ide'].some((name) => existsSync(path.join(home, name)));
+  if (['antigravity', 'antigravity-cli', 'antigravity-ide'].some((name) => existsSync(path.join(home, name)))) {
+    return true;
+  }
+  if (process.platform === 'darwin' && existsSync('/Applications/Antigravity.app')) {
+    return true;
+  }
+  return false;
 }
 
 export function hasCustomAntigravityConfiguration(env: NodeJS.ProcessEnv): boolean {
@@ -89,79 +105,262 @@ function antigravityPlan(value: unknown): string | null {
   return canonicalSubscriptionPlanLabel(tier?.name);
 }
 
-interface LocalLanguageServer { baseUrl: string; csrfToken: string; }
+/** Parse a `ps -ax -o pid=,command=` line for a running Antigravity / agy language server. */
+export function parseAntigravityProcessLine(line: string): LocalServerCandidate | null {
+  const match = /^\s*(\d+)\s+(.+)$/.exec(line);
+  if (!match) return null;
+  const pid = Number(match[1]);
+  const command = match[2] ?? '';
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (!/language_server/i.test(command)) return null;
+  if (!/(?:antigravity|\bagy\b)/i.test(command)) return null;
 
-/** Discover the running official language server without logging its ephemeral CSRF token. */
-async function findLocalLanguageServer(): Promise<LocalLanguageServer | null> {
-  try {
-    const { stdout } = await execFile('ps', ['-ax', '-o', 'command='], { timeout: 2_000, maxBuffer: 1_000_000 });
-    for (const command of stdout.split('\n')) {
-      if (!/language_server/i.test(command) || !/antigravity/i.test(command)) continue;
-      const csrfToken = /(?:--csrf_token|--csrf-token|-csrf_token)\s+([^\s]+)/.exec(command)?.[1];
-      const port = /(?:--extension_server_port|--https_server_port|-https_server_port)\s+(\d+)/.exec(command)?.[1];
-      if (csrfToken && port) return { baseUrl: `http://127.0.0.1:${port}`, csrfToken };
+  const csrfToken =
+    /(?:--csrf_token|--csrf-token|-csrf_token)(?:=|\s+)([^\s]+)/.exec(command)?.[1] ?? '';
+  if (!csrfToken) return null;
+
+  const explicitPorts: number[] = [];
+  for (const regex of [
+    /(?:--https_server_port|-https_server_port)(?:=|\s+)(\d+)/g,
+    /(?:--extension_server_port|--port)(?:=|\s+)(\d+)/g,
+  ]) {
+    let found: RegExpExecArray | null;
+    while ((found = regex.exec(command)) !== null) {
+      const port = Number(found[1]);
+      if (Number.isInteger(port) && port > 0 && port < 65536 && !explicitPorts.includes(port)) {
+        explicitPorts.push(port);
+      }
     }
-  } catch { /* Cloud Code is the intended fallback when the IDE is not running. */ }
-  return null;
+  }
+  return { pid, csrfToken, explicitPorts };
 }
 
-function localStatusModels(value: unknown): unknown {
-  const root = asRecord(value);
-  const status = asRecord(root?.userStatus) ?? root;
-  const array = Array.isArray(asRecord(status?.cascadeModelConfigData)?.clientModelConfigs)
-    ? asRecord(status?.cascadeModelConfigData)?.clientModelConfigs as unknown[]
-    : [];
-  const models: Record<string, unknown> = {};
-  for (const config of array) {
-    const item = asRecord(config);
-    const alias = asRecord(item?.modelOrAlias);
-    const id = typeof alias?.model === 'string' ? alias.model : typeof item?.label === 'string' ? item.label : null;
-    if (id) models[id] = { displayName: item?.label, quotaInfo: item?.quotaInfo };
+/** Parse listening TCP ports from `lsof -nP -iTCP -sTCP:LISTEN -a -p <pid>`. */
+export function parseLsofListeningPorts(stdout: string): number[] {
+  const ports: number[] = [];
+  for (const line of stdout.split('\n')) {
+    const match = /:(\d+)\s+\(LISTEN\)/.exec(line);
+    if (!match) continue;
+    const port = Number(match[1]);
+    if (Number.isInteger(port) && port > 0 && port < 65536 && !ports.includes(port)) {
+      ports.push(port);
+    }
   }
-  return { models };
+  return ports;
+}
+
+async function discoverListeningPorts(pid: number): Promise<number[]> {
+  if (process.platform === 'win32') return [];
+  try {
+    const { stdout } = await execFile(
+      'lsof',
+      ['-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', String(pid)],
+      { timeout: 2_000, maxBuffer: 512_000 },
+    );
+    return parseLsofListeningPorts(stdout);
+  } catch {
+    return [];
+  }
+}
+
+/** Parse an Antigravity 2.x daemon descriptor (`~/.gemini/antigravity/daemon/*.json`). */
+export function parseAntigravityDaemonFile(value: unknown): LocalServerCandidate | null {
+  const root = asRecord(value);
+  const pid = Number(root?.pid);
+  const csrfToken = typeof root?.csrfToken === 'string' ? root.csrfToken.trim() : '';
+  if (!Number.isInteger(pid) || pid <= 0 || !csrfToken) return null;
+  const explicitPorts: number[] = [];
+  for (const raw of [root?.httpsPort, root?.httpPort, root?.port]) {
+    const port = Number(raw);
+    if (Number.isInteger(port) && port > 0 && port < 65536 && !explicitPorts.includes(port)) {
+      explicitPorts.push(port);
+    }
+  }
+  return explicitPorts.length > 0 ? { pid, csrfToken, explicitPorts } : null;
+}
+
+async function findDaemonFileCandidates(): Promise<LocalServerCandidate[]> {
+  const candidates: LocalServerCandidate[] = [];
+  const home = antigravityHome();
+  for (const dirName of ['antigravity', 'antigravity-cli', 'antigravity-ide']) {
+    const daemonDir = path.join(home, dirName, 'daemon');
+    let entries: string[];
+    try {
+      entries = await readdir(daemonDir);
+    } catch {
+      continue;
+    }
+    for (const file of entries) {
+      if (!file.endsWith('.json')) continue;
+      try {
+        const parsed = parseAntigravityDaemonFile(
+          JSON.parse(await readFile(path.join(daemonDir, file), 'utf8')),
+        );
+        if (parsed) candidates.push(parsed);
+      } catch {
+        // Ignore malformed or transient daemon files.
+      }
+    }
+  }
+  return candidates;
+}
+
+/** Discover running official Antigravity / agy language servers without logging ephemeral CSRF tokens. */
+async function findLocalLanguageServers(): Promise<LocalServerCandidate[]> {
+  const daemonCandidates = await findDaemonFileCandidates();
+  const seenPids = new Set(daemonCandidates.map((c) => c.pid));
+  const candidates = [...daemonCandidates];
+  if (process.platform === 'win32') return candidates;
+  try {
+    const { stdout } = await execFile('ps', ['-ax', '-o', 'pid=,command='], { timeout: 2_000, maxBuffer: 1_000_000 });
+    for (const line of stdout.split('\n')) {
+      const candidate = parseAntigravityProcessLine(line);
+      if (candidate && !seenPids.has(candidate.pid)) {
+        seenPids.add(candidate.pid);
+        candidates.push(candidate);
+      }
+    }
+  } catch {
+    // Keep any daemon-file candidates discovered above.
+  }
+  return candidates;
+}
+
+function postLocalConnectRpc(
+  protocol: 'https' | 'http',
+  port: number,
+  endpoint: string,
+  csrfToken: string,
+  body: string,
+): Promise<unknown | null> {
+  return new Promise((resolve) => {
+    const transport = protocol === 'https' ? https : http;
+    const req = transport.request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        path: endpoint,
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+          'Connect-Protocol-Version': '1',
+          'X-Codeium-Csrf-Token': csrfToken,
+        },
+        ...(protocol === 'https' ? { rejectUnauthorized: false } : {}),
+        timeout: LOCAL_RPC_TIMEOUT_MS,
+      },
+      (res) => {
+        if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
+          res.resume();
+          resolve(null);
+          return;
+        }
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          } catch {
+            resolve(null);
+          }
+        });
+        res.on('error', () => resolve(null));
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.on('error', () => resolve(null));
+    req.write(body);
+    req.end();
+  });
 }
 
 function localStatusPlan(value: unknown): string | null {
   const root = asRecord(value);
   const status = asRecord(root?.userStatus) ?? root;
   const planInfo = asRecord(asRecord(status?.planStatus)?.planInfo);
-  return canonicalSubscriptionPlanLabel(planInfo?.planName);
+  return canonicalSubscriptionPlanLabel(
+    planInfo?.planName ?? planInfo?.displayName ?? planInfo?.tierName,
+  );
 }
 
-async function readLocalLanguageServerQuota(): Promise<Pick<AntigravitySubscriptionSnapshot, 'planLabel' | 'limits'> | null> {
-  const server = await findLocalLanguageServer();
-  if (!server) return null;
-  try {
-    const response = await fetch(`${server.baseUrl}/exa.language_server_pb.LanguageServerService/GetUserStatus`, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json', 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1',
-        'X-Codeium-Csrf-Token': server.csrfToken,
-      },
-      body: JSON.stringify({ metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' } }),
-      signal: AbortSignal.timeout(2_500),
-    });
-    if (!response.ok) return null;
-    const value = await response.json();
-    const limits = mapAntigravityModels(localStatusModels(value));
-    return limits.length ? { planLabel: localStatusPlan(value), limits } : null;
-  } catch { return null; }
+function localStatusEmail(value: unknown): string | null {
+  const root = asRecord(value);
+  const status = asRecord(root?.userStatus) ?? root;
+  const email = typeof status?.email === 'string' ? status.email.trim() : '';
+  return email || null;
+}
+
+async function probeLocalServer(
+  candidate: LocalServerCandidate,
+): Promise<Pick<AntigravitySubscriptionSnapshot, 'planLabel' | 'accountEmail' | 'limits'> | null> {
+  const ports =
+    candidate.explicitPorts.length > 0
+      ? [...candidate.explicitPorts]
+      : await discoverListeningPorts(candidate.pid);
+  if (ports.length === 0) return null;
+
+  const payload = JSON.stringify({
+    metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' },
+  });
+
+  for (const port of ports) {
+    for (const protocol of ['https', 'http'] as const) {
+      let planLabel: string | null = null;
+      let accountEmail: string | null = null;
+      for (const endpoint of LOCAL_RPC_ENDPOINTS) {
+        const value = await postLocalConnectRpc(protocol, port, endpoint, candidate.csrfToken, payload);
+        if (!value) continue;
+        planLabel = planLabel ?? localStatusPlan(value);
+        accountEmail = accountEmail ?? localStatusEmail(value);
+        const limits = mapAntigravityModels(value);
+        if (limits.length > 0) {
+          return { planLabel, accountEmail, limits };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+async function readLocalLanguageServerQuota(): Promise<Pick<AntigravitySubscriptionSnapshot, 'planLabel' | 'accountEmail' | 'limits'> | null> {
+  const servers = await findLocalLanguageServers();
+  for (const server of servers) {
+    const result = await probeLocalServer(server);
+    if (result) return result;
+  }
+  return null;
 }
 
 async function fetchFreshAntigravitySubscription(): Promise<AntigravitySubscriptionSnapshot> {
-  if (!isInstalled()) return unavailable('not-installed', '未检测到本机 Antigravity');
   if (hasCustomAntigravityConfiguration(process.env)) return unavailable('custom-provider', '自定义模型无法获取配额');
-  const credentials = await readGoogleCredentials();
-  if (!credentials) return unavailable('not-signed-in', '请先登录 Antigravity');
-  if (credentials.expiresAt !== null && credentials.expiresAt <= Date.now()) return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
 
   try {
+    // 1. CodexBar-style primary path: probe the running Antigravity / agy local language server
+    // directly (does not depend on Gemini CLI's ~/.gemini/oauth_creds.json).
     const local = await readLocalLanguageServerQuota();
     if (local) {
-      const snapshot: AntigravitySubscriptionSnapshot = { status: 'ready', ...local, fetchedAt: Math.floor(Date.now() / 1_000), stale: false, message: null };
+      const snapshot: AntigravitySubscriptionSnapshot = {
+        status: 'ready',
+        ...local,
+        fetchedAt: Math.floor(Date.now() / 1_000),
+        stale: false,
+        message: null,
+      };
       lastSuccess = snapshot;
       return snapshot;
     }
+
+    // 2. Fallback path: Cloud Code API when OAuth credentials exist in ~/.gemini.
+    if (!isInstalled()) return unavailable('not-installed', '未检测到本机 Antigravity');
+    const credentials = await readGoogleCredentials();
+    if (!credentials) return unavailable('not-signed-in', '请启动 Antigravity 或登录账号');
+    if (credentials.expiresAt !== null && credentials.expiresAt <= Date.now()) return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
+
     const assist = await requestCloudCode('/v1internal:loadCodeAssist', credentials.accessToken, { metadata: METADATA });
     if (assist.status === 401 || assist.status === 403) return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
     if (assist.status === 429) return staleFallback('Antigravity 配额请求过于频繁，请稍后重试');
@@ -171,7 +370,15 @@ async function fetchFreshAntigravitySubscription(): Promise<AntigravitySubscript
     if (models.status === 429) return staleFallback('Antigravity 配额请求过于频繁，请稍后重试');
     const limits = models.status >= 200 && models.status < 300 ? mapAntigravityModels(models.value) : [];
     if (!limits.length) return staleFallback('Antigravity 暂未返回可用的订阅配额');
-    const snapshot: AntigravitySubscriptionSnapshot = { status: 'ready', planLabel: antigravityPlan(assist.value), limits, fetchedAt: Math.floor(Date.now() / 1_000), stale: false, message: null };
+    const snapshot: AntigravitySubscriptionSnapshot = {
+      status: 'ready',
+      planLabel: antigravityPlan(assist.value),
+      accountEmail: null,
+      limits,
+      fetchedAt: Math.floor(Date.now() / 1_000),
+      stale: false,
+      message: null,
+    };
     lastSuccess = snapshot;
     return snapshot;
   } catch {

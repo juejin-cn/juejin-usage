@@ -21,7 +21,7 @@ export function stagePet(ui) {
     numberBundle = result.outputFiles[0].text;
   }
   writeFileSync(join(ui, 'pet-numbers.js'), numberBundle);
-  cpSync(join(root, 'packages/dashboard/node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2'), join(ui, 'pet-number-font.woff2'));
+  cpSync(join(root, 'packages/dashboard/node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2'), join(ui, 'pet-number-font.woff2'));
   const catalogSource = ts.createSourceFile('pets.ts', readFileSync(join(root, 'apps/desktop/src/renderer/pets.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
   const catalog = catalogSource.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(item => item.name.getText(catalogSource) === 'DESKTOP_PETS'));
   if (!catalog) throw new Error('Electron pet appearance catalog is missing');

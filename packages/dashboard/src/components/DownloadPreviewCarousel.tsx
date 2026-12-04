@@ -164,7 +164,7 @@ function PetSyncBubble({ added }: { added: string }) {
           <span className="tabular-nums">+</span>
           <span className="text-[#0485f7] tabular-nums">{added}</span>
         </span>
-        <span className="ms-1 text-[11px] font-medium text-[#737373]">Token</span>
+        <span className="ms-1 text-xs font-medium text-[#737373]">Token</span>
       </p>
     </PetBubbleFrame>
   );
@@ -173,18 +173,18 @@ function PetSyncBubble({ added }: { added: string }) {
 function PetBubble({ tokens, cost }: { tokens: string; cost: string }) {
   return (
     <PetBubbleFrame className="w-[136px]">
-      <p className="mb-1.5 text-center text-[10px] leading-[1.2] tracking-[0.02em] text-[#737373]">
+      <p className="mb-1.5 text-center text-xs leading-[1.2] tracking-[0.02em] text-[#737373]">
         近 7 天
       </p>
       <div className="flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-1.5 text-[11px] leading-[1.2] text-[#737373]">
+        <span className="flex min-w-0 items-center gap-1.5 text-xs leading-[1.2] text-[#737373]">
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[#0485f7]" />
           Token
         </span>
         <span className="truncate text-[13px] leading-[1.2] font-semibold tabular-nums">{tokens}</span>
       </div>
       <div className="mt-1 flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-1.5 text-[11px] leading-[1.2] text-[#737373]">
+        <span className="flex min-w-0 items-center gap-1.5 text-xs leading-[1.2] text-[#737373]">
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[#4fbd91]" />
           费用
         </span>

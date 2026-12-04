@@ -1,5 +1,6 @@
 export interface TauriPetPreferences {showTrayUsage:boolean;trayUsageMode:'both'|'tokens'|'cost';enabled:boolean;selectedPetId:string;scale:number;frameIntervalMs:number;autoMoveEnabled:boolean;autoMoveIntervalMinutes:number;syncFeedbackEnabled:boolean;syncFeedbackDurationSec:number;}
-export interface TauriStartupSettings { supported: boolean; openAtLogin: boolean; launchHidden: boolean; }
+export type TauriDockMode = 'hide' | 'window' | 'show';
+export interface TauriStartupSettings { supported: boolean; openAtLogin: boolean; launchHidden: boolean; dockMode?: TauriDockMode; }
 export interface TauriUpdateSnapshot {status:'disabled'|'idle'|'checking'|'available'|'downloaded'|'notAvailable'|'downloading'|'installing'|'error';currentVersion:string;downloadedBytes?:number;totalBytes?:number|null;completedVersion?:string|null;availableVersion:string|null;message:string|null;}
 export interface TauriRuntimeSnapshot { phase: 'starting' | 'ready' | 'recovering' | 'failed' | 'stopped'; attempt: number; reason: string | null; }
 /** Optional native surface. Browser/CLI and Electron retain their own behavior. */
@@ -11,12 +12,17 @@ export interface TauriDesktopBridge {
   onPetPreferences: (callback: (value:TauriPetPreferences) => void) => () => void;
   openPetDirectory: () => Promise<void>;
   getStartupSettings: () => Promise<TauriStartupSettings>;
-  setStartupSettings: (changes: {openAtLogin?: boolean; launchHidden?: boolean}) => Promise<TauriStartupSettings>;
+  setStartupSettings: (changes: {openAtLogin?: boolean; launchHidden?: boolean; dockMode?: TauriDockMode}) => Promise<TauriStartupSettings>;
   onStartupSettings: (callback: (value: TauriStartupSettings) => void) => () => void;
   copyImageToClipboard: (dataUrl: string) => Promise<boolean>;
   platform: 'darwin' | 'win32' | 'linux';
   showMainWindow: () => Promise<void>;
   resizeTrayPopover: (height: number) => Promise<void>;
+  openNotchReceipt?: (options?: { range?: string; tools?: string[] }) => Promise<void>;
+  closeNotchReceipt?: () => Promise<void>;
+  getNotchReceiptState?: () => Promise<{ range?: string; tools?: string[]; notchInset?: number; openSeq?: number }>;
+  resizeNotchReceipt?: (height: number) => Promise<void>;
+  onNotchReceiptOpen?: (callback: (payload: { range?: string; tools?: string[]; notchInset?: number; openSeq?: number }) => void) => () => void;
   startDragging: () => Promise<void>;
   minimize: () => Promise<void>;
   toggleMaximize: () => Promise<void>;

@@ -62,7 +62,7 @@ export function TauriUpdateAction({ className }: { className: string }) {
       </button>
       {tipOpen ? (
         <div
-          className="pointer-events-none absolute left-1/2 top-full z-50 mt-1.5 w-max max-w-64 -translate-x-1/2 rounded-md bg-foreground px-2.5 py-1.5 text-[11px] leading-snug text-background shadow-md"
+          className="pointer-events-none absolute left-1/2 top-full z-50 mt-1.5 w-max max-w-64 -translate-x-1/2 rounded-md bg-foreground px-2.5 py-1.5 text-xs leading-snug text-background shadow-md"
           role="tooltip"
         >
           {tip}

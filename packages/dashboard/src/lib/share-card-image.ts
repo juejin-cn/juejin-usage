@@ -1,4 +1,5 @@
-import jetBrainsMonoDataUrl from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url&inline';
+import geistDataUrl from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url&inline';
+import geistMonoDataUrl from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url&inline';
 import { toBlob } from 'html-to-image';
 
 const PNG_MIME_TYPE = 'image/png';
@@ -9,15 +10,21 @@ export const SHARE_CARD_DESIGN_HEIGHT = 450;
 export const SHARE_CARD_EXPORT_WIDTH = 1365;
 export const SHARE_CARD_EXPORT_HEIGHT = 2048;
 export const SHARE_CARD_FONT_FAMILY =
-  'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif';
+  '"Geist Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif';
 export const SHARE_CARD_MONO_FONT_FAMILY =
-  '"JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+  '"Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
 const SHARE_CARD_FONT_EMBED_CSS = `
   @font-face {
-    font-family: "JetBrains Mono Variable";
-    src: url("${jetBrainsMonoDataUrl}") format("woff2");
+    font-family: "Geist Variable";
+    src: url("${geistDataUrl}") format("woff2");
     font-style: normal;
-    font-weight: 100 800;
+    font-weight: 100 900;
+  }
+  @font-face {
+    font-family: "Geist Mono Variable";
+    src: url("${geistMonoDataUrl}") format("woff2");
+    font-style: normal;
+    font-weight: 100 900;
   }
 `;
 

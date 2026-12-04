@@ -165,7 +165,7 @@ export function DataCalibrateSection({
 
         {preview ? (
           <div className="mt-3 space-y-3">
-            <p className="break-all font-mono text-[11px] text-muted">
+            <p className="break-all font-mono text-xs text-muted">
               本机 deviceId：{preview.deviceId}
             </p>
             <p className="text-xs leading-5 text-foreground">

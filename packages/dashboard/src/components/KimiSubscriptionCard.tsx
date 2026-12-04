@@ -1,7 +1,6 @@
 import { subscriptionApi } from '../lib/subscription-api';
 import { subscriptionPoolKey } from '../lib/subscription-details';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button } from '@heroui/react';
 import {
   kimiRemainingPercent,
   type KimiSubscriptionSnapshot,
@@ -56,27 +55,13 @@ export function KimiSubscriptionCard() {
         })),
         planLabel: snapshot.planLabel,
         showFreePlan: true,
+        hasAccount: true,
+        message: feedback,
         stale: snapshot.stale,
         title,
       }}
       loading={loading}
       onRefresh={() => void reload(true)}
-      feedback={feedback ? (
-        <div className="grid gap-2 text-xs leading-relaxed">
-          <p className="break-words text-muted" role="status">{feedback}</p>
-          <Button
-            aria-label={`重试读取 ${title} 订阅额度`}
-            className="justify-self-start"
-            isDisabled={loading}
-            isPending={loading}
-            onPress={() => void reload(true)}
-            size="sm"
-            variant="outline"
-          >
-            {loading ? '重试中…' : '重试'}
-          </Button>
-        </div>
-      ) : null}
     />
   );
 }

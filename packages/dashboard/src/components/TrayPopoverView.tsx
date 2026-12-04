@@ -12,23 +12,25 @@ import {
   Button,
   Card,
   Chip,
-  ProgressBar,
-  Skeleton,
   Tabs,
   Tooltip,
 } from '@heroui/react';
+import { ProviderIcon } from '@/components/ProviderIcon';
+import { CompositionBar, CompositionTable } from '@/components/UsageComposition';
 import { buildUsageMetricTrendValues } from '@juejin-opensource/jusage-core/dashboard-trend';
 import {
   DASHBOARD_RANGE_DAYS,
   ToolChannelSelect,
   type DashboardRange,
 } from './DashboardFilter';
-import { DashboardRangeSyncOverlay } from './DashboardRangeSyncOverlay';
 import { DailyUsageTrendCard } from './DailyUsageTrendCard';
+import { MetricSparkline } from './MetricSparkline';
+import { TrendIcon } from './TrendIcon';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { fetchSyncStatus } from '@/lib/api';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatRmb, formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { localDateNow } from '@/lib/stats-timezone';
@@ -39,7 +41,7 @@ import {
   summarizeTrendRows,
 } from '@/lib/usage-filter';
 import type { IntegrationTool } from '@juejin-opensource/jusage-core/agent-router';
-import { AlmostEqual, Check, Globe } from '@gravity-ui/icons';
+import { AlmostEqual, Check, Globe, Printer } from '@gravity-ui/icons';
 import { Pencil } from 'lucide-react';
 import { hasAgentRouter } from '@/lib/agent-router';
 import { TrayGatewayRuntimes, type TrayGatewayStatus } from './TrayGatewayRuntimes';
@@ -85,7 +87,7 @@ export function TrayPopoverView() {
   const [range, setRange] = useLocalStorage<DashboardRange>('tud.dashboardRange', DEFAULT_DASHBOARD_RANGE, (value): value is DashboardRange => typeof value === 'string' && Object.hasOwn(DASHBOARD_RANGE_DAYS,value));
   const dataRange = useDeferredDashboardRange(range);
   const rangeDays = DASHBOARD_RANGE_DAYS[dataRange];
-  const { data, error, loading, refreshing, reload } = useDashboardData(rangeDays);
+  const { data, error, loading, reload } = useDashboardData(rangeDays);
   const {
     distributions,
     rangeDailyUsage,
@@ -102,11 +104,18 @@ export function TrayPopoverView() {
   const contentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
   const lastSentHeight = useRef(0);
+  const syncStatusInFlightRef = useRef(false);
+  const lastSyncStatusFetchRef = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
 
-  const reloadSyncStatus = useCallback(async () => {
+  const reloadSyncStatus = useCallback(async (force = false) => {
+    if (syncStatusInFlightRef.current) return;
+    const startedAt = Date.now();
+    if (!force && startedAt - lastSyncStatusFetchRef.current < 500) return;
+    syncStatusInFlightRef.current = true;
+    lastSyncStatusFetchRef.current = startedAt;
     try {
       const status = await fetchSyncStatus();
       setLastSyncAt(status.lastSyncAt);
@@ -115,11 +124,13 @@ export function TrayPopoverView() {
       // Keep the last known timestamp. A transient IPC/API failure must not
       // make a previously synced tray look as though it has never synced.
       setNow(Date.now());
+    } finally {
+      syncStatusInFlightRef.current = false;
     }
   }, []);
 
   useEffect(() => {
-    void reloadSyncStatus();
+    void reloadSyncStatus(true);
     let timer = 0;
     const onSynced = () => {
       // Hidden tray popover: skip — the data hook's visibility handler
@@ -128,12 +139,13 @@ export function TrayPopoverView() {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         void reload();
-        void reloadSyncStatus();
+        void reloadSyncStatus(true);
       }, 250);
     };
     // The native popover stays mounted while hidden, so mount-only status
     // loading leaves this footer stale after an empty background sync.
     const onFocus = () => {
+      if (document.visibilityState === 'hidden') return;
       void reloadSyncStatus();
     };
     window.addEventListener(DATA_SYNCED_EVENT, onSynced);
@@ -147,10 +159,9 @@ export function TrayPopoverView() {
 
   useEffect(() => {
     const tick = () => {
+      if (document.visibilityState === 'hidden') return;
       setNow(Date.now());
-      if (document.visibilityState !== 'hidden') {
-        void reloadSyncStatus();
-      }
+      void reloadSyncStatus();
     };
     const timer = window.setInterval(tick, 5 * 60_000);
     return () => window.clearInterval(timer);
@@ -278,12 +289,27 @@ export function TrayPopoverView() {
       const trendValues = buildUsageMetricTrendValues(trendRows);
       const trendPeriodLabel =
         range === 'today' ? '今日小时' : `近 ${rangeDays} 日`;
+      const requestCount =
+        visibleSummary.requestCount ?? visibleSummary.knownRequestCount;
+      const requestCaption =
+        requestCount == null
+          ? null
+          : `${requestCount.toLocaleString('zh-CN')} 次请求`;
+      const cacheDenom =
+        visibleSummary.inputTokens +
+        visibleSummary.cachedInputTokens +
+        visibleSummary.cacheCreationInputTokens;
+      const cacheHitCaption =
+        cacheDenom > 0
+          ? `缓存命中率 ${((visibleSummary.cachedInputTokens / cacheDenom) * 100).toFixed(1)}%`
+          : null;
 
       return [
         {
           id: 'cost' as const,
           label: '预估费用',
           value: visibleSummary.totalCostUsd,
+          caption: formatRmb(visibleSummary.totalCostUsd),
           trend: visibleMetricTrends.totalCostUsd,
           trendDisplay: 'percent' as const,
           format: formatUsd,
@@ -295,6 +321,7 @@ export function TrayPopoverView() {
           id: 'totalTokens' as const,
           label: '总 Token',
           value: visibleSummary.totalTokens,
+          caption: requestCaption,
           trend: visibleMetricTrends.totalTokens,
           trendDisplay: 'percent' as const,
           format: formatTokens,
@@ -306,6 +333,7 @@ export function TrayPopoverView() {
           id: 'inputTokens' as const,
           label: '输入 Token',
           value: visibleSummary.inputTokens,
+          caption: cacheHitCaption,
           trend: visibleMetricTrends.inputTokens,
           trendDisplay: 'tokens' as const,
           format: formatTokens,
@@ -317,6 +345,7 @@ export function TrayPopoverView() {
           id: 'outputTokens' as const,
           label: '输出 Token',
           value: visibleSummary.outputTokens,
+          caption: null as string | null,
           trend: visibleMetricTrends.outputTokens,
           trendDisplay: 'tokens' as const,
           format: formatTokens,
@@ -414,7 +443,7 @@ export function TrayPopoverView() {
         className="tray-popover__header flex flex-col gap-2.5 px-4 py-3"
       >
         <div className="flex items-center justify-between">
-          {gatewayAvailable ? <Tabs.ListContainer className="w-fit">
+          {gatewayAvailable ? <Tabs.ListContainer className="panel-tabs-fixed w-fit">
             <Tabs.List aria-label="面板切换" className="!h-8 !min-h-8 !gap-1 !p-1">
               <Tabs.Tab id="dashboard" aria-label="用量" className="!h-6 !min-h-6 !w-10 !min-w-10 !px-0 !py-0">
                 <AlmostEqual className="size-4" aria-hidden="true" /><Tabs.Indicator />
@@ -425,21 +454,40 @@ export function TrayPopoverView() {
             </Tabs.List>
           </Tabs.ListContainer> : <h1 className="text-md text-foreground">用量概览</h1>}
           <div className="flex items-center gap-2">
-            {panel === 'dashboard' ? <Tooltip closeDelay={80} delay={100}>
-              <Button
-                aria-label={customizing ? '保存用量概览' : '编辑用量概览'}
-                aria-expanded={customizing}
-                aria-controls={customizationId}
-                className="size-8 min-h-8 min-w-8 shrink-0 p-0"
-                isIconOnly
-                onPress={() => setCustomizing(open => !open)}
-                size="sm"
-                variant="tertiary"
-              >
-                {customizing ? <Check className="size-4" aria-hidden="true" /> : <Pencil className="size-4" aria-hidden="true" />}
-              </Button>
-              <Tooltip.Content placement="bottom"><p>{customizing ? '保存' : '编辑'}</p></Tooltip.Content>
-            </Tooltip> : null}
+            {panel === 'dashboard' ? (
+              <>
+                <Tooltip closeDelay={80} delay={100}>
+                  <Button
+                    aria-label="打印刘海小票"
+                    className="size-8 min-h-8 min-w-8 shrink-0 p-0"
+                    isIconOnly
+                    onPress={() => {
+                      void native().openNotchReceipt?.({ range, tools: selectedTools });
+                    }}
+                    size="sm"
+                    variant="tertiary"
+                  >
+                    <Printer className="size-4" aria-hidden="true" />
+                  </Button>
+                  <Tooltip.Content placement="bottom"><p>打印小票</p></Tooltip.Content>
+                </Tooltip>
+                <Tooltip closeDelay={80} delay={100}>
+                  <Button
+                    aria-label={customizing ? '保存用量概览' : '编辑用量概览'}
+                    aria-expanded={customizing}
+                    aria-controls={customizationId}
+                    className="size-8 min-h-8 min-w-8 shrink-0 p-0"
+                    isIconOnly
+                    onPress={() => setCustomizing(open => !open)}
+                    size="sm"
+                    variant="tertiary"
+                  >
+                    {customizing ? <Check className="size-4" aria-hidden="true" /> : <Pencil className="size-4" aria-hidden="true" />}
+                  </Button>
+                  <Tooltip.Content placement="bottom"><p>{customizing ? '保存' : '编辑'}</p></Tooltip.Content>
+                </Tooltip>
+              </>
+            ) : null}
             <ThemeToggle />
           </div>
         </div>
@@ -506,21 +554,21 @@ export function TrayPopoverView() {
                     aria-label="时间范围"
                     className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:transition-none! *:data-[selected=true]:text-accent-foreground"
                   >
-                    <Tabs.Tab className="transition-none!" id="today">
+                    <Tabs.Tab id="today">
                       <span className="text-xs font-normal">今天</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
+                      <Tabs.Indicator className="bg-accent" />
                     </Tabs.Tab>
-                    <Tabs.Tab className="transition-none!" id="last-7-days">
+                    <Tabs.Tab id="last-7-days">
                       <span className="text-xs font-normal">7D</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
+                      <Tabs.Indicator className="bg-accent" />
                     </Tabs.Tab>
-                    <Tabs.Tab className="transition-none!" id="last-30-days">
+                    <Tabs.Tab id="last-30-days">
                       <span className="text-xs font-normal">30D</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
+                      <Tabs.Indicator className="bg-accent" />
                     </Tabs.Tab>
-                    <Tabs.Tab className="transition-none!" id="last-90-days">
+                    <Tabs.Tab id="last-90-days">
                       <span className="text-xs font-normal">90D</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
+                      <Tabs.Indicator className="bg-accent" />
                     </Tabs.Tab>
                   </Tabs.List>
                 </Tabs.ListContainer>
@@ -551,27 +599,32 @@ export function TrayPopoverView() {
                 </button>
               </div>
             ) : loading ? (
-              <div className="relative isolate">
-                <DashboardRangeSyncOverlay visible />
-                <TrayLoadingSkeleton visibility={visibility} />
-              </div>
+              <TrayLoadingSkeleton visibility={visibility} />
             ) : error ? (
               <div className="flex items-center justify-center px-2 py-6 text-center text-xs text-muted">
                 {error}
               </div>
             ) : (
-              <div className="relative isolate grid gap-3.5">
-                <DashboardRangeSyncOverlay visible={refreshing} />
-                {metrics.some((metric) => visibility[metric.id]) && (
-                  <section aria-label="用量指标" className="grid grid-cols-2 gap-2.5">
-                    {metrics
-                      .filter((metric) => visibility[metric.id])
-                      .map((metric) => (
+              <div className="panel-fade-in relative isolate grid gap-3.5">
+                {metrics.some((metric) => visibility[metric.id]) && (() => {
+                  const visibleMetrics = metrics.filter(
+                    (metric) => visibility[metric.id],
+                  );
+                  const reserveCaption = visibleMetrics.some(
+                    (metric) => metric.caption != null,
+                  );
+
+                  return (
+                    <section aria-label="用量指标" className="grid grid-cols-2 gap-2.5">
+                      {visibleMetrics.map((metric) => (
                         <Card
                           key={metric.label}
-                          className="h-[5.5rem] min-h-[5.5rem] min-w-0 overflow-hidden rounded-2xl p-3"
+                          className={cn(
+                            'h-full min-w-0 overflow-hidden rounded-2xl px-3.5 py-2.5',
+                            reserveCaption ? 'min-h-[5.5rem]' : 'min-h-[4.5rem]',
+                          )}
                         >
-                          <Card.Content className="grid h-full grid-rows-[1.25rem_1fr] content-start gap-3 p-0">
+                          <Card.Content className="flex h-full flex-col gap-1.5 p-0">
                             <div className="flex h-5 min-w-0 items-center justify-between gap-2">
                               <p className="min-w-0 truncate text-xs font-medium leading-5 text-muted">
                                 {metric.label}
@@ -585,24 +638,41 @@ export function TrayPopoverView() {
                                 ) : null}
                               </div>
                             </div>
-                            <div className="grid grid-cols-[minmax(0,1fr)_64px] items-end gap-2">
-                              <AnimatedMetricValue
-                                exactFormat={metric.exactFormat}
-                                format={metric.format}
-                                label={metric.label}
-                                value={metric.value}
-                              />
+                            <div className="grid grid-cols-[minmax(0,1fr)_4rem] items-end gap-2">
+                              <div className="flex min-w-0 flex-col gap-0.5">
+                                <AnimatedMetricValue
+                                  exactFormat={metric.exactFormat}
+                                  format={metric.format}
+                                  label={metric.label}
+                                  value={metric.value}
+                                />
+                                {metric.caption ? (
+                                  <p className="truncate text-xs/4 text-muted tabular-nums">
+                                    {metric.caption}
+                                  </p>
+                                ) : null}
+                              </div>
                               <MetricSparkline
-                                isIncrease={(metric.trend?.changeValue ?? 0) >= 0}
+                                className={cn(
+                                  'pointer-events-none w-16 justify-self-end',
+                                  metric.caption ? 'h-7' : 'h-6',
+                                )}
                                 label={metric.trendLabel}
+                                smooth
+                                stroke={
+                                  (metric.trend?.changeValue ?? 0) >= 0
+                                    ? 'var(--chart-2)'
+                                    : 'var(--chart-5)'
+                                }
                                 values={metric.trendValues}
                               />
                             </div>
                           </Card.Content>
                         </Card>
                       ))}
-                  </section>
-                )}
+                    </section>
+                  );
+                })()}
 
                 {visibility.trend && (
                   <DailyUsageTrendCard
@@ -616,6 +686,7 @@ export function TrayPopoverView() {
 
                 {visibility.tools && topTools.length > 0 && (
                   <DistributionMiniCard
+                    category="工具"
                     rows={topTools}
                     title={`工具分布 Top ${topTools.length}`}
                     totalTokens={visibleSummary.totalTokens}
@@ -624,6 +695,7 @@ export function TrayPopoverView() {
 
                 {visibility.models && topModels.length > 0 && (
                   <DistributionMiniCard
+                    category="模型"
                     rows={topModels}
                     title={`模型分布 Top ${topModels.length}`}
                     totalTokens={modelProgressTotal}
@@ -676,23 +748,38 @@ function TrayLoadingSkeleton({
     visibility.inputTokens,
     visibility.outputTokens,
   ].filter(Boolean).length;
+  const placeholder = 'rounded bg-surface-secondary';
   return (
-    <div aria-label="用量数据加载中" className="grid gap-3.5" role="status">
+    <div
+      aria-label="用量数据加载中"
+      className="panel-fade-in grid gap-3.5 motion-safe:animate-pulse"
+      role="status"
+    >
       {metricCount > 0 && (
         <section aria-hidden="true" className="grid grid-cols-2 gap-2.5">
           {Array.from({ length: metricCount }, (_, index) => (
             <Card
-              className="h-[5.5rem] min-h-[5.5rem] min-w-0 overflow-hidden rounded-2xl p-3"
+              className={cn(
+                'min-w-0 overflow-hidden rounded-2xl px-3.5 py-2.5',
+                visibility.totalTokens || visibility.inputTokens
+                  ? 'min-h-[5.5rem]'
+                  : 'min-h-[4.5rem]',
+              )}
               key={index}
             >
-              <Card.Content className="grid grid-rows-[auto_auto] content-start gap-4 p-0">
-                <div className="flex items-center justify-between gap-2">
-                  <Skeleton className="h-3 w-14 rounded-md" />
-                  <Skeleton className="h-5 w-12 rounded-full" />
+              <Card.Content className="flex h-full flex-col gap-1.5 p-0">
+                <div className="flex h-5 items-center justify-between gap-2">
+                  <div className={`${placeholder} h-3.5 w-14`} />
+                  <div className={`${placeholder} h-5 w-12 rounded-full`} />
                 </div>
-                <div className="grid grid-cols-[minmax(0,1fr)_64px] items-end gap-2">
-                  <Skeleton className="h-6 w-20 rounded-md" />
-                  <Skeleton className="h-6 w-16 justify-self-end rounded-md" />
+                <div className="grid grid-cols-[minmax(0,1fr)_4rem] items-end gap-2">
+                  <div className="flex flex-col gap-1">
+                    <div className={`${placeholder} h-6 w-20`} />
+                    {visibility.totalTokens || visibility.inputTokens ? (
+                      <div className={`${placeholder} h-3.5 w-20`} />
+                    ) : null}
+                  </div>
+                  <div className={`${placeholder} h-6 w-16 justify-self-end`} />
                 </div>
               </Card.Content>
             </Card>
@@ -703,11 +790,11 @@ function TrayLoadingSkeleton({
       {visibility.trend && (
         <Card aria-hidden="true" className="overflow-hidden rounded-2xl p-3">
           <Card.Header className="flex-row items-center justify-between">
-            <Skeleton className="h-4 w-20 rounded-md" />
-            <Skeleton className="h-6 w-24 rounded-lg" />
+            <div className={`${placeholder} h-4 w-20`} />
+            <div className={`${placeholder} h-6 w-24 rounded-lg`} />
           </Card.Header>
           <Card.Content>
-            <Skeleton className="h-40 w-full rounded-xl" />
+            <div className={`${placeholder} h-40 w-full rounded-xl`} />
           </Card.Content>
         </Card>
       )}
@@ -715,20 +802,21 @@ function TrayLoadingSkeleton({
       {Array.from(
         { length: Number(visibility.tools) + Number(visibility.models) },
         (_, index) => (
-          <Card aria-hidden="true" className="rounded-2xl" key={index}>
-            <Card.Header className="pb-0">
-              <Skeleton className="h-4 w-28 rounded-md" />
-            </Card.Header>
-            <Card.Content className="space-y-3 pt-4">
-              {Array.from({ length: 3 }, (_, row) => (
-                <div
-                  className="grid grid-cols-[1fr_5rem] items-center gap-3"
-                  key={row}
-                >
-                  <Skeleton className="h-4 w-28 rounded-md" />
-                  <Skeleton className="h-4 w-16 justify-self-end rounded-md" />
-                </div>
-              ))}
+          <Card aria-hidden="true" className="rounded-2xl p-3.5" key={index}>
+            <Card.Content className="grid gap-3 p-0">
+              <div className={`${placeholder} h-4 w-24`} />
+              <div className={`${placeholder} h-2.5 w-full rounded-full`} />
+              <div className="space-y-2">
+                {Array.from({ length: 3 }, (_, row) => (
+                  <div
+                    className="flex items-center justify-between gap-3"
+                    key={row}
+                  >
+                    <div className={`${placeholder} h-4 w-28`} />
+                    <div className={`${placeholder} h-4 w-20`} />
+                  </div>
+                ))}
+              </div>
             </Card.Content>
           </Card>
         ),
@@ -764,18 +852,18 @@ function MetricTrend({
   const direction = isIncrease ? '上涨' : '下降';
   const label =
     display === 'tokens'
-      ? `${isIncrease ? '+' : '−'}${formatTokens(Math.abs(trend.changeValue))}`
+      ? formatTokens(Math.abs(trend.changeValue))
       : `${Math.abs(trend.changePct).toFixed(1)}%`;
 
   return (
     <Chip
       aria-label={`${direction} ${label}`}
-      className="shrink-0"
+      className="h-5 shrink-0 gap-1 px-1.5 text-xs font-medium leading-4"
       color={isIncrease ? 'success' : 'danger'}
       size="sm"
       variant="soft"
     >
-      <span aria-hidden="true">{isIncrease ? '↑' : '↓'}</span>
+      <TrendIcon direction={isIncrease ? 'up' : 'down'} />
       <Chip.Label className="tabular-nums">{label}</Chip.Label>
     </Chip>
   );
@@ -792,12 +880,12 @@ function AnimatedMetricValue({
   label: string;
   value: number;
 }) {
-  const animatedValue = useAnimatedNumber(value);
+  const animatedValue = useAnimatedNumber(value, 1_200, value);
 
   return (
     <span
       aria-label={`${label} ${exactFormat(value)}`}
-      className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums"
+      className="block min-w-0 truncate font-[family-name:var(--font-dashboard-din)] text-[20px]/5 font-bold tracking-tight text-foreground tabular-nums"
       title={exactFormat(value)}
     >
       {format(animatedValue)}
@@ -805,129 +893,52 @@ function AnimatedMetricValue({
   );
 }
 
-/** Compact, non-interactive trend cue for metric cards. */
-function MetricSparkline({
-  isIncrease,
-  label,
-  values,
-}: {
-  isIncrease: boolean;
-  label: string;
-  values: number[];
-}) {
-  const gradientId = useId().replace(/:/g, '');
-  const points = useMemo(
-    () => values.filter((value) => Number.isFinite(value)),
-    [values],
-  );
-
-  if (points.length < 2) {
-    return (
-      <div
-        aria-hidden="true"
-        className="h-6 w-16 justify-self-end"
-      />
-    );
-  }
-
-  const width = 64;
-  const height = 24;
-  const padding = 2;
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const span = max - min || 1;
-  const stroke = isIncrease ? 'var(--chart-2)' : 'var(--chart-5)';
-  const path = points
-    .map((value, index) => {
-      const x =
-        padding +
-        (index / Math.max(points.length - 1, 1)) * (width - padding * 2);
-      const y =
-        height -
-        padding -
-        ((value - min) / span) * (height - padding * 2);
-      return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
-    })
-    .join(' ');
-
-  return (
-    <div
-      aria-label={label}
-      className="pointer-events-none h-6 w-16 justify-self-end"
-      role="img"
-    >
-      <svg
-        aria-hidden="true"
-        className="h-full w-full overflow-visible"
-        viewBox={`0 0 ${width} ${height}`}
-      >
-        <defs>
-          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor={stroke} stopOpacity={0.24} />
-            <stop offset="100%" stopColor={stroke} stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <path
-          d={`${path} L ${width - padding} ${height} L ${padding} ${height} Z`}
-          fill={`url(#${gradientId})`}
-        />
-        <path
-          d={path}
-          fill="none"
-          stroke={stroke}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.5"
-        />
-      </svg>
-    </div>
-  );
-}
-
 function DistributionMiniCard({
+  category,
   title,
   rows,
   totalTokens,
 }: {
+  category: '工具' | '模型';
   title: string;
   rows: Array<{ id: string; label: string; color: string; tokens: number; costUsd: number }>;
   totalTokens: number;
 }) {
+  const isTool = category === '工具';
+  const sumTokens = rows.reduce((sum, row) => sum + row.tokens, 0);
+  const shareTotal = Math.max(totalTokens, sumTokens);
+  const compositionRows = rows
+    .filter((row) => row.tokens > 0)
+    .map((row) => ({
+      key: row.id,
+      label: row.label,
+      count: row.tokens,
+      color: row.color,
+      icon:
+        isTool && row.label !== '其他' ? (
+          <ProviderIcon className="shrink-0" provider={row.id} size={15} />
+        ) : undefined,
+    }));
+
   return (
-    <Card className="h-fit min-w-0 self-start rounded-2xl p-3">
+    <Card className="h-fit min-w-0 self-start rounded-2xl p-3.5">
       {/* Override Card.Content flex-1 so a stretched grid cell cannot inflate empty rows. */}
-      <Card.Content className="grid flex-none! gap-2.5 p-0">
-        <p className="text-xs font-medium text-muted">{title}</p>
-        {rows.map((row) => {
-          const pct = totalTokens > 0 ? (row.tokens / totalTokens) * 100 : 0;
-          return (
-            <div
-              className="grid grid-cols-[minmax(0,132px)_minmax(0,1fr)_auto] items-center gap-x-2"
-              key={row.id}
-            >
-              <span className="truncate text-xs font-medium text-foreground">
-                {row.label}
-              </span>
-              <ProgressBar
-                aria-label={`${row.label} 占比 ${pct.toFixed(1)}%`}
-                className="w-full"
-                maxValue={100}
-                size="sm"
-                value={pct}
-              >
-                <ProgressBar.Track className="h-2 rounded-full bg-surface-secondary">
-                  <ProgressBar.Fill
-                    className="rounded-full"
-                    style={{ backgroundColor: row.color }}
-                  />
-                </ProgressBar.Track>
-              </ProgressBar>
-              <span className="text-right text-xs font-semibold tabular-nums text-foreground">
-                {formatTokens(row.tokens)}
-              </span>
-            </div>
-          );
-        })}
+      <Card.Content className="grid flex-none! gap-3 p-0">
+        <p className="text-sm font-medium text-foreground">{title}</p>
+        <CompositionBar
+          className="my-0"
+          hasShares={shareTotal > 0}
+          segments={compositionRows}
+          total={shareTotal}
+        />
+        <CompositionTable
+          ariaLabel={title}
+          categoryLabel={category}
+          hasShares={shareTotal > 0}
+          quantityLabel="Token"
+          rows={compositionRows}
+          total={shareTotal}
+        />
       </Card.Content>
     </Card>
   );

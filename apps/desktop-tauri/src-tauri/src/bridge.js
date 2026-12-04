@@ -57,6 +57,11 @@
     onRuntimeNotice: callback => subscribe('app:runtime-notice', callback),
     onShellError: callback => subscribe('app:shell-error', callback),
     resizeTrayPopover: height => invoke('tray_resize', { height }),
+    openNotchReceipt: options => invoke('notch_receipt_open', options ?? {}),
+    closeNotchReceipt: () => invoke('notch_receipt_close'),
+    getNotchReceiptState: () => invoke('notch_receipt_state'),
+    resizeNotchReceipt: height => invoke('notch_receipt_resize', { height }),
+    onNotchReceiptOpen: callback => subscribe('app:notch-receipt-open', callback),
     minimize: () => action('minimize'),
     toggleMaximize: () => action('maximize'),
     close: () => action('hide'),
@@ -96,7 +101,10 @@
     }
   }, true);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && new URLSearchParams(location.search).get('view') === 'tray-popover') void action('hide-popover');
+    if (event.key !== 'Escape') return;
+    const view = new URLSearchParams(location.search).get('view');
+    if (view === 'tray-popover') void action('hide-popover');
+    if (view === 'notch-receipt') void invoke('notch_receipt_close');
   });
   if (location.pathname === '/index.html') history.replaceState(null, '', '/dashboard' + location.search);
 })();

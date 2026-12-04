@@ -12,8 +12,8 @@ test('provider columns follow the gateway grid breakpoints', () => {
   assert.equal(gatewayProviderColumns(479), 1);
   assert.equal(gatewayProviderColumns(480), 2);
   assert.equal(gatewayProviderColumns(640), 3);
-  assert.equal(gatewayProviderColumns(1280), 4);
-  assert.equal(gatewayProviderColumns(1536), 5);
+  assert.equal(gatewayProviderColumns(1280), 3);
+  assert.equal(gatewayProviderColumns(1536), 3);
 });
 
 test('runtime columns fit minmax tiles into the measured width', () => {

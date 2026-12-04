@@ -4,6 +4,7 @@ mod app_settings;
 mod desktop;
 mod diagnostics;
 mod native_daily;
+mod notch_receipt;
 mod pet;
 mod sidecar;
 mod supervisor;
@@ -38,14 +39,27 @@ fn validate_path(path: &str) -> bool {
         && !pathname.split('/').any(|part| part == ".." || part == ".")
 }
 
+fn validate_pet_request(method: &str, path: &str) -> bool {
+    let pathname = path.split('?').next().unwrap_or_default();
+    method == "GET"
+        && matches!(
+            pathname,
+            "/functions/tud-usage-daily" | "/functions/tud-desktop-pets/sprite"
+        )
+}
+
 #[tauri::command]
 async fn api_request(
+    window: tauri::WebviewWindow,
     request: ApiRequest,
     sidecar: State<'_, Sidecar>,
     client: State<'_, reqwest::Client>,
 ) -> Result<ApiResponse, String> {
     if !validate_path(&request.path) {
         return Err("Unsupported local API path".into());
+    }
+    if window.label() == "pet" && !validate_pet_request(&request.method, &request.path) {
+        return Err("Pet window is restricted to readonly pet endpoints".into());
     }
     let method = match request.method.as_str() {
         "GET" => reqwest::Method::GET,
@@ -99,8 +113,7 @@ fn is_association_url(url: &url::Url) -> bool {
         && url.query_pairs().any(|(key, _)| key == "login_from_client")
 }
 
-#[tauri::command]
-async fn open_external(
+pub(crate) async fn open_external_url(
     app: tauri::AppHandle,
     href: String,
     sidecar: State<'_, Sidecar>,
@@ -142,6 +155,20 @@ async fn open_external(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn open_external(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    href: String,
+    sidecar: State<'_, Sidecar>,
+    client: State<'_, reqwest::Client>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("仅主窗口可以打开外部链接".into());
+    }
+    open_external_url(app, href, sidecar, client).await
+}
+
 fn main() {
     if let Ok(engine) = std::env::var("TUD_API_ENGINE") {
         assert!(
@@ -166,7 +193,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_denylist(&["tray-popover", "pet"])
+                .with_denylist(&["tray-popover", "pet", "notch-receipt"])
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::POSITION
@@ -175,6 +202,7 @@ fn main() {
                 .build(),
         )
         .manage(tray_popover::PopoverState::default())
+        .manage(notch_receipt::NotchReceiptState::default())
         .manage(diagnostics::LoadState::default())
         .manage(desktop::DesktopState::default())
         .manage(desktop::UsageState::default())
@@ -218,7 +246,11 @@ fn main() {
             updater::update_status,
             updater::update_ack_completed,
             updater::update_check,
-            updater::update_install
+            updater::update_install,
+            notch_receipt::notch_receipt_open,
+            notch_receipt::notch_receipt_close,
+            notch_receipt::notch_receipt_state,
+            notch_receipt::notch_receipt_resize
         ])
         .on_window_event(|window, event| {
             if window.label() == "pet" {
@@ -238,6 +270,12 @@ fn main() {
                         tray_popover::hide(window.app_handle());
                     }
                     _ => {}
+                }
+            }
+            if window.label() == "notch-receipt" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    notch_receipt::hide(window.app_handle());
                 }
             }
             if window.label() == "main" {
@@ -261,12 +299,14 @@ fn main() {
             }
             updater::initialize(app.handle()).map_err(|e| std::io::Error::other(e.to_string()))?;
             desktop::install_tray(app.handle())?;
-            if !app_settings::hidden_launch(
+            let hidden = app_settings::hidden_launch(
                 std::env::args().any(|arg| arg == "--autostart"),
                 app.state::<pet::PetState>().snapshot().launch_hidden,
-            ) {
+            );
+            if !hidden {
                 desktop::create_main(app.handle())?;
             }
+            app_settings::apply_dock_visibility(app.handle(), !hidden);
             // The tray WebView is created on the first click, then released
             // after two minutes hidden. Background sync needs no renderer.
             pet::sync_window(app.handle()).map_err(std::io::Error::other)?;
@@ -293,7 +333,16 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_association_url, validate_path};
+    use super::{is_association_url, validate_path, validate_pet_request};
+
+    #[test]
+    fn pet_window_is_restricted_to_readonly_pet_endpoints() {
+        assert!(validate_pet_request("GET", "/functions/tud-usage-daily?days=7"));
+        assert!(validate_pet_request("GET", "/functions/tud-desktop-pets/sprite?id=custom"));
+        assert!(!validate_pet_request("POST", "/functions/tud-usage-daily"));
+        assert!(!validate_pet_request("GET", "/functions/tud-config"));
+        assert!(!validate_pet_request("POST", "/functions/tud-agent-router/start"));
+    }
     #[test]
     fn recognizes_dashboard_association_without_taking_electron_protocol() {
         for path in ["/aiusage", "/aiusage/", "/aiusage/dashboard"] {

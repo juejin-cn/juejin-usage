@@ -1,69 +1,62 @@
 import { useMemo, useState } from 'react';
 import { Card } from '@/components/UsageCard';
-import { Button, Modal } from '@heroui/react';
-import { Cell, Pie, PieChart } from 'recharts';
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from '@/components/ChartPrimitives';
 import { DashboardMetricTabs } from '@/components/DashboardMetricTabs';
+import { ProviderIcon } from '@/components/ProviderIcon';
 import type {
   DashboardDistributionMetric,
   DashboardDistributionRow,
 } from '@/lib/dashboard-mock-data';
-import {
-  formatDashboardMetric,
-  formatDashboardMetricCompact,
-} from '@/lib/dashboard-metric-format';
+import { formatDashboardMetric } from '@/lib/dashboard-metric-format';
+import { formatPct, formatTokensExact } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const METRICS = ['tokens', 'cost'] as const;
+const MAX_VISIBLE_ROWS = 6;
+
+interface DistributionDisplayRow {
+  id: string;
+  label: string;
+  color: string;
+  value: number;
+  isOther?: boolean;
+}
 
 export function UsageDistributionCard({
   title,
   description,
+  category,
   rows,
   className,
 }: {
   title: string;
   description: string;
+  category?: '工具' | '模型';
   rows: DashboardDistributionRow[];
   className?: string;
 }) {
   const [metric, setMetric] =
     useState<DashboardDistributionMetric>('tokens');
-  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
-  const [isAllOpen, setIsAllOpen] = useState(false);
 
-  const { chartConfig, chartRows } = useMemo(
-    () => buildDistributionView(rows, metric),
+  const categoryLabel = category ?? title.replace(/分布$/, '');
+  const isToolCategory = categoryLabel === '工具';
+
+  const displayRows = useMemo(
+    () => buildDistributionRows(rows, metric),
     [metric, rows],
   );
-
-  const visibleRows = useMemo(
-    () => chartRows.filter((row) => !hiddenIds.has(row.id)),
-    [chartRows, hiddenIds],
+  const total = useMemo(
+    () => displayRows.reduce((sum, row) => sum + row.value, 0),
+    [displayRows],
   );
-  const visibleTotal = useMemo(
-    () => visibleRows.reduce((sum, row) => sum + row.value, 0),
-    [visibleRows],
+  const barKey = useMemo(
+    () => `${metric}:${displayRows.map((row) => `${row.id}:${row.value}`).join('|')}`,
+    [displayRows, metric],
   );
-
-  const toggleRow = (id: string) => {
-    setHiddenIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
 
   return (
     <Card
       className={cn(
-        'h-full min-w-0 overflow-hidden rounded-2xl',
+        'h-full min-w-0 gap-3.5 overflow-hidden rounded-2xl',
         className,
       )}
     >
@@ -82,209 +75,157 @@ export function UsageDistributionCard({
         />
       </Card.Header>
 
-      <Card.Content className="flex flex-col sm:flex-row sm:items-center">
-        {rows.length === 0 ? (
-          <p className="w-full py-12 text-center text-sm text-muted">
-            暂无数据
+      <Card.Content className="pt-0">
+        {total <= 0 ? (
+          <p className="w-full py-10 text-center text-sm text-muted">
+            当前周期暂无{categoryLabel}用量
           </p>
         ) : (
           <>
-            <div className="relative mx-auto h-44 w-44 shrink-0 sm:mx-0">
-              <div className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center text-center">
-                <span className="text-[11px] text-muted">
-                  {metric === 'tokens' ? 'Tokens' : '费用'}
-                </span>
-                <strong className="text-lg font-semibold tracking-tight tabular-nums">
-                  {formatDashboardMetricCompact(metric, visibleTotal)}
-                </strong>
-              </div>
-
-              <ChartContainer
-                config={chartConfig}
-                className="relative z-10 h-44 w-44"
-                initialDimension={{ width: 176, height: 176 }}
-              >
-                <PieChart accessibilityLayer>
-                  <ChartTooltip
-                    allowEscapeViewBox={{ x: true, y: true }}
-                    content={
-                      <ChartTooltipContent
-                        hideLabel
-                        formatter={(value, _name, item) => (
-                          <div className="flex min-w-36 items-center justify-between gap-4">
-                            <span className="flex min-w-0 items-center gap-1.5 text-muted">
-                              <span
-                                aria-hidden="true"
-                                className="size-2 shrink-0 rounded-full"
-                                style={{
-                                  backgroundColor:
-                                    (item.payload as { fill?: string })?.fill ??
-                                    item.color,
-                                }}
-                              />
-                              {String(
-                                (item.payload as { label?: string })?.label ??
-                                  '',
-                              )}
-                            </span>
-                            <span className="font-semibold tabular-nums">
-                              {formatDashboardMetric(
-                                metric,
-                                Number(value),
-                              )}
-                            </span>
-                          </div>
-                        )}
-                      />
-                    }
-                    wrapperStyle={{ zIndex: 20, outline: 'none' }}
+            <div
+              aria-hidden="true"
+              className="mt-0 mb-3.5 h-2.5 overflow-hidden rounded-full bg-surface-secondary"
+            >
+              <div key={barKey} className="composition-bar flex h-full">
+                {displayRows.map((row) => (
+                  <span
+                    key={row.id}
+                    className="min-w-[4px] border-surface transition-[width] duration-500 ease-out not-first:border-l"
+                    style={{
+                      width: `${(row.value / total) * 100}%`,
+                      backgroundColor: row.color,
+                    }}
                   />
-                  <Pie
-                    data={visibleRows}
-                    dataKey="value"
-                    innerRadius={57}
-                    isAnimationActive={false}
-                    nameKey="label"
-                    outerRadius={80}
-                    paddingAngle={1}
-                    strokeWidth={0}
-                  >
-                    {visibleRows.map((row) => (
-                      <Cell fill={row.color} key={row.id} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ChartContainer>
+                ))}
+              </div>
             </div>
 
-            <div className="min-w-0 flex-1">
-              <DistributionRowList
-                metric={metric}
-                rows={chartRows.slice(0, 5)}
-                hiddenIds={hiddenIds}
-                visibleTotal={visibleTotal}
-                onToggle={toggleRow}
-              />
-              {chartRows.length > 5 ? (
-                <Button
-                  className="mt-2 w-full"
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => setIsAllOpen(true)}
-                >
-                  查看全部（{chartRows.length}）
-                </Button>
-              ) : null}
-            </div>
+            <table
+              aria-label={title}
+              className="w-full table-fixed text-sm/5 tabular-nums"
+            >
+              <colgroup>
+                <col />
+                <col className="w-[8ch]" />
+                <col className="w-[7ch]" />
+              </colgroup>
+              <thead className="text-muted">
+                <tr>
+                  <th scope="col" className="pb-1.5 text-left font-normal">
+                    {categoryLabel}
+                  </th>
+                  <th scope="col" className="pb-1.5 text-right font-normal">
+                    {metric === 'tokens' ? 'Token' : '费用'}
+                  </th>
+                  <th scope="col" className="pb-1.5 text-right font-normal">
+                    占比
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {displayRows.map((row, index) => (
+                  <tr key={row.id}>
+                    <th
+                      scope="row"
+                      className={cn(
+                        'pr-2 text-left font-normal',
+                        index === 0 ? 'pt-2 pb-1' : 'py-1',
+                      )}
+                    >
+                      <span
+                        className="flex min-w-0 items-center gap-1.5"
+                        title={row.label}
+                      >
+                        {isToolCategory && !row.isOther ? (
+                          <ProviderIcon provider={row.id} size={16} />
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="size-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: row.color }}
+                          />
+                        )}
+                        <span
+                          className={
+                            isToolCategory
+                              ? 'min-w-0 wrap-anywhere'
+                              : 'truncate'
+                          }
+                        >
+                          {row.label}
+                        </span>
+                      </span>
+                    </th>
+                    <td
+                      className={cn(
+                        'whitespace-nowrap text-right text-muted',
+                        index === 0 ? 'pt-2 pb-1' : 'py-1',
+                      )}
+                      title={
+                        metric === 'tokens'
+                          ? formatTokensExact(row.value)
+                          : formatDashboardMetric(metric, row.value)
+                      }
+                    >
+                      {formatDashboardMetric(metric, row.value)}
+                    </td>
+                    <td
+                      className={cn(
+                        'whitespace-nowrap text-right text-foreground',
+                        index === 0 ? 'pt-2 pb-1' : 'py-1',
+                      )}
+                    >
+                      {formatPct((row.value / total) * 100)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </>
         )}
       </Card.Content>
-
-      <Modal isOpen={isAllOpen} onOpenChange={setIsAllOpen}>
-        <Modal.Backdrop>
-          <Modal.Container size="md">
-            <Modal.Dialog>
-              <Modal.CloseTrigger aria-label="关闭" />
-              <Modal.Header>
-                <Modal.Heading>{title}</Modal.Heading>
-              </Modal.Header>
-              <Modal.Body>
-                <div className="max-h-[60vh] overflow-y-auto">
-                  <DistributionRowList
-                    metric={metric}
-                    rows={chartRows}
-                    hiddenIds={hiddenIds}
-                    visibleTotal={visibleTotal}
-                    onToggle={toggleRow}
-                  />
-                </div>
-              </Modal.Body>
-            </Modal.Dialog>
-          </Modal.Container>
-        </Modal.Backdrop>
-      </Modal>
     </Card>
   );
 }
 
-function DistributionRowList({
-  metric,
-  rows,
-  hiddenIds,
-  visibleTotal,
-  onToggle,
-}: {
-  metric: DashboardDistributionMetric;
-  rows: Array<DashboardDistributionRow & { value: number }>;
-  hiddenIds: Set<string>;
-  visibleTotal: number;
-  onToggle: (id: string) => void;
-}) {
-  return (
-    <div className="space-y-1">
-      {rows.map((row) => {
-        const hidden = hiddenIds.has(row.id);
-        const percentage =
-          visibleTotal > 0 && !hidden
-            ? (row.value / visibleTotal) * 100
-            : 0;
-
-        return (
-          <button
-            className={cn(
-              'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-md px-1 py-1.5 text-left text-xs transition-opacity',
-              hidden
-                ? 'opacity-40 text-muted'
-                : 'text-foreground hover:bg-surface-secondary',
-            )}
-            key={row.id}
-            title={hidden ? `显示 ${row.label}` : `隐藏 ${row.label}`}
-            type="button"
-            onClick={() => onToggle(row.id)}
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: hidden ? 'var(--muted)' : row.color }}
-              />
-              <span className={cn('truncate', hidden && 'line-through')}>
-                {row.label}
-              </span>
-            </div>
-            <span className="text-right font-medium tabular-nums">
-              {formatDashboardMetric(metric, row.value)}
-            </span>
-            <span className="w-11 text-right text-muted tabular-nums">
-              {hidden ? '—' : `${percentage.toFixed(1)}%`}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function buildDistributionView(
+function buildDistributionRows(
   rows: DashboardDistributionRow[],
   metric: DashboardDistributionMetric,
-) {
-  const chartRows = rows.map((row) => ({
-    ...row,
-    value: metric === 'tokens' ? row.tokens : row.costUsd,
-  }));
-  const chartConfig = Object.fromEntries(
-    chartRows.map((row) => [
-      row.id,
-      {
-        label: row.label,
-        color: row.color,
-      },
-    ]),
-  ) satisfies ChartConfig;
+): DistributionDisplayRow[] {
+  const active = rows
+    .map((row) => ({
+      id: row.id,
+      label: row.label,
+      color: row.color,
+      value: metric === 'tokens' ? row.tokens : row.costUsd,
+      isOther: row.label === '其他',
+    }))
+    .filter((row) => row.value > 0)
+    .sort((a, b) => {
+      if (a.isOther !== b.isOther) return a.isOther ? 1 : -1;
+      return b.value - a.value;
+    });
 
-  return {
-    chartConfig,
-    chartRows,
-  };
+  const nonOther = active.filter((row) => !row.isOther);
+  const existingOther = active.filter((row) => row.isOther);
+
+  if (nonOther.length <= MAX_VISIBLE_ROWS) {
+    return [...nonOther, ...existingOther];
+  }
+
+  const head = nonOther.slice(0, MAX_VISIBLE_ROWS);
+  const tail = [...nonOther.slice(MAX_VISIBLE_ROWS), ...existingOther];
+  const otherValue = tail.reduce((sum, row) => sum + row.value, 0);
+  const otherColor = tail[0]?.color ?? 'var(--chart-7)';
+
+  return [
+    ...head,
+    {
+      id: '__other__',
+      label: '其他',
+      color: otherColor,
+      value: otherValue,
+      isOther: true,
+    },
+  ];
 }

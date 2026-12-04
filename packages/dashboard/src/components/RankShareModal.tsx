@@ -163,7 +163,7 @@ export function RankShareModal({
                   </header>
 
                   <section className="mt-5" aria-label="排行榜">
-                    <div className="flex flex-wrap gap-1.5 text-[10px] font-medium text-[#5c7d9c] dark:text-[#a8c1da]">
+                    <div className="flex flex-wrap gap-1.5 text-xs font-medium text-[#5c7d9c] dark:text-[#a8c1da]">
                       <span className="max-w-32 truncate rounded-full border border-white/80 bg-white/[0.5] px-2 py-1 shadow-[inset_0_1px_0_rgb(255_255_255_/0.9)] backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.08] dark:shadow-none">
                         {toolLabel}
                       </span>
@@ -250,7 +250,7 @@ function ShareLeaderboard({
           ))}
         </ol>
       ) : (
-        <p className="mt-3 px-2 text-[11px] text-[#7892ac] dark:text-[#9bb7d2]">
+        <p className="mt-3 px-2 text-xs text-[#7892ac] dark:text-[#9bb7d2]">
           暂无排行榜数据
         </p>
       )}
@@ -273,7 +273,7 @@ function ShareLeaderboard({
       ) : null}
 
       {fallbackKind && (
-        <div className="mt-4 flex items-center justify-between rounded-xl border border-dashed border-[#b9d8ff] bg-white/[0.32] px-3 py-2.5 text-[11px] dark:border-white/15 dark:bg-white/[0.05]">
+        <div className="mt-4 flex items-center justify-between rounded-xl border border-dashed border-[#b9d8ff] bg-white/[0.32] px-3 py-2.5 text-xs dark:border-white/15 dark:bg-white/[0.05]">
           <span className="font-semibold text-[#5c7d9c] dark:text-[#a8c1da]">我的排名</span>
           <span className="font-bold text-[#334e69] dark:text-[#f1f8ff]">
             {rankShareFallbackLabel(fallbackKind)}
@@ -308,7 +308,7 @@ function ShareLeaderboardRow({
       data-current-user={isCurrentUser ? 'true' : undefined}
     >
       {isCurrentUser && (
-        <p className="mb-3 text-[10px] font-semibold tracking-[0.04em] text-[#1e80ff] dark:text-[#79b7ff]">
+        <p className="mb-3 text-xs font-semibold tracking-[0.04em] text-[#1e80ff] dark:text-[#79b7ff]">
           @{details.displayName} · 排名
         </p>
       )}
@@ -345,7 +345,7 @@ function ShareLeaderboardRow({
             {details.displayName}
           </span>
         </div>
-        <div className="flex shrink-0 items-center gap-3 text-right text-[10px] font-bold tabular-nums">
+        <div className="flex shrink-0 items-center gap-3 text-right text-xs font-bold tabular-nums">
           <span
             className="inline-flex w-auto shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#b9d8ff]/85 bg-[#e4f1ff]/80 px-2 py-1 text-[#1e80ff] shadow-[inset_0_1px_0_rgb(255_255_255_/0.82)] dark:border-[#356796] dark:bg-[#193755]/80 dark:text-[#79b7ff] dark:shadow-none"
             title={`Token：${tokens}`}
@@ -412,7 +412,7 @@ function RankShareQrCode() {
     <footer className="mt-8 flex items-center justify-between gap-3 rounded-2xl border border-white/75 bg-white/[0.52] px-3 py-2.5 shadow-[inset_0_1px_0_rgb(255_255_255_/0.9)] backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.06] dark:shadow-none">
       <div className="min-w-0 pl-1">
         <p className="text-[13px] font-semibold text-[#385775] dark:text-[#d6e8fa]">扫码查看排行榜</p>
-        <p className="mt-1 truncate text-[11px] text-[#7892ac] dark:text-[#9bb7d2]">Juejin Usage · Token 排行榜</p>
+        <p className="mt-1 truncate text-xs text-[#7892ac] dark:text-[#9bb7d2]">Juejin Usage · Token 排行榜</p>
       </div>
       <QRCodeSVG
         bgColor="#ffffff"
@@ -443,7 +443,7 @@ function MetricGlassChip({ children }: { children: React.ReactNode }) {
       size="sm"
       variant="secondary"
     >
-      <Chip.Label className="text-[10px] font-semibold leading-none">
+      <Chip.Label className="text-xs font-semibold leading-none">
         {children}
       </Chip.Label>
     </Chip>

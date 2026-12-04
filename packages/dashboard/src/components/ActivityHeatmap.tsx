@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils';
-import { Card } from '@heroui/react';
+import { Card, Tabs } from '@heroui/react';
+import { IsometricHeatmapGrid } from '@/components/IsometricHeatmapGrid';
 import {
   memo,
   useCallback,
@@ -60,6 +61,8 @@ const {
 } = ACTIVITY_HEATMAP_LAYOUT;
 /** ~full year so the grid spans like BoardUI activity chart. */
 const HEATMAP_WEEKS = 52;
+const EMPTY_MODELS: ModelBreakdownRow[] = [];
+const EMPTY_TOOLS: DashboardToolUsageRow[] = [];
 const TOOLTIP_HIDE_DELAY_MS = 80;
 /** Approximate max tooltip height — flip below the cell when space above is short. */
 const TOOLTIP_FLIP_THRESHOLD_PX = 340;
@@ -86,6 +89,8 @@ interface ActivityHeatmapProps {
   hideLegend?: boolean;
   hideAxisLabels?: boolean;
   animated?: boolean;
+  /** Show a 2D / 3D (GitHub isometric) view switcher. */
+  showViewToggle?: boolean;
   /** Controlled platform filter; `null` = 全部. */
   selectedSources?: string[] | null;
   onSelectedSourcesChange?: (next: string[] | null) => void;
@@ -114,19 +119,34 @@ function useResponsiveHeatmap(maxWeeks: number, showWeekdays: boolean, edgePaddi
     const el = containerRef.current;
     if (!el || maxWeeks <= 0) return;
 
-    const update = () => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let rafId = 0;
+
+    const apply = () => {
       const next = getActivityHeatmapLayout(el.clientWidth, maxWeeks, showWeekdays, edgePadding);
-      setVisibleWeeks(next.visibleWeeks);
-      setCellSize(next.cellSize);
+      setVisibleWeeks((prev) => (prev === next.visibleWeeks ? prev : next.visibleWeeks));
+      setCellSize((prev) => (prev === next.cellSize ? prev : next.cellSize));
     };
 
-    update();
-    const ro = new ResizeObserver(update);
+    const schedule = () => {
+      if (timer != null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          apply();
+        });
+      }, 80);
+    };
+
+    apply();
+    const ro = new ResizeObserver(schedule);
     ro.observe(el);
-    window.addEventListener('resize', update);
     return () => {
       ro.disconnect();
-      window.removeEventListener('resize', update);
+      if (timer != null) clearTimeout(timer);
+      if (rafId) cancelAnimationFrame(rafId);
     };
   }, [maxWeeks, showWeekdays, edgePadding]);
 
@@ -148,7 +168,7 @@ function HeatmapTooltipContent({
     <div className="grid min-w-0 gap-2 text-xs">
       <div className="flex items-center justify-between gap-4">
         <span className="font-medium text-foreground">{cell.day}</span>
-        <span className="text-[10px] text-muted">等级 {cell.level}</span>
+        <span className="text-xs text-muted">等级 {cell.level}</span>
       </div>
       <div className="flex items-center gap-2">
         <span
@@ -167,7 +187,7 @@ function HeatmapTooltipContent({
 
       {shown.length > 0 ? (
         <div className="grid gap-2">
-          <span className="text-[10px] font-medium text-muted">模型明细</span>
+          <span className="text-xs font-medium text-muted">模型明细</span>
           {shown.map(({ key, name, source, val }) => {
             const total = cell.value || 1;
             const pct = Math.round((val / total) * 100);
@@ -335,14 +355,15 @@ interface TooltipAnchor {
 
 export function ActivityHeatmap({
   days,
-  models = [],
-  toolRows = [],
+  models = EMPTY_MODELS,
+  toolRows = EMPTY_TOOLS,
   embedded = false,
   edgePadding = EDGE_PADDING,
   hidePlatformFilter = false,
   hideLegend = false,
   hideAxisLabels = false,
   animated = false,
+  showViewToggle = false,
   selectedSources: selectedSourcesProp,
   onSelectedSourcesChange,
   selectedDate = null,
@@ -356,6 +377,7 @@ export function ActivityHeatmap({
   const tauriDesktop = Boolean(getTauriDesktopBridge());
   const theme = useContext(ResolvedThemeContext);
   /** Uncontrolled fallback when parent does not own the filter. */
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [internalSources, setInternalSources] = useState<string[] | null>(
     null,
   );
@@ -464,7 +486,7 @@ export function ActivityHeatmap({
   );
 
   const showTooltipFor = useCallback(
-    (target: HTMLElement) => {
+    (target: HTMLElement | SVGElement) => {
       const day = target.dataset.day;
       const weekIndex = Number(target.dataset.weekIndex);
       const dayIndex = Number(target.dataset.dayIndex);
@@ -499,12 +521,12 @@ export function ActivityHeatmap({
   }, [animated, updateTooltip]);
 
   const handleGridPointerOver = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      const target = (event.target as HTMLElement).closest<HTMLElement>(
+    (event: ReactPointerEvent<HTMLElement | SVGElement>) => {
+      const target = (event.target as Element).closest<HTMLElement | SVGElement>(
         '[data-day]',
       );
       if (!target) return;
-      if (animated && event.pointerType !== 'touch') {
+      if (animated && event.pointerType !== 'touch' && event.currentTarget instanceof HTMLElement) {
         event.currentTarget.style.setProperty('--hover-week', target.dataset.weekIndex!);
         event.currentTarget.style.setProperty('--hover-day', target.dataset.dayIndex!);
       }
@@ -514,8 +536,8 @@ export function ActivityHeatmap({
   );
 
   const handleGridFocus = useCallback(
-    (event: ReactFocusEvent<HTMLDivElement>) => {
-      const target = (event.target as HTMLElement).closest<HTMLElement>(
+    (event: ReactFocusEvent<HTMLElement | SVGElement>) => {
+      const target = (event.target as Element).closest<HTMLElement | SVGElement>(
         '[data-day]',
       );
       if (target) showTooltipFor(target);
@@ -639,10 +661,23 @@ export function ActivityHeatmap({
         </div>
       ) : (
         <>
+      {viewMode === '3d' ? (
+        <IsometricHeatmapGrid
+          heatmapColors={heatmapColors}
+          monthMarkers={monthMarkers}
+          onBlur={scheduleHideTooltip}
+          onFocus={handleGridFocus}
+          onPointerLeave={scheduleHideTooltip}
+          onPointerOver={handleGridPointerOver}
+          onSelectDate={onSelectDate}
+          selectedDate={selectedDate}
+          visible={visible}
+        />
+      ) : (
       <div className="w-full overflow-hidden" style={{ padding: edgePadding }}>
         <div className="w-full min-w-0">
             {!hideAxisLabels && <div
-              className="mb-1.5 text-[10px] font-medium text-muted"
+              className="mb-1.5 text-xs font-medium text-muted"
               style={{
                 display: 'grid',
                 gridTemplateColumns: weekColTemplate,
@@ -672,7 +707,7 @@ export function ActivityHeatmap({
               }}
             >
               {!hideAxisLabels && <div
-                className="pr-1 text-[10px] font-medium text-muted"
+                className="pr-1 text-xs font-medium text-muted"
                 style={{
                   display: 'grid',
                   gridTemplateRows: `repeat(7, ${cellSize}px)`,
@@ -700,29 +735,62 @@ export function ActivityHeatmap({
             </div>
         </div>
       </div>
+      )}
 
-      {hideLegend ? null : tauriDesktop ? (
-        <div className="mt-4 flex justify-end">
-          <div aria-label="用量强度" className="flex items-center gap-1.5">
-            {heatmapColors.map((color, index) => (
-              <span key={index} aria-label={`强度 ${index}`}
-                className="size-3 rounded-[3px] border border-black/5"
-                style={{ background: color }} />
-            ))}
-          </div>
-        </div>
-      ) : (
+      {hideLegend && !showViewToggle ? null : (
         <div className="mt-3 flex items-center justify-between gap-2">
-          <span className="text-[10px] font-medium text-muted">{getTimezoneLabel()}</span>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-muted">少</span>
-            <div className="flex gap-1">
+          <div className="flex items-center gap-3">
+            {showViewToggle ? (
+              <Tabs
+                aria-label="热力图视图切换"
+                className="w-fit shrink-0 text-center"
+                selectedKey={viewMode}
+                onSelectionChange={(key) => {
+                  updateTooltip(null);
+                  setViewMode(String(key) as '2d' | '3d');
+                }}
+              >
+                <Tabs.ListContainer>
+                  <Tabs.List
+                    aria-label="热力图视图切换"
+                    className="w-fit *:h-6 *:w-fit *:px-2.5 *:text-xs *:font-normal *:data-[selected=true]:text-accent-foreground"
+                  >
+                    <Tabs.Tab id="2d">
+                      <span className="text-xs font-normal">2D</span>
+                      <Tabs.Indicator className="bg-accent" />
+                    </Tabs.Tab>
+                    <Tabs.Tab id="3d">
+                      <span className="text-xs font-normal">3D</span>
+                      <Tabs.Indicator className="bg-accent" />
+                    </Tabs.Tab>
+                  </Tabs.List>
+                </Tabs.ListContainer>
+              </Tabs>
+            ) : null}
+            {!hideLegend && !tauriDesktop ? (
+              <span className="text-xs font-medium text-muted">{getTimezoneLabel()}</span>
+            ) : null}
+          </div>
+
+          {hideLegend ? null : tauriDesktop ? (
+            <div aria-label="用量强度" className="flex items-center gap-1.5">
               {heatmapColors.map((color, index) => (
-                <span key={index} className="size-3 rounded-[2px]" style={{ background: color }} />
+                <span key={index} aria-label={`强度 ${index}`}
+                  className="size-3 rounded-[3px] border border-black/5"
+                  style={{ background: color }} />
               ))}
             </div>
-            <span className="text-[10px] text-muted">多</span>
-          </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted">少</span>
+              <div className="flex gap-1">
+                {heatmapColors.map((color, index) => (
+                  <span key={index} className="size-3 rounded-[2px]" style={{ background: color }} />
+                ))}
+              </div>
+              <span className="text-xs text-muted">多</span>
+            </div>
+          )}
         </div>
       )}
 

@@ -48,7 +48,7 @@ export function GatewayRuntimeModal(props: Props) {
                 >
                   <ProviderIcon provider={icon} size={18} />
                   <span className="min-w-0 flex-1 whitespace-normal leading-snug">{id === 'claude' ? 'Claude Code' : entry.name}</span>
-                  <span className="shrink-0 text-[11px] text-muted">{availability}</span>
+                  <span className="shrink-0 text-xs text-muted">{availability}</span>
                 </Button>;
               })}
             </div>

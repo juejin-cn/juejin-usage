@@ -16,6 +16,7 @@ pub struct Preferences {
     pub sync_feedback_duration_sec: u64,
     pub launch_hidden: bool,
     pub open_at_login: bool,
+    pub dock_mode: String,
     pub selected_pet_id: String,
     pub notifications_enabled: bool,
     pub show_tray_usage: bool,
@@ -34,6 +35,7 @@ impl Default for Preferences {
             sync_feedback_duration_sec: 3,
             launch_hidden: true,
             open_at_login: true,
+            dock_mode: "window".into(),
             selected_pet_id: "hawking".into(),
             notifications_enabled: false,
             show_tray_usage: false,
@@ -71,6 +73,9 @@ impl PetState {
                 }
                 if !matches!(prefs.tray_usage_mode.as_str(), "both" | "tokens" | "cost") {
                     prefs.tray_usage_mode = defaults.tray_usage_mode;
+                }
+                if !matches!(prefs.dock_mode.as_str(), "hide" | "window" | "show") {
+                    prefs.dock_mode = defaults.dock_mode;
                 }
                 *self.prefs.lock().unwrap() = prefs;
             }
@@ -176,9 +181,17 @@ pub fn sync_window(app: &tauri::AppHandle) -> Result<(), String> {
         window.show().map_err(|e| e.to_string())?;
         #[cfg(target_os = "macos")]
         {
-            let pet_window = window.clone();
+            let handle = app.clone();
             app.run_on_main_thread(move || {
+                // Re-resolve the live window on the main thread so a rapid close
+                // cannot race with the raw NSWindow pointer.
+                let Some(pet_window) = handle.get_webview_window("pet") else {
+                    return;
+                };
                 if let Ok(raw) = pet_window.ns_window() {
+                    if raw.is_null() {
+                        return;
+                    }
                     // Tauri owns the live NSWindow. Access stays on AppKit's main thread.
                     let native = unsafe { &*(raw as *const objc2_app_kit::NSWindow) };
                     // Keep AppKit from caching a rectangular shadow around the
@@ -364,7 +377,14 @@ fn apply_changes(p: &mut Preferences, c: &PetChanges) -> Result<(), String> {
     Ok(())
 }
 #[tauri::command]
-pub async fn pet_set(app: tauri::AppHandle, changes: PetChanges) -> Result<Preferences, String> {
+pub async fn pet_set(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    changes: PetChanges,
+) -> Result<Preferences, String> {
+    if window.label() != "main" {
+        return Err("仅主窗口可以修改桌宠与托盘偏好".into());
+    }
     if let Some(id) = &changes.selected_pet_id {
         if !valid_id(id) {
             return Err("宠物 ID 无效".into());

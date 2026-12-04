@@ -1,5 +1,5 @@
 import { createPetPreferenceSaver, type PetPreferenceChanges } from '@/lib/pet-preference-saver';
-import { Button, Checkbox, Description, Label, ListBox, NumberField, Select, Slider } from '@heroui/react';
+import { Button, Label, ListBox, NumberField, Select, Slider, Surface, Switch } from '@heroui/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
 import { StatusBanner } from './StatusBanner';
@@ -265,163 +265,187 @@ function PetSettingsPanel({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {(error ?? catalogError) && (
         <StatusBanner tone="error" title={error ?? catalogError ?? ''} />
       )}
-      <div className="min-w-0">
-        <p className="mb-3 text-sm text-muted">
-          显示悬浮宠物。拖动可移动位置，右键可打开菜单。
-        </p>
-        <Checkbox
-          id="desktop-pet-enabled"
-          isDisabled={loading}
-          isSelected={enabled}
-          onChange={(checked) => {
-            void onChange(checked);
-          }}
-        >
-          <Checkbox.Content>
-            <Checkbox.Control>
-              <Checkbox.Indicator />
-            </Checkbox.Control>
-            显示桌面宠物
-          </Checkbox.Content>
-        </Checkbox>
-        <div className="mt-5 flex flex-col gap-5 px-4 pb-1">
-          <Select
-            aria-label="选择桌面宠物"
-            isDisabled={petControlsDisabled}
-            isOpen={petMenuOpen}
-            value={selectedPetId}
-            variant="secondary"
-            onChange={onSelectedPetChange}
-            onOpenChange={(open) => {
-              if (!open && keepPetMenuOpen.current) return;
-              setPetMenuOpen(open);
-            }}
-          >
-            <Label>宠物形象</Label>
-            <Select.Trigger>
-              <span className="flex min-w-0 flex-1 items-center gap-2">
-                <PetSelectPreview petId={selectedPetId} />
-                {/* textValue only — default Value clones the whole ListBox.Item (incl. preview). */}
-                <Select.Value>
-                  {({ selectedText }) => selectedText}
-                </Select.Value>
-              </span>
-              <Select.Indicator />
-            </Select.Trigger>
-            <Select.Popover
-              shouldCloseOnInteractOutside={() => !keepPetMenuOpen.current}
+
+      {/* 基础与形象 */}
+      <Surface className="rounded-xl p-4" variant="secondary">
+        <h3 className="mb-3 text-sm font-medium text-foreground">基础与形象</h3>
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <span className="text-sm text-foreground">显示桌面宠物</span>
+              <p className="mt-0.5 text-xs text-muted">
+                拖动可移动位置，右键可打开菜单
+              </p>
+            </div>
+            <Switch
+              aria-label="显示桌面宠物"
+              id="desktop-pet-enabled"
+              isDisabled={loading}
+              isSelected={enabled}
+              size="sm"
+              onChange={(checked) => {
+                void onChange(checked);
+              }}
             >
-              <ListBox aria-label="桌面宠物列表">
-                {selectablePets.map((pet) => (
-                  <ListBox.Item
-                    id={pet.id}
-                    key={pet.id}
-                    textValue={pet.displayName}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <PetSelectPreview petId={pet.id} />
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <span>{pet.displayName}</span>
-                        <span className="text-xs text-muted">
-                          {pet.description}
-                        </span>
-                      </div>
-                    </div>
-                    <ListBox.ItemIndicator />
-                  </ListBox.Item>
-                ))}
-                {invalidPets.map((pet) => {
-                  const label = `${pet.directory} 无效：${pet.reason}`;
-                  return (
+              <Switch.Content>
+                <Switch.Control className="ring-1 ring-inset ring-border/70">
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm text-foreground">宠物形象</span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  className="h-7 min-h-7 bg-surface px-2.5 text-xs"
+                  isDisabled={refreshingPets}
+                  size="sm"
+                  variant="outline"
+                  onPress={() => {
+                    onRefreshPets();
+                  }}
+                >
+                  刷新
+                </Button>
+                <Button
+                  className="h-7 min-h-7 bg-surface px-2.5 text-xs"
+                  size="sm"
+                  variant="outline"
+                  onPress={() => {
+                    void openPetDirectory();
+                  }}
+                >
+                  打开目录
+                </Button>
+                <Button
+                  className="h-7 min-h-7 bg-surface px-2.5 text-xs"
+                  size="sm"
+                  variant="outline"
+                  onPress={() => {
+                    void openPetDocs();
+                  }}
+                >
+                  自定义指南
+                </Button>
+              </div>
+            </div>
+            <Select
+              aria-label="选择桌面宠物"
+              isDisabled={petControlsDisabled}
+              isOpen={petMenuOpen}
+              value={selectedPetId}
+              variant="primary"
+              onChange={onSelectedPetChange}
+              onOpenChange={(open) => {
+                if (!open && keepPetMenuOpen.current) return;
+                setPetMenuOpen(open);
+              }}
+            >
+              <Select.Trigger>
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <PetSelectPreview petId={selectedPetId} />
+                  {/* textValue only — default Value clones the whole ListBox.Item (incl. preview). */}
+                  <Select.Value>
+                    {({ selectedText }) => selectedText}
+                  </Select.Value>
+                </span>
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover
+                shouldCloseOnInteractOutside={() => !keepPetMenuOpen.current}
+              >
+                <ListBox aria-label="桌面宠物列表">
+                  {selectablePets.map((pet) => (
                     <ListBox.Item
-                      id={`invalid:${pet.directory}`}
-                      isDisabled
-                      key={`invalid:${pet.directory}`}
-                      textValue={label}
+                      id={pet.id}
+                      key={pet.id}
+                      textValue={pet.displayName}
                     >
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <span>{pet.directory} 无效</span>
-                        <span className="text-xs text-muted">{pet.reason}</span>
-                      </div>
-                    </ListBox.Item>
-                  );
-                })}
-              </ListBox>
-              {remotePets.length > 0 && (
-                <div className="mt-1 border-t border-border/50 pt-1">
-                  <p className="px-2 py-1 text-xs text-muted">社区宠物（下载后可选）</p>
-                  {remotePets.map((pet) => {
-                    const installing = installingPetId === pet.id;
-                    return (
-                      <div
-                        className="flex items-center gap-2 px-2 py-1.5 opacity-55"
-                        key={pet.id}
-                      >
-                        <PetSelectPreview
-                          petId={pet.id}
-                          spritesheetUrl={pet.previewUrl}
-                        />
-                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="truncate text-sm text-muted">
-                            {pet.displayName}
-                          </span>
-                          <span className="truncate text-xs text-muted">
-                            {pet.description || '下载后即可选用'}
+                      <div className="flex min-w-0 items-center gap-2">
+                        <PetSelectPreview petId={pet.id} />
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span>{pet.displayName}</span>
+                          <span className="text-xs text-muted">
+                            {pet.description}
                           </span>
                         </div>
-                        <Button
-                          className="shrink-0"
-                          isDisabled={installingPetId !== null || refreshingPets}
-                          isPending={installing}
-                          size="sm"
-                          variant="secondary"
-                          onPress={() => {
-                            keepPetMenuOpen.current = true;
-                            setPetMenuOpen(true);
-                            onInstallRemotePet(pet.id);
-                          }}
-                          // Keep Select focus so the popover does not dismiss on press.
-                          onMouseDown={(event) => {
-                            event.preventDefault();
-                          }}
-                        >
-                          {installing ? '下载中' : '下载'}
-                        </Button>
                       </div>
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  ))}
+                  {invalidPets.map((pet) => {
+                    const label = `${pet.directory} 无效：${pet.reason}`;
+                    return (
+                      <ListBox.Item
+                        id={`invalid:${pet.directory}`}
+                        isDisabled
+                        key={`invalid:${pet.directory}`}
+                        textValue={label}
+                      >
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span>{pet.directory} 无效</span>
+                          <span className="text-xs text-muted">{pet.reason}</span>
+                        </div>
+                      </ListBox.Item>
                     );
                   })}
-                </div>
-              )}
-            </Select.Popover>
-          </Select>
-          <div className="flex justify-end gap-2 -mt-2">
-            <Button
-              isDisabled={refreshingPets}
-              size="sm"
-              variant="secondary"
-              onPress={() => { onRefreshPets(); }}
-            >
-              刷新
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onPress={() => { void openPetDirectory(); }}
-            >
-              打开宠物目录
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onPress={() => { void openPetDocs(); }}
-            >
-              自定义指南
-            </Button>
+                </ListBox>
+                {remotePets.length > 0 && (
+                  <div className="mt-1 pt-1">
+                    <p className="px-2 py-1 text-xs text-muted">社区宠物（下载后可选）</p>
+                    {remotePets.map((pet) => {
+                      const installing = installingPetId === pet.id;
+                      return (
+                        <div
+                          className="flex items-center gap-2 px-2 py-1.5 opacity-55"
+                          key={pet.id}
+                        >
+                          <PetSelectPreview
+                            petId={pet.id}
+                            spritesheetUrl={pet.previewUrl}
+                          />
+                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="truncate text-sm text-muted">
+                              {pet.displayName}
+                            </span>
+                            <span className="truncate text-xs text-muted">
+                              {pet.description || '下载后即可选用'}
+                            </span>
+                          </div>
+                          <Button
+                            className="shrink-0"
+                            isDisabled={installingPetId !== null || refreshingPets}
+                            isPending={installing}
+                            size="sm"
+                            variant="secondary"
+                            onPress={() => {
+                              keepPetMenuOpen.current = true;
+                              setPetMenuOpen(true);
+                              onInstallRemotePet(pet.id);
+                            }}
+                            // Keep Select focus so the popover does not dismiss on press.
+                            onMouseDown={(event) => {
+                              event.preventDefault();
+                            }}
+                          >
+                            {installing ? '下载中' : '下载'}
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Select.Popover>
+            </Select>
           </div>
+
           <Slider
             isDisabled={petControlsDisabled}
             maxValue={75}
@@ -440,53 +464,72 @@ function PetSettingsPanel({
             step={5}
             value={scale}
           >
-            <Label>宠物大小</Label>
-            <Slider.Output>{`${scale}%`}</Slider.Output>
+            <Label className="text-sm font-normal text-foreground">宠物大小</Label>
+            <Slider.Output className="text-sm text-muted tabular-nums">{`${scale}%`}</Slider.Output>
             <Slider.Track>
               <Slider.Fill />
               <Slider.Thumb />
             </Slider.Track>
           </Slider>
-          <Checkbox
-            id="desktop-pet-auto-move-enabled"
-            isDisabled={petControlsDisabled}
-            isSelected={autoMoveEnabled}
-            onChange={(checked) => {
-              setAutoMoveEnabled(checked);
-              void savePetPreferences({ autoMoveEnabled: checked });
-            }}
-          >
-            <Checkbox.Content>
-              <Checkbox.Control>
-                <Checkbox.Indicator />
-              </Checkbox.Control>
-              自动跑动
-            </Checkbox.Content>
-          </Checkbox>
-          <NumberField
-            isDisabled={petControlsDisabled || !autoMoveEnabled}
-            maxValue={120}
-            minValue={1}
-            onChange={(value) => {
-              if (!Number.isFinite(value)) return;
-              const next = Math.min(120, Math.max(1, Math.round(value)));
-              setAutoMoveIntervalMinutes(next);
-              schedulePetPreferenceSave({ autoMoveIntervalMinutes: next });
-            }}
-            step={1}
-            value={autoMoveIntervalMinutes}
-            variant="secondary"
-          >
-            <Label>跑动间隔</Label>
-            <NumberField.Group>
-              <NumberField.DecrementButton />
-              <NumberField.Input />
-              <NumberField.IncrementButton />
-            </NumberField.Group>
-            <Description>
-              宠物空闲 {autoMoveIntervalMinutes} 分钟后，会在当前屏幕内随机自然跑动。
-            </Description>
-          </NumberField>
+        </div>
+      </Surface>
+
+      {/* 移动与动作 */}
+      <Surface className="rounded-xl p-4" variant="secondary">
+        <h3 className="mb-3 text-sm font-medium text-foreground">移动与动作</h3>
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <span className="text-sm text-foreground">自动跑动</span>
+              <p className="mt-0.5 text-xs text-muted">
+                空闲 {autoMoveIntervalMinutes} 分钟后在当前屏幕内随机自然跑动
+              </p>
+            </div>
+            <Switch
+              aria-label="自动跑动"
+              id="desktop-pet-auto-move-enabled"
+              isDisabled={petControlsDisabled}
+              isSelected={autoMoveEnabled}
+              size="sm"
+              onChange={(checked) => {
+                setAutoMoveEnabled(checked);
+                void savePetPreferences({ autoMoveEnabled: checked });
+              }}
+            >
+              <Switch.Content>
+                <Switch.Control className="ring-1 ring-inset ring-border/70">
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
+          </div>
+
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-sm text-foreground">跑动间隔（分钟）</span>
+            <NumberField
+              aria-label="跑动间隔（分钟）"
+              className="w-36 shrink-0"
+              isDisabled={petControlsDisabled || !autoMoveEnabled}
+              maxValue={120}
+              minValue={1}
+              onChange={(value) => {
+                if (!Number.isFinite(value)) return;
+                const next = Math.min(120, Math.max(1, Math.round(value)));
+                setAutoMoveIntervalMinutes(next);
+                schedulePetPreferenceSave({ autoMoveIntervalMinutes: next });
+              }}
+              step={1}
+              value={autoMoveIntervalMinutes}
+              variant="primary"
+            >
+              <NumberField.Group className="h-8">
+                <NumberField.DecrementButton />
+                <NumberField.Input className="text-center text-sm tabular-nums" />
+                <NumberField.IncrementButton />
+              </NumberField.Group>
+            </NumberField>
+          </div>
+
           <Slider
             isDisabled={petControlsDisabled}
             maxValue={320}
@@ -507,55 +550,73 @@ function PetSettingsPanel({
             step={10}
             value={frameIntervalMs}
           >
-            <Label>动作速度</Label>
-            <Slider.Output>{`${frameIntervalMs} ms / 帧`}</Slider.Output>
+            <Label className="text-sm font-normal text-foreground">动作速度</Label>
+            <Slider.Output className="text-sm text-muted tabular-nums">{`${frameIntervalMs} ms / 帧`}</Slider.Output>
             <Slider.Track>
               <Slider.Fill />
               <Slider.Thumb />
             </Slider.Track>
           </Slider>
-          <Checkbox
-            id="desktop-pet-sync-feedback-enabled"
-            isDisabled={petControlsDisabled}
-            isSelected={syncFeedbackEnabled}
-            onChange={(checked) => {
-              setSyncFeedbackEnabled(checked);
-              void savePetPreferences({ syncFeedbackEnabled: checked });
-            }}
-          >
-            <Checkbox.Content>
-              <Checkbox.Control>
-                <Checkbox.Indicator />
-              </Checkbox.Control>
-              同步后提示 Token 增量
-            </Checkbox.Content>
-          </Checkbox>
-          <NumberField
-            isDisabled={petControlsDisabled || !syncFeedbackEnabled}
-            maxValue={10}
-            minValue={1}
-            onChange={(value) => {
-              if (!Number.isFinite(value)) return;
-              const next = Math.min(10, Math.max(1, Math.round(value)));
-              setSyncFeedbackDurationSec(next);
-              schedulePetPreferenceSave({ syncFeedbackDurationSec: next });
-            }}
-            step={1}
-            value={syncFeedbackDurationSec}
-            variant="secondary"
-          >
-            <Label>提示时长</Label>
-            <NumberField.Group>
-              <NumberField.DecrementButton />
-              <NumberField.Input />
-              <NumberField.IncrementButton />
-            </NumberField.Group>
-            <Description>
-              同步到新增 Token 时，气泡展示 {syncFeedbackDurationSec} 秒后自动关闭。
-            </Description>
-          </NumberField>
         </div>
-      </div>
+      </Surface>
+
+      {/* 同步反馈 */}
+      <Surface className="rounded-xl p-4" variant="secondary">
+        <h3 className="mb-3 text-sm font-medium text-foreground">同步反馈</h3>
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <span className="text-sm text-foreground">同步后提示 Token 增量</span>
+              <p className="mt-0.5 text-xs text-muted">
+                同步到新增 Token 时，气泡展示 {syncFeedbackDurationSec} 秒后自动关闭
+              </p>
+            </div>
+            <Switch
+              aria-label="同步后提示 Token 增量"
+              id="desktop-pet-sync-feedback-enabled"
+              isDisabled={petControlsDisabled}
+              isSelected={syncFeedbackEnabled}
+              size="sm"
+              onChange={(checked) => {
+                setSyncFeedbackEnabled(checked);
+                void savePetPreferences({ syncFeedbackEnabled: checked });
+              }}
+            >
+              <Switch.Content>
+                <Switch.Control className="ring-1 ring-inset ring-border/70">
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
+          </div>
+
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-sm text-foreground">提示时长（秒）</span>
+            <NumberField
+              aria-label="提示时长（秒）"
+              className="w-36 shrink-0"
+              isDisabled={petControlsDisabled || !syncFeedbackEnabled}
+              maxValue={10}
+              minValue={1}
+              onChange={(value) => {
+                if (!Number.isFinite(value)) return;
+                const next = Math.min(10, Math.max(1, Math.round(value)));
+                setSyncFeedbackDurationSec(next);
+                schedulePetPreferenceSave({ syncFeedbackDurationSec: next });
+              }}
+              step={1}
+              value={syncFeedbackDurationSec}
+              variant="primary"
+            >
+              <NumberField.Group className="h-8">
+                <NumberField.DecrementButton />
+                <NumberField.Input className="text-center text-sm tabular-nums" />
+                <NumberField.IncrementButton />
+              </NumberField.Group>
+            </NumberField>
+          </div>
+        </div>
+      </Surface>
     </div>
   );
 }

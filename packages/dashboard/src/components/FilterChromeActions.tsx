@@ -6,7 +6,7 @@ import {
   CopyPicture,
   Gear,
   LogoGithub,
-  NodesRight,
+  Printer,
 } from '@gravity-ui/icons';
 import { Button, Tooltip } from '@heroui/react';
 import { useNavigate } from '@tanstack/react-router';
@@ -19,6 +19,7 @@ import { TauriUpdateAction } from '@/components/TauriUpdateAction';
 import { WeChatSupportTrigger } from '@/components/WeChatSupportTrigger';
 import { useInstallGuideUi } from '@/hooks/InstallGuideUiContext';
 import { fetchConfig, isCliBackend, triggerSync } from '@/lib/api';
+import { hasAgentRouter } from '@/lib/agent-router';
 import { GITHUB_REPO_URL } from '@/lib/downloads';
 import { openJuejinLogin } from '@/lib/juejin-client-link';
 import {
@@ -27,22 +28,12 @@ import {
   OPEN_SETTINGS_EVENT,
   dispatchDataSynced,
   dispatchOpenSettings,
-  shareCurrentPage,
+  dispatchOpenShare,
 } from '@/lib/shell-events';
 import { cn } from '@/lib/utils';
 
 const linkJuejinBtn =
   'inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-[#1e80ff] px-2.5 text-[12px] font-medium text-white outline-none transition-colors hover:bg-[#1171ee] focus-visible:ring-2 focus-visible:ring-[#1e80ff]/40 disabled:pointer-events-none disabled:opacity-40 dark:bg-[#4b9cff] dark:hover:bg-[#3a8ff0]';
-const RANK_PAGE_URL = 'https://juejin.cn/aiusage/rank';
-
-function openRankPage(): void {
-  const opened = window.open(RANK_PAGE_URL, '_blank');
-  if (opened) {
-    opened.opener = null;
-    return;
-  }
-  window.location.assign(RANK_PAGE_URL);
-}
 
 function openGithubRepository(): void {
   const opened = window.open(GITHUB_REPO_URL, '_blank');
@@ -72,7 +63,7 @@ function JuejinMark({ className }: { className?: string }) {
 }
 
 /**
- * Filter-bar chrome: link / share / refresh / settings + theme toggle.
+ * Filter-bar chrome: link / refresh / settings + theme toggle.
  * Public web includes the embed-card entry; CLI also shows refresh / settings / 关联掘金.
  */
 export function FilterChromeActions() {
@@ -205,27 +196,15 @@ export function FilterChromeActions() {
         </>
       ) : null}
       {showDownloadEntry ? <WeChatSupportTrigger variant="chrome" /> : null}
-      {cliBackend ? (
-        <Button
-          className="h-8 min-h-8 shrink-0 px-2.5 text-xs font-normal"
-          onPress={openRankPage}
-          size="sm"
-          variant="tertiary"
-        >
-          排行榜
-        </Button>
-      ) : null}
       <ChromeAction
         icon={<LogoGithub className="size-4" />}
         label="GitHub 仓库"
         onPress={openGithubRepository}
       />
       <ChromeAction
-        icon={<NodesRight className="size-4" />}
-        label="分享"
-        onPress={() => {
-          void shareCurrentPage();
-        }}
+        icon={<Printer className="size-4" />}
+        label="打印小票"
+        onPress={() => dispatchOpenShare()}
       />
       {!cliBackend && (
         <ChromeAction
@@ -248,11 +227,13 @@ export function FilterChromeActions() {
               void refreshData();
             }}
           />
-          <ChromeAction
-            icon={<Gear className="size-4" />}
-            label="设置"
-            onPress={() => dispatchOpenSettings()}
-          />
+          {!hasAgentRouter() && (
+            <ChromeAction
+              icon={<Gear className="size-4" />}
+              label="设置"
+              onPress={() => dispatchOpenSettings()}
+            />
+          )}
         </>
       ) : null}
       {cliBackend && <ThemeToggle />}
