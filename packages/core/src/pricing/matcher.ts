@@ -11,6 +11,12 @@ export interface PricingData {
   alias?: Record<string, string>;
   fuzzy?: Array<{ match: string; ref: string }>;
   sourceAlias?: Record<string, Record<string, string>>;
+  /**
+   * Extra reported names to drop from the **model leaderboard** only
+   * (tier/routing placeholders and similar). Does not affect ingest, upload,
+   * or cost lookup. Overlay entries append on top of any server-side denylist.
+   */
+  rankExcludedModels?: string[];
   /** Used when exact/alias/fuzzy all miss (stacked lookup applies remote then builtin). */
   default?: ModelPricingRates;
 }

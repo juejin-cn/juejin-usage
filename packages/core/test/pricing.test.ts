@@ -506,6 +506,15 @@ test('unknown model uses builtin default rates', () => {
   assert.equal(computeRowCost(row), 1);
 });
 
+test('hy4-preview-f and hy4-flash-free resolve through bundled aliases', () => {
+  const hy4 = getModelPricing('hy4-preview-f');
+  assert.equal(hy4.input, 0.834);
+  assert.equal(hy4.output, 2.501);
+  const flash = getModelPricing('tencent/hy4-flash-free');
+  assert.equal(flash.input, 0.834);
+  assert.equal(flash.cache_read, 0.042);
+});
+
 test('overlay exact overrides builtin same key', () => {
   applyRemotePricingOverlay({
     exact: {
@@ -573,6 +582,21 @@ test('validatePricingData accepts empty exact and alias-only overlay', () => {
     alias: { foo: 'composer-1' },
   });
   assert.equal(ok.ok, true);
+});
+
+test('validatePricingData accepts empty rankExcludedModels and trims names', () => {
+  const empty = validatePricingData({ exact: {}, rankExcludedModels: [] });
+  assert.equal(empty.ok, true);
+  if (empty.ok) assert.deepEqual(empty.data.rankExcludedModels, []);
+
+  const named = validatePricingData({
+    exact: {},
+    rankExcludedModels: ['  router-bot  ', 'mystery'],
+  });
+  assert.equal(named.ok, true);
+  if (named.ok) {
+    assert.deepEqual(named.data.rankExcludedModels, ['router-bot', 'mystery']);
+  }
 });
 
 test('validatePricingData rejects bad rates', () => {
