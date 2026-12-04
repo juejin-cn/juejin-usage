@@ -21,7 +21,7 @@ pub struct Preferences {
     pub notifications_enabled: bool,
     pub show_tray_usage: bool,
     pub tray_usage_mode: String,
-    /// `stacked` = #326 default (cost over tokens, K/M/B). `compact` = number over label, 万/亿.
+    /// `stacked` = cost over tokens (K/M/B). `compact` = tokens over cost (万/亿).
     pub tray_usage_style: String,
 }
 impl Default for Preferences {

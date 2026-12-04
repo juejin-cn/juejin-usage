@@ -237,8 +237,8 @@ export function TauriAppSettings() {
                     </Select.Trigger>
                     <Select.Popover>
                       <ListBox aria-label="菜单栏用量样式列表">
-                        <ListBox.Item id="stacked" textValue="默认双行">默认双行<ListBox.ItemIndicator /></ListBox.Item>
-                        <ListBox.Item id="compact" textValue="数字在上">数字在上（万/亿）<ListBox.ItemIndicator /></ListBox.Item>
+                        <ListBox.Item id="stacked" textValue="默认：费用在上">默认：费用在上<ListBox.ItemIndicator /></ListBox.Item>
+                        <ListBox.Item id="compact" textValue="Token 在上（万/亿）">Token 在上（万/亿）<ListBox.ItemIndicator /></ListBox.Item>
                       </ListBox>
                     </Select.Popover>
                   </Select>

@@ -268,7 +268,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let usage_style_compact = CheckMenuItem::with_id(
         app,
         "usage-style-compact",
-        "数字在上",
+        "Token 在上（万/亿）",
         cfg!(target_os = "macos"),
         prefs.tray_usage_style == "compact",
         None::<&str>,
@@ -641,27 +641,21 @@ mod tests {
         assert_eq!(compact_tokens(1.25e12), "1.2T");
         assert_eq!(compact_tokens(-1.0), "0");
 
-        // Compact style: number over label + Chinese units.
+        // Compact style: same two lines, swapped order + Chinese units.
         assert_eq!(
             usage_display(&body, "both", "compact"),
             TrayUsageDisplay::Stacked {
                 top: "1500".into(),
-                bottom: "Tokens · <$0.01".into(),
+                bottom: "<$0.01".into(),
             }
         );
         assert_eq!(
             usage_display(&body, "tokens", "compact"),
-            TrayUsageDisplay::Stacked {
-                top: "1500".into(),
-                bottom: "Tokens".into(),
-            }
+            TrayUsageDisplay::Single("1500".into())
         );
         assert_eq!(
             usage_display(&body, "cost", "compact"),
-            TrayUsageDisplay::Stacked {
-                top: "<$0.01".into(),
-                bottom: "费用".into(),
-            }
+            TrayUsageDisplay::Single("<$0.01".into())
         );
         assert_eq!(
             usage_display(
@@ -671,7 +665,7 @@ mod tests {
             ),
             TrayUsageDisplay::Stacked {
                 top: "2亿".into(),
-                bottom: "Tokens · $1.20".into(),
+                bottom: "$1.20".into(),
             }
         );
         assert_eq!(compact_tokens_zh(12_345.0), "1.2万");
@@ -756,32 +750,23 @@ fn format_usage_cost(cost: f64) -> String {
     }
 }
 
-/// `stacked` keeps the #326 default. `compact` puts the number above a unit label
-/// and folds tokens with 万/亿.
+/// `stacked` keeps the #326 default (cost over tokens, K/M/B).
+/// `compact` only swaps the vertical order and folds tokens with 万/亿 — no extra labels.
 fn usage_display(body: &serde_json::Value, mode: &str, style: &str) -> TrayUsageDisplay {
     let cost = format_usage_cost(body["todayCostUsd"].as_f64().unwrap_or(0.0));
-    if style == "compact" {
-        let tokens = compact_tokens_zh(body["todayTokens"].as_f64().unwrap_or(0.0));
-        return match mode {
-            "tokens" => TrayUsageDisplay::Stacked {
-                top: tokens,
-                bottom: "Tokens".into(),
-            },
-            "cost" => TrayUsageDisplay::Stacked {
-                top: cost,
-                bottom: "费用".into(),
-            },
-            _ => TrayUsageDisplay::Stacked {
-                top: tokens,
-                bottom: format!("Tokens · {cost}"),
-            },
-        };
-    }
-
-    let tokens = compact_tokens(body["todayTokens"].as_f64().unwrap_or(0.0));
+    let compact = style == "compact";
+    let tokens = if compact {
+        compact_tokens_zh(body["todayTokens"].as_f64().unwrap_or(0.0))
+    } else {
+        compact_tokens(body["todayTokens"].as_f64().unwrap_or(0.0))
+    };
     match mode {
         "tokens" => TrayUsageDisplay::Single(tokens),
         "cost" => TrayUsageDisplay::Single(cost),
+        _ if compact => TrayUsageDisplay::Stacked {
+            top: tokens,
+            bottom: cost,
+        },
         _ => TrayUsageDisplay::Stacked {
             top: cost,
             bottom: tokens,
