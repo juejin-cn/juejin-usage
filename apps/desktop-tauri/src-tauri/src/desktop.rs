@@ -572,17 +572,33 @@ mod tests {
         assert_eq!(
             usage_display(&body, "both"),
             TrayUsageDisplay::Stacked {
-                top: "<$0.01".into(),
-                bottom: "1.5K".into(),
+                top: "1500".into(),
+                bottom: "Tokens · <$0.01".into(),
             }
         );
         assert_eq!(
             usage_display(&body, "tokens"),
-            TrayUsageDisplay::Single("1.5K".into())
+            TrayUsageDisplay::Stacked {
+                top: "1500".into(),
+                bottom: "Tokens".into(),
+            }
         );
         assert_eq!(
             usage_display(&body, "cost"),
-            TrayUsageDisplay::Single("<$0.01".into())
+            TrayUsageDisplay::Stacked {
+                top: "<$0.01".into(),
+                bottom: "费用".into(),
+            }
+        );
+        assert_eq!(
+            usage_display(
+                &serde_json::json!({"todayTokens": 200_000_000, "todayCostUsd": 1.2}),
+                "both"
+            ),
+            TrayUsageDisplay::Stacked {
+                top: "2亿".into(),
+                bottom: "Tokens · $1.20".into(),
+            }
         );
         assert_eq!(
             usage_display(
@@ -590,13 +606,16 @@ mod tests {
                 "both"
             ),
             TrayUsageDisplay::Stacked {
-                top: "$0.00".into(),
-                bottom: "0".into(),
+                top: "0".into(),
+                bottom: "Tokens · $0.00".into(),
             }
         );
-        assert_eq!(compact_tokens(1e6), "1M");
-        assert_eq!(compact_tokens(3.9e9), "3.9B");
-        assert_eq!(compact_tokens(1.25e12), "1.2T");
+        assert_eq!(compact_tokens(1_500.0), "1500");
+        assert_eq!(compact_tokens(12_345.0), "1.2万");
+        assert_eq!(compact_tokens(24_000.0), "2.4万");
+        assert_eq!(compact_tokens(99_999_999.0), "1亿");
+        assert_eq!(compact_tokens(200_000_000.0), "2亿");
+        assert_eq!(compact_tokens(1.2e12), "1.2万亿");
         assert_eq!(compact_tokens(-1.0), "0");
     }
 
@@ -618,22 +637,32 @@ enum TrayUsageDisplay {
     Stacked { top: String, bottom: String },
 }
 
+/// Collapse large counts into Chinese units so the capsule stays narrow.
 fn compact_tokens(tokens: f64) -> String {
     let tokens = if tokens.is_finite() {
         tokens.max(0.0)
     } else {
         0.0
     };
-    for (scale, suffix) in [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")] {
-        if tokens >= scale {
-            return format!(
-                "{}{}",
-                format!("{:.1}", tokens / scale).trim_end_matches(".0"),
-                suffix
-            );
-        }
+    let (mut value, mut unit) = if tokens >= 1e8 {
+        (tokens / 1e8, "亿")
+    } else if tokens >= 1e4 {
+        (tokens / 1e4, "万")
+    } else {
+        return format!("{tokens:.0}");
+    };
+    // 99,999,999 must read as 1亿, not 10000万.
+    value = ((value * 10.0).round()) / 10.0;
+    if value >= 10000.0 {
+        value = ((value / 10000.0) * 10.0).round() / 10.0;
+        unit = if unit == "亿" { "万亿" } else { "亿" };
     }
-    format!("{tokens:.0}")
+    let number = if value >= 1000.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.1}").trim_end_matches(".0").to_string()
+    };
+    format!("{number}{unit}")
 }
 
 fn format_usage_cost(cost: f64) -> String {
@@ -649,15 +678,24 @@ fn format_usage_cost(cost: f64) -> String {
     }
 }
 
+/// Number on top, unit below; cost joins the unit line in `both` mode.
+/// Keeps the #326 stacked PNG path for every mode so single-line titles never
+/// reclaim horizontal menu-bar space.
 fn usage_display(body: &serde_json::Value, mode: &str) -> TrayUsageDisplay {
     let tokens = compact_tokens(body["todayTokens"].as_f64().unwrap_or(0.0));
     let cost = format_usage_cost(body["todayCostUsd"].as_f64().unwrap_or(0.0));
     match mode {
-        "tokens" => TrayUsageDisplay::Single(tokens),
-        "cost" => TrayUsageDisplay::Single(cost),
-        _ => TrayUsageDisplay::Stacked {
+        "tokens" => TrayUsageDisplay::Stacked {
+            top: tokens,
+            bottom: "Tokens".into(),
+        },
+        "cost" => TrayUsageDisplay::Stacked {
             top: cost,
-            bottom: tokens,
+            bottom: "费用".into(),
+        },
+        _ => TrayUsageDisplay::Stacked {
+            top: tokens,
+            bottom: format!("Tokens · {cost}"),
         },
     }
 }
