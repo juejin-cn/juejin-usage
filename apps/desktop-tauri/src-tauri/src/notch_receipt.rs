@@ -140,8 +140,9 @@ pub fn notch_receipt_open(
     range: Option<String>,
     tools: Option<Vec<String>>,
 ) -> Result<(), String> {
-    if window.label() != "main" {
-        return Err("仅主窗口可以打开刘海小票".into());
+    // Tray popover owns the primary "print receipt" affordance; main can open it too.
+    if window.label() != "main" && window.label() != "tray-popover" {
+        return Err("仅主窗口或托盘弹层可以打开刘海小票".into());
     }
     crate::tray_popover::hide(&app);
     ensure_window(&app).map_err(|e| e.to_string())?;
