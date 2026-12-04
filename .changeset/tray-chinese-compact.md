@@ -3,4 +3,4 @@
 '@juejin-opensource/jusage-dashboard': patch
 ---
 
-macOS 菜单栏用量新增可选「Token 在上（万/亿）」样式：只对调上下行并用中文单位，默认仍为费用在上。
+macOS 菜单栏用量：可选「Token 在上」只调换上下顺序；「中文单位（万/亿）」为独立勾选项，互不影响。

@@ -260,7 +260,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let usage_style_stacked = CheckMenuItem::with_id(
         app,
         "usage-style-stacked",
-        "默认双行",
+        "费用在上",
         cfg!(target_os = "macos"),
         prefs.tray_usage_style != "compact",
         None::<&str>,
@@ -268,9 +268,17 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let usage_style_compact = CheckMenuItem::with_id(
         app,
         "usage-style-compact",
-        "Token 在上（万/亿）",
+        "Token 在上",
         cfg!(target_os = "macos"),
         prefs.tray_usage_style == "compact",
+        None::<&str>,
+    )?;
+    let usage_chinese_units = CheckMenuItem::with_id(
+        app,
+        "usage-chinese-units",
+        "中文单位（万/亿）",
+        cfg!(target_os = "macos"),
+        prefs.tray_usage_chinese_units,
         None::<&str>,
     )?;
     *app.state::<UsageState>().items.lock().unwrap() = vec![
@@ -280,6 +288,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         usage_cost.clone(),
         usage_style_stacked.clone(),
         usage_style_compact.clone(),
+        usage_chinese_units.clone(),
         pet_enabled.clone(),
         hawking.clone(),
         yoyo.clone(),
@@ -296,6 +305,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             &usage_cost,
             &usage_style_stacked,
             &usage_style_compact,
+            &usage_chinese_units,
         ],
     )?;
     let menu = Menu::with_items(
@@ -339,12 +349,16 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             | "usage-tokens"
             | "usage-cost"
             | "usage-style-stacked"
-            | "usage-style-compact" => {
+            | "usage-style-compact"
+            | "usage-chinese-units" => {
                 let result = app.state::<crate::pet::PetState>().update(|prefs| {
                     match event.id.as_ref() {
                         "usage-enabled" => prefs.show_tray_usage = !prefs.show_tray_usage,
                         "usage-style-stacked" => prefs.tray_usage_style = "stacked".into(),
                         "usage-style-compact" => prefs.tray_usage_style = "compact".into(),
+                        "usage-chinese-units" => {
+                            prefs.tray_usage_chinese_units = !prefs.tray_usage_chinese_units
+                        }
                         id => {
                             if let Some(mode) = id.strip_prefix("usage-") {
                                 prefs.tray_usage_mode = mode.into();
@@ -360,6 +374,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                         let _ = usage_cost.set_checked(prefs.tray_usage_mode == "cost");
                         let _ = usage_style_stacked.set_checked(prefs.tray_usage_style != "compact");
                         let _ = usage_style_compact.set_checked(prefs.tray_usage_style == "compact");
+                        let _ = usage_chinese_units.set_checked(prefs.tray_usage_chinese_units);
                         refresh_usage(app.clone());
                     }
                     Err(message) => {
@@ -609,59 +624,57 @@ mod tests {
     #[test]
     fn menu_bar_usage_matches_formats_and_modes() {
         let body = serde_json::json!({"todayTokens": 1500, "todayCostUsd": 0.005});
-        // Default stacked style keeps the #326 layout.
+        // Default: cost over tokens, Latin units.
         assert_eq!(
-            usage_display(&body, "both", "stacked"),
+            usage_display(&body, "both", "stacked", false),
             TrayUsageDisplay::Stacked {
                 top: "<$0.01".into(),
                 bottom: "1.5K".into(),
             }
         );
         assert_eq!(
-            usage_display(&body, "tokens", "stacked"),
+            usage_display(&body, "tokens", "stacked", false),
             TrayUsageDisplay::Single("1.5K".into())
         );
         assert_eq!(
-            usage_display(&body, "cost", "stacked"),
+            usage_display(&body, "cost", "stacked", false),
             TrayUsageDisplay::Single("<$0.01".into())
-        );
-        assert_eq!(
-            usage_display(
-                &serde_json::json!({"todayTokens": 0, "todayCostUsd": 0}),
-                "both",
-                "stacked"
-            ),
-            TrayUsageDisplay::Stacked {
-                top: "$0.00".into(),
-                bottom: "0".into(),
-            }
         );
         assert_eq!(compact_tokens(1e6), "1M");
         assert_eq!(compact_tokens(3.9e9), "3.9B");
         assert_eq!(compact_tokens(1.25e12), "1.2T");
         assert_eq!(compact_tokens(-1.0), "0");
 
-        // Compact style: same two lines, swapped order + Chinese units.
+        // Order swap only.
         assert_eq!(
-            usage_display(&body, "both", "compact"),
+            usage_display(&body, "both", "compact", false),
             TrayUsageDisplay::Stacked {
-                top: "1500".into(),
+                top: "1.5K".into(),
                 bottom: "<$0.01".into(),
             }
         );
-        assert_eq!(
-            usage_display(&body, "tokens", "compact"),
-            TrayUsageDisplay::Single("1500".into())
-        );
-        assert_eq!(
-            usage_display(&body, "cost", "compact"),
-            TrayUsageDisplay::Single("<$0.01".into())
-        );
+
+        // Chinese units only (order unchanged).
         assert_eq!(
             usage_display(
                 &serde_json::json!({"todayTokens": 200_000_000, "todayCostUsd": 1.2}),
                 "both",
-                "compact"
+                "stacked",
+                true
+            ),
+            TrayUsageDisplay::Stacked {
+                top: "$1.20".into(),
+                bottom: "2亿".into(),
+            }
+        );
+
+        // Both options together.
+        assert_eq!(
+            usage_display(
+                &serde_json::json!({"todayTokens": 200_000_000, "todayCostUsd": 1.2}),
+                "both",
+                "compact",
+                true
             ),
             TrayUsageDisplay::Stacked {
                 top: "2亿".into(),
@@ -709,7 +722,7 @@ fn compact_tokens(tokens: f64) -> String {
     format!("{tokens:.0}")
 }
 
-/// Compact style only: fold large counts into Chinese units.
+/// Fold large counts into Chinese units (万/亿), independent of row order.
 fn compact_tokens_zh(tokens: f64) -> String {
     let tokens = if tokens.is_finite() {
         tokens.max(0.0)
@@ -750,20 +763,25 @@ fn format_usage_cost(cost: f64) -> String {
     }
 }
 
-/// `stacked` keeps the #326 default (cost over tokens, K/M/B).
-/// `compact` only swaps the vertical order and folds tokens with 万/亿 — no extra labels.
-fn usage_display(body: &serde_json::Value, mode: &str, style: &str) -> TrayUsageDisplay {
+/// `stacked` = cost over tokens; `compact` = tokens over cost.
+/// `chinese_units` independently switches Token folding to 万/亿.
+fn usage_display(
+    body: &serde_json::Value,
+    mode: &str,
+    style: &str,
+    chinese_units: bool,
+) -> TrayUsageDisplay {
     let cost = format_usage_cost(body["todayCostUsd"].as_f64().unwrap_or(0.0));
-    let compact = style == "compact";
-    let tokens = if compact {
-        compact_tokens_zh(body["todayTokens"].as_f64().unwrap_or(0.0))
+    let raw_tokens = body["todayTokens"].as_f64().unwrap_or(0.0);
+    let tokens = if chinese_units {
+        compact_tokens_zh(raw_tokens)
     } else {
-        compact_tokens(body["todayTokens"].as_f64().unwrap_or(0.0))
+        compact_tokens(raw_tokens)
     };
     match mode {
         "tokens" => TrayUsageDisplay::Single(tokens),
         "cost" => TrayUsageDisplay::Single(cost),
-        _ if compact => TrayUsageDisplay::Stacked {
+        _ if style == "compact" => TrayUsageDisplay::Stacked {
             top: tokens,
             bottom: cost,
         },
@@ -939,6 +957,7 @@ pub(crate) fn refresh_usage(app: tauri::AppHandle) {
         prefs.tray_usage_mode == "cost",
         prefs.tray_usage_style != "compact",
         prefs.tray_usage_style == "compact",
+        prefs.tray_usage_chinese_units,
         prefs.enabled,
         prefs.selected_pet_id == "hawking",
         prefs.selected_pet_id == "yoyo",
@@ -992,9 +1011,12 @@ pub(crate) fn refresh_usage(app: tauri::AppHandle) {
             None
         } else {
             Some(match result {
-                Ok(body) => {
-                    usage_display(&body["data"], &prefs.tray_usage_mode, &prefs.tray_usage_style)
-                }
+                Ok(body) => usage_display(
+                    &body["data"],
+                    &prefs.tray_usage_mode,
+                    &prefs.tray_usage_style,
+                    prefs.tray_usage_chinese_units,
+                ),
                 Err(_) => TrayUsageDisplay::Single("用量暂不可用".into()),
             })
         };

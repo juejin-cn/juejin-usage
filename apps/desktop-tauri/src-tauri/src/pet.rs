@@ -21,8 +21,10 @@ pub struct Preferences {
     pub notifications_enabled: bool,
     pub show_tray_usage: bool,
     pub tray_usage_mode: String,
-    /// `stacked` = cost over tokens (K/M/B). `compact` = tokens over cost (万/亿).
+    /// `stacked` = cost over tokens. `compact` = tokens over cost.
     pub tray_usage_style: String,
+    /// When true, fold tokens with 万/亿 instead of K/M/B/T.
+    pub tray_usage_chinese_units: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -43,6 +45,7 @@ impl Default for Preferences {
             show_tray_usage: false,
             tray_usage_mode: "both".into(),
             tray_usage_style: "stacked".into(),
+            tray_usage_chinese_units: false,
         }
     }
 }
@@ -332,6 +335,7 @@ pub struct PetChanges {
     show_tray_usage: Option<bool>,
     tray_usage_mode: Option<String>,
     tray_usage_style: Option<String>,
+    tray_usage_chinese_units: Option<bool>,
 }
 fn apply_changes(p: &mut Preferences, c: &PetChanges) -> Result<(), String> {
     if c.scale
@@ -356,6 +360,9 @@ fn apply_changes(p: &mut Preferences, c: &PetChanges) -> Result<(), String> {
             return Err("用量样式无效".into());
         }
         p.tray_usage_style = v.clone();
+    }
+    if let Some(v) = c.tray_usage_chinese_units {
+        p.tray_usage_chinese_units = v;
     }
     if let Some(v) = c.show_tray_usage {
         p.show_tray_usage = v;

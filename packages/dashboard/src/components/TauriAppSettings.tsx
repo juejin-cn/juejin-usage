@@ -218,9 +218,9 @@ export function TauriAppSettings() {
                   </Select>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <span className="text-sm text-muted">菜单栏用量样式</span>
+                  <span className="text-sm text-muted">菜单栏上下顺序</span>
                   <Select
-                    aria-label="菜单栏用量样式"
+                    aria-label="菜单栏上下顺序"
                     className="w-36 shrink-0"
                     isDisabled={trayDisabled}
                     value={prefs?.trayUsageStyle ?? 'stacked'}
@@ -236,12 +236,31 @@ export function TauriAppSettings() {
                       <Select.Indicator />
                     </Select.Trigger>
                     <Select.Popover>
-                      <ListBox aria-label="菜单栏用量样式列表">
-                        <ListBox.Item id="stacked" textValue="默认：费用在上">默认：费用在上<ListBox.ItemIndicator /></ListBox.Item>
-                        <ListBox.Item id="compact" textValue="Token 在上（万/亿）">Token 在上（万/亿）<ListBox.ItemIndicator /></ListBox.Item>
+                      <ListBox aria-label="菜单栏上下顺序列表">
+                        <ListBox.Item id="stacked" textValue="费用在上">费用在上<ListBox.ItemIndicator /></ListBox.Item>
+                        <ListBox.Item id="compact" textValue="Token 在上">Token 在上<ListBox.ItemIndicator /></ListBox.Item>
                       </ListBox>
                     </Select.Popover>
                   </Select>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-sm text-muted">中文单位（万/亿）</span>
+                  <Switch
+                    aria-label="中文单位（万/亿）"
+                    id="desktop-tray-chinese-units"
+                    isDisabled={trayDisabled}
+                    isSelected={prefs?.trayUsageChineseUnits ?? false}
+                    size="sm"
+                    onChange={(value) => {
+                      void updateTray({ trayUsageChineseUnits: value });
+                    }}
+                  >
+                    <Switch.Content>
+                      <Switch.Control className="ring-1 ring-inset ring-border/70">
+                        <Switch.Thumb />
+                      </Switch.Control>
+                    </Switch.Content>
+                  </Switch>
                 </div>
               </>
             )}
