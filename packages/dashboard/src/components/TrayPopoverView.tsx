@@ -443,7 +443,7 @@ export function TrayPopoverView() {
         className="tray-popover__header flex flex-col gap-2.5 px-4 py-3"
       >
         <div className="flex items-center justify-between">
-          {gatewayAvailable ? <Tabs.ListContainer className="w-fit">
+          {gatewayAvailable ? <Tabs.ListContainer className="panel-tabs-fixed w-fit">
             <Tabs.List aria-label="面板切换" className="!h-8 !min-h-8 !gap-1 !p-1">
               <Tabs.Tab id="dashboard" aria-label="用量" className="!h-6 !min-h-6 !w-10 !min-w-10 !px-0 !py-0">
                 <AlmostEqual className="size-4" aria-hidden="true" /><Tabs.Indicator />

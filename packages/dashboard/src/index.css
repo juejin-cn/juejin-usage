@@ -343,6 +343,12 @@
   cursor: pointer;
 }
 
+/* Fixed icon panel switchers never scroll; hide HeroUI overflow chevrons. */
+.panel-tabs-fixed > .tabs__list-container__scroll-prev,
+.panel-tabs-fixed > .tabs__list-container__scroll-next {
+  display: none !important;
+}
+
 /* Opacity-only panel transitions also work in the system WebKit WebView. */
 @keyframes panel-fade-in {
   from { opacity: 0; }

@@ -131,7 +131,7 @@ export function ProjectUsagePanel({
               <Switch.Control className="ring-1 ring-inset ring-border/70">
                 <Switch.Thumb />
               </Switch.Control>
-              隐藏文件名
+              隐藏项目名
             </Switch.Content>
           </Switch>
         </div>

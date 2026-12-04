@@ -137,7 +137,7 @@ export function TauriAppSettings() {
                   }
                 }}
               >
-                <Tabs.ListContainer className="w-fit">
+                <Tabs.ListContainer className="panel-tabs-fixed w-fit">
                   <Tabs.List
                     aria-label="显示程序坞"
                     className="!h-8 !min-h-8 !w-auto !gap-0.5 !p-1"

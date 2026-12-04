@@ -49,7 +49,8 @@ export function PanelTabs() {
       selectedKey={selectedKey}
       onSelectionChange={switchPanel}
     >
-      <Tabs.ListContainer className="w-fit">
+      {/* Fixed icon strip; hide HeroUI overflow chevrons that flicker on subpixel scrollWidth. */}
+      <Tabs.ListContainer className="panel-tabs-fixed w-fit">
         <Tabs.List aria-label="面板切换" className="!h-8 !min-h-8 !gap-1 !p-1">
           <Tabs.Tab id="dashboard" aria-label="用量" className="!h-6 !min-h-6 !w-10 !min-w-10 !px-0 !py-0">
             <AlmostEqual className="size-4" aria-hidden="true" />
