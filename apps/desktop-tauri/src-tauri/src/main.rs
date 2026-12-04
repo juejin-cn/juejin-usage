@@ -163,8 +163,8 @@ async fn open_external(
     sidecar: State<'_, Sidecar>,
     client: State<'_, reqwest::Client>,
 ) -> Result<(), String> {
-    if window.label() == "pet" {
-        return Err("桌宠窗口不支持打开外部链接".into());
+    if window.label() != "main" {
+        return Err("仅主窗口可以打开外部链接".into());
     }
     open_external_url(app, href, sidecar, client).await
 }
@@ -193,7 +193,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_denylist(&["tray-popover", "pet"])
+                .with_denylist(&["tray-popover", "pet", "notch-receipt"])
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::POSITION

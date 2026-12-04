@@ -101,8 +101,8 @@ pub fn startup_set(
     launch_hidden: Option<bool>,
     dock_mode: Option<String>,
 ) -> Result<StartupSettings, String> {
-    if window.label() == "pet" {
-        return Err("桌宠窗口不支持修改开机自启设置".into());
+    if window.label() != "main" {
+        return Err("仅主窗口可以修改开机自启与程序坞设置".into());
     }
     if let Some(ref mode) = dock_mode {
         if !matches!(mode.as_str(), "hide" | "window" | "show") {
@@ -165,8 +165,8 @@ pub fn clipboard_copy_image(
     window: tauri::WebviewWindow,
     data_url: String,
 ) -> Result<bool, String> {
-    if window.label() == "pet" {
-        return Err("桌宠窗口不支持写入剪贴板".into());
+    if window.label() != "main" {
+        return Err("仅主窗口可以写入剪贴板".into());
     }
     let bytes = decode_png(&data_url)?;
     let image = tauri::image::Image::from_bytes(&bytes).map_err(|_| "PNG 图片无效")?;

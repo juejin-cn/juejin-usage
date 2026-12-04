@@ -49,6 +49,7 @@ const DESKTOP_FALLBACK_POLL_MS = 120_000;
 export function useDashboardData(
   rangeDays: number,
   selectedDate?: string | null,
+  active = true,
 ) {
   const mockEnabled = isMockDataEnabled();
   const cliBackend = isCliBackend();
@@ -357,7 +358,7 @@ export function useDashboardData(
   }, [rangeDays, selectedDate, revision, mockEnabled, cliBackend, authStatus]);
 
   useEffect(() => {
-    if (!isCliBackend()) return;
+    if (!active || !isCliBackend()) return;
 
     const poll = () => {
       if (document.visibilityState === 'hidden') return;
@@ -382,7 +383,7 @@ export function useDashboardData(
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
     };
-  }, [reload]);
+  }, [active, reload]);
 
   return {
     ...state,

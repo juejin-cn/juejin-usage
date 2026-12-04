@@ -108,7 +108,7 @@ export function DashboardPage({
   const dataRange = useDeferredDashboardRange(range);
   const rangeDays = DASHBOARD_RANGE_DAYS[dataRange];
   const { data, error, loading, refreshing, reload, source } =
-    useDashboardData(rangeDays, selectedDate);
+    useDashboardData(rangeDays, selectedDate, active);
   const view = useMemo(
     () => (selectedDate ? projectDashboardForDate(data, selectedDate) : data),
     [data, selectedDate],
@@ -139,12 +139,13 @@ export function DashboardPage({
   }, [view.toolModelUsage]);
 
   useEffect(() => {
+    if (!active) return;
     const onSynced = () => {
       void reload();
     };
     window.addEventListener(DATA_SYNCED_EVENT, onSynced);
     return () => window.removeEventListener(DATA_SYNCED_EVENT, onSynced);
-  }, [reload]);
+  }, [active, reload]);
 
   const handleRangeChange = (next: DashboardRange) => {
     if (next === range) return;

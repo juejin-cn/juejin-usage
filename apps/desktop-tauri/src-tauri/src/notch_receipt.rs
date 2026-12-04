@@ -135,10 +135,14 @@ pub fn hide(app: &tauri::AppHandle) {
 #[tauri::command]
 pub fn notch_receipt_open(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     state: State<'_, NotchReceiptState>,
     range: Option<String>,
     tools: Option<Vec<String>>,
 ) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("仅主窗口可以打开刘海小票".into());
+    }
     crate::tray_popover::hide(&app);
     ensure_window(&app).map_err(|e| e.to_string())?;
     let window = app

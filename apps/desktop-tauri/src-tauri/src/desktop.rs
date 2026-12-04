@@ -45,7 +45,11 @@ fn schedule_main_cleanup(app: &tauri::AppHandle, delay: Duration) {
                 ui.state::<DesktopState>()
                     .main_cleanup_scheduled
                     .store(false, Ordering::SeqCst);
-                let hidden_at = *ui.state::<DesktopState>().main_hidden_at.lock().unwrap();
+                let hidden_at = *ui
+                    .state::<DesktopState>()
+                    .main_hidden_at
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 let Some(remaining) = main_cleanup_delay(hidden_at, Instant::now()) else {
                     return;
                 };
@@ -102,7 +106,11 @@ pub fn create_main(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 fn show_main_now(app: &tauri::AppHandle) -> tauri::Result<()> {
     crate::tray_popover::hide(app);
-    *app.state::<DesktopState>().main_hidden_at.lock().unwrap() = None;
+    *app
+        .state::<DesktopState>()
+        .main_hidden_at
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = None;
     if app.get_webview_window("main").is_none() {
         create_main(app)?;
     }
@@ -128,7 +136,11 @@ pub fn close_main(app: &tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if let Some(window) = app.get_webview_window("main") {
         window.hide().map_err(|e| e.to_string())?;
-        *app.state::<DesktopState>().main_hidden_at.lock().unwrap() = Some(Instant::now());
+        *app
+            .state::<DesktopState>()
+            .main_hidden_at
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         schedule_main_cleanup(app, MAIN_IDLE_LIFETIME);
     }
     crate::app_settings::apply_dock_visibility(app, false);

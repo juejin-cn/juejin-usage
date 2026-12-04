@@ -377,7 +377,14 @@ fn apply_changes(p: &mut Preferences, c: &PetChanges) -> Result<(), String> {
     Ok(())
 }
 #[tauri::command]
-pub async fn pet_set(app: tauri::AppHandle, changes: PetChanges) -> Result<Preferences, String> {
+pub async fn pet_set(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    changes: PetChanges,
+) -> Result<Preferences, String> {
+    if window.label() != "main" {
+        return Err("仅主窗口可以修改桌宠与托盘偏好".into());
+    }
     if let Some(id) = &changes.selected_pet_id {
         if !valid_id(id) {
             return Err("宠物 ID 无效".into());

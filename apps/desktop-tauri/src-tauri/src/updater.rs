@@ -174,8 +174,8 @@ pub async fn update_check(
     window: tauri::WebviewWindow,
     state: State<'_, UpdateState>,
 ) -> Result<Snapshot, String> {
-    if window.label() == "pet" {
-        return Err("桌宠窗口不支持检查更新".into());
+    if window.label() != "main" {
+        return Err("仅主窗口可以检查更新".into());
     }
     run_update_check(app, state).await
 }
@@ -185,8 +185,8 @@ pub async fn update_install(
     window: tauri::WebviewWindow,
     state: State<'_, UpdateState>,
 ) -> Result<(), String> {
-    if window.label() == "pet" {
-        return Err("桌宠窗口不支持安装更新".into());
+    if window.label() != "main" {
+        return Err("仅主窗口可以安装更新".into());
     }
     if !supported(&app) {
         return Err("此安装包未启用自动更新".into());
@@ -303,8 +303,8 @@ pub fn update_ack_completed(
     window: tauri::WebviewWindow,
     state: State<'_, UpdateState>,
 ) -> Result<(), String> {
-    if window.label() == "pet" {
-        return Err("桌宠窗口不支持操作更新状态".into());
+    if window.label() != "main" {
+        return Err("仅主窗口可以操作更新状态".into());
     }
     let file = app
         .path()
