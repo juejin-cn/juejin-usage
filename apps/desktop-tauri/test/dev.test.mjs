@@ -107,5 +107,5 @@ test('HMR startup waits for staged sidecar resources even when Vite is already l
   const hook = { ...base.build, ...dev.build }.beforeDevCommand;
   assert.equal(typeof hook, 'object', 'a string hook defaults to asynchronous execution');
   assert.equal(hook.wait, true, 'the sidecar must not start against files from a previous branch');
-  assert.equal(hook.script, 'pnpm prepare:app');
+  assert.equal(hook.script, 'pnpm prepare:app:dev');
 });

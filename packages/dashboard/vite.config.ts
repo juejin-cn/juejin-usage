@@ -1,8 +1,8 @@
-import { defineConfig, loadEnv, type ProxyOptions } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from 'vite';
 import react from '@vitejs/plugin-react';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import tailwindcss from '@tailwindcss/vite';
-import { readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -64,20 +64,69 @@ function buildProxy(
   return undefined;
 }
 
+/**
+ * Tauri HMR points every window (including pet) at the dashboard Vite server.
+ * Pet assets live in `apps/desktop-tauri/dist/ui` after `prepare:app:dev` / `stagePet`,
+ * so serve them here instead of falling through to the SPA "Not Found" page.
+ */
+function tauriPetDevAssets(enabled: boolean): Plugin {
+  const uiRoot = path.resolve(rootDir, '../../apps/desktop-tauri/dist/ui');
+  const mimeByExt: Record<string, string> = {
+    '.css': 'text/css; charset=utf-8',
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.webp': 'image/webp',
+    '.woff2': 'font/woff2',
+  };
+  const petPath =
+    /^\/(?:pet(?:\.html|\.js|\.css|-[\w.-]+\.(?:js|mjs|woff2))?|desktop-pet(?:\.css|-[\w.-]+\.js)?|dashboard-range\.js|pets\/[\w.-]+\.webp)$/;
+
+  return {
+    name: 'tauri-pet-dev-assets',
+    configureServer(server) {
+      if (!enabled) return;
+      server.middlewares.use((req, res, next) => {
+        const urlPath = (req.url ?? '').split('?')[0] ?? '';
+        if (!petPath.test(urlPath)) {
+          next();
+          return;
+        }
+        const filePath = path.resolve(uiRoot, `.${urlPath}`);
+        const relative = path.relative(uiRoot, filePath);
+        if (
+          relative.startsWith('..') ||
+          path.isAbsolute(relative) ||
+          !existsSync(filePath) ||
+          !statSync(filePath).isFile()
+        ) {
+          next();
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader('Content-Type', mimeByExt[path.extname(filePath)] ?? 'application/octet-stream');
+        createReadStream(filePath).pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   // loadEnv merges `.env*` under process.env (existing keys win).
   const env = loadEnv(mode, rootDir, '');
   const apiTarget = env.VITE_API_TARGET || 'cli';
   const apiBase = env.VITE_API_BASE || '';
   const devApiProxy = resolveDevApiProxy(env.DEV_API_PROXY);
+  const tauriVersion = env.VITE_TAURI_VERSION || process.env.VITE_TAURI_VERSION || '';
 
   return {
     base: pickAssetBase(env),
     define: {
-      __APP_VERSION__: JSON.stringify(env.VITE_TAURI_VERSION || pkg.version),
+      __APP_VERSION__: JSON.stringify(tauriVersion || pkg.version),
       'import.meta.env.VITE_API_BASE': JSON.stringify(apiBase),
     },
     plugins: [
+      tauriPetDevAssets(Boolean(tauriVersion)),
       tanstackRouter({
         target: 'react',
         autoCodeSplitting: true,
@@ -104,7 +153,7 @@ export default defineConfig(({ mode }) => {
       outDir: 'dist',
       // The native shell cannot open the server-only install guide or support
       // overlay. Brand icons are module imports; public contains only web assets.
-      copyPublicDir: !env.VITE_TAURI_VERSION,
+      copyPublicDir: !tauriVersion,
       emptyOutDir: true,
     },
   };
