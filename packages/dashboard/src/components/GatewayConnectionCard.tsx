@@ -129,24 +129,26 @@ export function GatewayConnectionCard({ snapshot, onRefresh, busy, onSaveNetwork
   }
   return <Card className="min-w-0 rounded-2xl" aria-label="网关配置" aria-busy={savingModels}>
     <Card.Header className="flex-row flex-wrap items-center justify-between gap-3">
-      <Card.Title>网关配置</Card.Title>
-      <Button size="sm" variant="outline" className="h-7 gap-1 rounded-full px-3 text-xs" isDisabled={!running || busy} onPress={onTest}>
-        <Zap aria-hidden="true" className="size-3.5" />测试
-      </Button>
+      <div className="flex items-center gap-2.5">
+        <Card.Title>网关配置</Card.Title>
+        <Button size="sm" variant="outline" className="h-7 gap-1 rounded-full px-2.5 text-xs" isDisabled={!running || busy} onPress={onTest}>
+          <Zap aria-hidden="true" className="size-3.5" />测试
+        </Button>
+      </div>
       <Tabs
-        className="ml-auto w-fit shrink-0 text-center"
+        className="w-fit shrink-0 text-center"
         selectedKey={protocol}
         onSelectionChange={key => setProtocol(key as Protocol)}
       >
-        <Tabs.ListContainer>
+        <Tabs.ListContainer className="panel-tabs-fixed">
           <Tabs.List
             aria-label="接入协议"
-            className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:transition-none! *:data-[selected=true]:text-accent-foreground"
+            className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:data-[selected=true]:text-accent-foreground"
           >
             {(Object.keys(apis) as Protocol[]).map(key => (
-              <Tabs.Tab className="transition-none!" id={key} key={key}>
+              <Tabs.Tab id={key} key={key}>
                 <span className="text-xs font-normal">{apis[key].label}</span>
-                <Tabs.Indicator className="bg-accent transition-none!" />
+                <Tabs.Indicator className="bg-accent" />
               </Tabs.Tab>
             ))}
           </Tabs.List>
@@ -157,9 +159,9 @@ export function GatewayConnectionCard({ snapshot, onRefresh, busy, onSaveNetwork
         {!running ? <p className="text-[13px] text-warning">网关未启动，启动后可使用以下配置。</p> : null}
         {error ? <p role="alert" className="text-[13px] text-danger">{error}</p> : null}
         <Form className="flex min-w-0 flex-col gap-4" onSubmit={event => event.preventDefault()}>
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 gap-1.5">
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <Label className="inline-flex items-center gap-1.5" htmlFor={`${fieldId}-Base-URL`}><Link aria-hidden="true" className="size-4 shrink-0" />Base URL</Label>
+              <Label className="inline-flex items-center gap-1.5" htmlFor={`${fieldId}-Base-URL`}><Link aria-hidden="true" className="size-4 shrink-0 text-muted" />Base URL</Label>
               <Switch size="sm" isSelected={lan} isDisabled={busy} onChange={value => void onSaveNetwork({ port: savedPort, lan: value })}>
                 <Switch.Content className="gap-1.5 text-xs font-normal text-muted">
                   <Switch.Control><Switch.Thumb /></Switch.Control>
@@ -167,54 +169,54 @@ export function GatewayConnectionCard({ snapshot, onRefresh, busy, onSaveNetwork
                 </Switch.Content>
               </Switch>
             </div>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <output id={`${fieldId}-Base-URL`} className="min-w-0 break-all font-mono text-sm">{baseUrl}</output>
-              <div className="flex shrink-0 items-center">
-                <Button type="button" aria-label="复制Base URL" isIconOnly size="sm" variant="ghost" onPress={() => void copy('Base URL', baseUrl)}>{copied === 'Base URL' ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}</Button>
-              </div>
-              <Popover isOpen={editingPort} onOpenChange={open => { if (!busy) { setPort(savedPort); setEditingPort(open); } }}>
-                <Button type="button" size="sm" variant="ghost" aria-label={`修改端口，当前 ${savedPort}`} isDisabled={busy}
-                  className="h-6 gap-1 rounded-full bg-default/70 px-2 text-xs font-normal text-muted hover:text-foreground">
-                  端口 <span className="font-mono tabular-nums">{savedPort}</span><Pencil aria-hidden="true" className="size-3" />
-                </Button>
-                <Popover.Content placement="bottom start" className="w-72">
-                  <Popover.Dialog className="grid gap-3 p-3 outline-none">
-                    <Popover.Heading className="text-sm font-medium">网关端口</Popover.Heading>
-                    <NumberField value={port} minValue={MIN_PORT} maxValue={MAX_PORT} step={1} isDisabled={busy} autoFocus
-                      formatOptions={{ useGrouping: false }} onChange={value => setPort(Number.isFinite(value) ? Math.round(value) : savedPort)}>
-                      <Label className="sr-only">端口</Label>
-                      <NumberField.Group><NumberField.Input className="font-mono" /></NumberField.Group>
-                      <Description className="text-xs">{MIN_PORT}–{MAX_PORT}。保存后网关自动重启，已接入的工具需改用新地址。</Description>
-                    </NumberField>
-                    <div className="flex justify-end gap-2">
-                      <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => { setPort(savedPort); setEditingPort(false); }}>取消</Button>
-                      <Button size="sm" variant="primary" isDisabled={busy || !portValid || port === savedPort} aria-busy={busy} onPress={() => void savePort()}>保存</Button>
-                    </div>
-                  </Popover.Dialog>
-                </Popover.Content>
-              </Popover>
-            </div>
-            {lan ? (lanUrls.length ? lanUrls.map(url => <div key={url} className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 select-all break-all font-mono text-sm">{url}</span>
-              <Button type="button" aria-label={`复制 ${url}`} isIconOnly size="sm" variant="ghost" className="shrink-0" onPress={() => void copy(url, url)}>{copied === url ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}</Button>
-            </div>) : <span className="text-sm text-muted">未检测到局域网地址</span>) : null}
-            <Description className="text-xs">网关地址，填入 {baseVariable}。</Description>
-          </div>
-          <div className="grid min-w-0 gap-2">
-            <Label className="inline-flex items-center gap-1.5" htmlFor={`${fieldId}-API_KEY`}><Key aria-hidden="true" className="size-4 shrink-0" />API_KEY</Label>
-            <div className="flex min-w-0 items-center gap-1">
-              <output id={`${fieldId}-API_KEY`} className="min-w-0 break-all font-mono text-sm">{!token ? (error ? '读取失败' : '正在读取…') : showToken ? token : `${token.startsWith('sk-') ? 'sk-' : ''}••••••••••••••••${token.slice(-4)}`}</output>
-              <div className="flex shrink-0 items-center">
-                <Button type="button" aria-label={showToken ? '隐藏 API_KEY' : '显示 API_KEY'} isIconOnly size="sm" variant="ghost" isDisabled={!token || resetting} onPress={() => setShowToken(value => !value)}>{showToken ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button>
-                <Button type="button" aria-label="复制 API_KEY" isIconOnly size="sm" variant="ghost" isDisabled={!token || resetting} onPress={() => void copy('API_KEY', token)}>{copied === 'API_KEY' ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}</Button>
-                <Button type="button" aria-label="重置 API_KEY" isIconOnly size="sm" variant="ghost" isDisabled={!token || resetting || !running || Boolean(snapshot?.credentialError)} aria-busy={resetting} onPress={() => void resetAccessToken()}><RotateCcw className={`size-4 ${resetting ? 'animate-spin motion-reduce:animate-none' : ''}`} /></Button>
+            <div className="flex min-h-9 min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-secondary/70 px-3 py-1.5">
+              <output key={protocol} id={`${fieldId}-Base-URL`} className="protocol-fade min-w-0 break-all font-mono text-[13px]">{baseUrl}</output>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Popover isOpen={editingPort} onOpenChange={open => { if (!busy) { setPort(savedPort); setEditingPort(open); } }}>
+                  <Button type="button" size="sm" variant="ghost" aria-label={`修改端口，当前 ${savedPort}`} isDisabled={busy}
+                    className="h-6 gap-1 rounded-full bg-surface px-2 text-xs font-normal text-muted shadow-xs transition-colors duration-150 hover:text-foreground">
+                    端口 <span className="font-mono tabular-nums">{savedPort}</span><Pencil aria-hidden="true" className="size-3" />
+                  </Button>
+                  <Popover.Content placement="bottom end" className="w-72">
+                    <Popover.Dialog className="grid gap-3 p-3 outline-none">
+                      <Popover.Heading className="text-sm font-medium">网关端口</Popover.Heading>
+                      <NumberField value={port} minValue={MIN_PORT} maxValue={MAX_PORT} step={1} isDisabled={busy} autoFocus
+                        formatOptions={{ useGrouping: false }} onChange={value => setPort(Number.isFinite(value) ? Math.round(value) : savedPort)}>
+                        <Label className="sr-only">端口</Label>
+                        <NumberField.Group><NumberField.Input className="font-mono" /></NumberField.Group>
+                        <Description className="text-xs">{MIN_PORT}–{MAX_PORT}。保存后网关自动重启，已接入的工具需改用新地址。</Description>
+                      </NumberField>
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => { setPort(savedPort); setEditingPort(false); }}>取消</Button>
+                        <Button size="sm" variant="primary" isDisabled={busy || !portValid || port === savedPort} aria-busy={busy} onPress={() => void savePort()}>保存</Button>
+                      </div>
+                    </Popover.Dialog>
+                  </Popover.Content>
+                </Popover>
+                <Button type="button" aria-label="复制Base URL" isIconOnly size="sm" variant="ghost" className="size-7 min-h-7 min-w-7" onPress={() => void copy('Base URL', baseUrl)}>{copied === 'Base URL' ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}</Button>
               </div>
             </div>
-            <Description className="text-xs">网关访问密钥，填入 {keyName}。重置后需更新工具中的密钥。</Description>
+            {lan ? (lanUrls.length ? lanUrls.map(url => <div key={url} className="flex min-h-8 min-w-0 items-center justify-between gap-2 rounded-xl bg-surface-secondary/50 px-3 py-1">
+              <span className="min-w-0 select-all break-all font-mono text-[13px]">{url}</span>
+              <Button type="button" aria-label={`复制 ${url}`} isIconOnly size="sm" variant="ghost" className="size-7 min-h-7 min-w-7 shrink-0" onPress={() => void copy(url, url)}>{copied === url ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}</Button>
+            </div>) : <span className="text-xs text-muted">未检测到局域网地址</span>) : null}
+            <Description key={protocol} className="protocol-fade text-xs">网关地址，填入 {baseVariable}。</Description>
           </div>
-          <div className="grid min-w-0 gap-3">
+          <div className="grid min-w-0 gap-1.5">
+            <Label className="inline-flex items-center gap-1.5" htmlFor={`${fieldId}-API_KEY`}><Key aria-hidden="true" className="size-4 shrink-0 text-muted" />API_KEY</Label>
+            <div className="flex min-h-9 min-w-0 items-center justify-between gap-2 rounded-xl bg-surface-secondary/70 px-3 py-1.5">
+              <output id={`${fieldId}-API_KEY`} className="min-w-0 break-all font-mono text-[13px]">{!token ? (error ? '读取失败' : '正在读取…') : showToken ? token : `${token.startsWith('sk-') ? 'sk-' : ''}••••••••••••••••${token.slice(-4)}`}</output>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <Button type="button" aria-label={showToken ? '隐藏 API_KEY' : '显示 API_KEY'} isIconOnly size="sm" variant="ghost" className="size-7 min-h-7 min-w-7" isDisabled={!token || resetting} onPress={() => setShowToken(value => !value)}>{showToken ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</Button>
+                <Button type="button" aria-label="复制 API_KEY" isIconOnly size="sm" variant="ghost" className="size-7 min-h-7 min-w-7" isDisabled={!token || resetting} onPress={() => void copy('API_KEY', token)}>{copied === 'API_KEY' ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}</Button>
+                <Button type="button" aria-label="重置 API_KEY" isIconOnly size="sm" variant="ghost" className="size-7 min-h-7 min-w-7" isDisabled={!token || resetting || !running || Boolean(snapshot?.credentialError)} aria-busy={resetting} onPress={() => void resetAccessToken()}><RotateCcw className={`size-3.5 ${resetting ? 'animate-spin motion-reduce:animate-none' : ''}`} /></Button>
+              </div>
+            </div>
+            <Description key={protocol} className="protocol-fade text-xs">网关访问密钥，填入 {keyName}。重置后需更新工具中的密钥。</Description>
+          </div>
+          <div className="grid min-w-0 gap-2 border-t border-border/50 pt-4">
             <Label>模型列表</Label>
-          <Accordion hideSeparator allowsMultipleExpanded defaultExpandedKeys={[]} className="w-full min-w-0">
+          <Accordion hideSeparator allowsMultipleExpanded defaultExpandedKeys={[]} className="grid w-full min-w-0 gap-1">
             {channels.map(accounts => {
               const provider = accounts[0];
               const preset = (snapshot?.presets ?? ROUTER_PRESETS).find(p => p.id === provider.preset);
@@ -222,19 +224,21 @@ export function GatewayConnectionCard({ snapshot, onRefresh, busy, onSaveNetwork
               const id = channelKey(provider);
               return <Accordion.Item key={id} id={id}>
                 <Accordion.Heading>
-                  <Accordion.Trigger className="gap-2 px-0 py-2 text-sm hover:bg-transparent">
-                    <ProviderIcon provider={preset?.icon ?? provider.preset ?? provider.id} size={18} />
+                  <Accordion.Trigger className="gap-2.5 rounded-xl px-2 py-2 text-sm transition-colors duration-150 hover:bg-surface-secondary/60">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-secondary">
+                      <ProviderIcon provider={preset?.icon ?? provider.preset ?? provider.id} size={16} />
+                    </span>
                     <span className="min-w-0 flex-1 break-words">{preset?.name ?? gatewayToolName(provider)}</span>
                     <Accordion.Indicator />
                   </Accordion.Trigger>
                 </Accordion.Heading>
                 <Accordion.Panel>
-                  <Accordion.Body className="px-0 pt-2">
+                  <Accordion.Body className="px-2 pb-2.5 pt-1.5">
                     {models.length ? <div role="group" aria-label={`${preset?.name ?? gatewayToolName(provider)} 模型`} className="flex flex-wrap gap-1.5">
                       {models.map(model => {
                         const selected = modelDrafts[id]?.[model] ?? accounts.filter(account => account.models.includes(model)).every(account => !account.excludedModels?.includes(model));
                         return <ToggleButton key={model} size="sm" isSelected={selected}
-                          onChange={value => selectModel(id, model, value)} className="transform-none! h-7 max-w-full gap-1 px-2 text-xs md:h-7 [&_svg]:size-3">
+                          onChange={value => selectModel(id, model, value)} className="transform-none! h-7 max-w-full gap-1.5 rounded-full px-2.5 text-xs transition-colors duration-150 md:h-7 [&_svg]:size-3">
                           <span title={model}>{accounts.map(account => modelNames[account.id]?.[model]).find(Boolean) ?? model}</span>{selected ? <Check aria-hidden="true" className="size-3.5 shrink-0" /> : null}
                         </ToggleButton>;
                       })}

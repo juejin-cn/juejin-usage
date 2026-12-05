@@ -25,3 +25,4 @@ export type { IntegrationStatus, IntegrationContext, IntegrationTool, Integratio
 export { effectiveGroups } from './groups.js';
 
 export { RouterRequestArchive, type RequestArchive, type ArchivePart, type ArchivedUpstream } from './request-archive.js';
+export { readCcSwitchProviders, type CcSwitchImportCandidate, type CcSwitchImportResult } from './cc-switch.js';
