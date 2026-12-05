@@ -51,6 +51,12 @@ const AUTO_JUEJIN_LOGIN_KEY = 'tud.autoJuejinLoginPrompted';
 
 type KeepAlivePanel = '/dashboard' | '/gateway' | '/settings';
 
+const PANEL_ORDER: Record<KeepAlivePanel, number> = {
+  '/dashboard': 0,
+  '/gateway': 1,
+  '/settings': 2,
+};
+
 const MemoDashboardPage = memo(DashboardPage);
 const MemoAIGatewayCard = memo(AIGatewayCard);
 const MemoSettingsPage = memo(SettingsPage);
@@ -78,6 +84,7 @@ export function AppShell() {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const scrollPositionsRef = useRef<Record<string, number>>({});
   const activePathRef = useRef(pathname);
+  const panelDirectionRef = useRef<'initial' | 'forward' | 'backward'>('initial');
   const [installGuide, setInstallGuide] = useState<InstallGuideResponse | null>(
     null,
   );
@@ -87,6 +94,16 @@ export function AppShell() {
   const hasDesktopTabs = hasAgentRouter();
   const activeKeepAlive: KeepAlivePanel | null =
     cliBackend && isKeepAlivePanel(pathname, hasDesktopTabs) ? pathname : null;
+  if (
+    activeKeepAlive &&
+    activePathRef.current !== pathname &&
+    isKeepAlivePanel(activePathRef.current, hasDesktopTabs)
+  ) {
+    panelDirectionRef.current =
+      PANEL_ORDER[activeKeepAlive] >= PANEL_ORDER[activePathRef.current]
+        ? 'forward'
+        : 'backward';
+  }
   const showPersistentTopBar = hasDesktopTabs && activeKeepAlive !== null;
   const [mountedPanels, setMountedPanels] = useState<KeepAlivePanel[]>(() =>
     activeKeepAlive ? [activeKeepAlive] : [],
@@ -158,10 +175,16 @@ export function AppShell() {
       headerSlotEl?.animate &&
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
-      headerSlotEl.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: 200,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-      });
+      headerSlotEl.animate(
+        [
+          { opacity: 0, transform: 'translate3d(0, -2px, 0)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+        ],
+        {
+          duration: 220,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        },
+      );
     }
   }, [pathname, headerSlotEl]);
 
@@ -302,7 +325,9 @@ export function AppShell() {
                 ref={scrollContainerRef}
                 className={cn(
                   'relative min-h-0 flex-1 overflow-x-hidden overscroll-none',
-                  pathname === '/pricing' ? 'overflow-y-hidden' : 'overflow-y-auto',
+                  pathname === '/pricing'
+                    ? 'overflow-y-hidden'
+                    : 'overflow-y-auto [scrollbar-gutter:stable]',
                 )}
               >
                 {showScrollShade && (
@@ -339,11 +364,11 @@ export function AppShell() {
                     )}
                   >
                     {showPersistentTopBar && (
-                      <header className="sticky top-0 z-30 -mx-4 mb-3 flex min-h-8 min-w-0 select-none flex-wrap items-center gap-2 bg-background px-4 py-2.5 [transform:translateZ(0)] sm:-mx-6 sm:px-6 md:-mx-12 md:px-12">
+                      <header className="sticky top-0 z-30 -mx-4 mb-3 flex min-h-[52px] min-w-0 select-none flex-wrap items-center gap-2 bg-background px-4 py-2.5 [transform:translateZ(0)] sm:-mx-6 sm:px-6 md:-mx-12 md:px-12">
                         <PanelTabs />
                         <div
                           ref={setHeaderSlotEl}
-                          className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+                          className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-2"
                         />
                       </header>
                     )}
@@ -354,13 +379,19 @@ export function AppShell() {
                     >
                       {mountedPanels.map((panel) => {
                         const isActive = activeKeepAlive === panel;
+                        const enterClass =
+                          panelDirectionRef.current === 'forward'
+                            ? 'panel-enter-forward'
+                            : panelDirectionRef.current === 'backward'
+                              ? 'panel-enter-backward'
+                              : 'panel-fade-in';
                         return (
                           <div
                             key={panel}
                             aria-hidden={!isActive}
                             className={
                               isActive
-                                ? 'panel-fade-in min-w-0 w-full'
+                                ? `${enterClass} min-w-0 w-full`
                                 : 'pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden [content-visibility:hidden]'
                             }
                             inert={!isActive}

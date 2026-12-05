@@ -6,7 +6,7 @@ import { mkdtemp, readFile, writeFile, mkdir, rename, rm } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DesktopAgentRouter } from '../dist/host/agent-router.js';
-import { makeRouterPreset } from '@juejin-opensource/jusage-core/agent-router';
+import { makeRouterPreset, publicModelId } from '@juejin-opensource/jusage-core/agent-router';
 
 test('desktop control requires host key, persists config, and isolates inference lifecycle', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'desktop-router-'));
@@ -47,6 +47,55 @@ test('desktop control requires host key, persists config, and isolates inference
   assert.equal((await fetch(base + '/token', { headers })).status, 409);
   const restored = new DesktopAgentRouter(dir, 'other-host', Buffer.alloc(32, 7)); await restored.init();
   assert.equal(restored.gateway.status().running, false); await restored.close();
+});
+
+test('CC Switch imports selected providers, fills missing models, and makes them available through the gateway', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'desktop-cc-switch-'));
+  const upstream = createServer((req, res) => {
+    const key = req.headers.authorization ?? req.headers['x-api-key'];
+    if (key !== 'Bearer test-key-second' && key !== 'test-key-second') { res.writeHead(401).end(); return; }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(req.url === '/models' ? { data: [{ id: 'discovered-model' }] } : { id: 'reply', type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }));
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const source = join(dir, '.cc-switch');
+  await mkdir(source);
+  await mkdir(join(dir, 'agent-router'));
+  const configPath = join(dir, 'agent-router', 'config.json');
+  await writeFile(configPath, JSON.stringify({ version: 1, port: 0, providers: [], groups: [] }));
+  const upstreamUrl = `http://127.0.0.1:${upstream.address().port}`;
+  const provider = (key, model) => ({ name: key, settingsConfig: { env: { ANTHROPIC_BASE_URL: upstreamUrl, ANTHROPIC_API_KEY: `test-key-${key}`, ANTHROPIC_MODEL: model } } });
+  await writeFile(join(source, 'config.json'), JSON.stringify({ claude: { providers: { first: provider('first', 'test-model'), second: provider('second'), third: provider('third', 'other-model') } } }));
+  const service = new DesktopAgentRouter(dir, 'test-host', Buffer.alloc(32, 7), { home: dir, platform: process.platform, env: {}, dataDir: join(dir, 'integrations') });
+  await service.init();
+  const admin = createServer((req, res) => { void service.handle(req, res); });
+  admin.listen(0, '127.0.0.1');
+  await once(admin, 'listening');
+  t.after(async () => { await service.close(); await Promise.all([admin, upstream].map(server => new Promise(resolve => server.close(resolve)))); await rm(dir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${admin.address().port}/functions/tud-agent-router`;
+  const url = base + '/import/cc-switch';
+  const headers = { 'x-tud-host-key': 'test-host', 'content-type': 'application/json' };
+  assert.equal((await fetch(url)).status, 403);
+  const list = await (await fetch(url, { headers })).json();
+  assert.deepEqual(list.data.providers, ['first', 'second', 'third'].map(name => ({ id: `claude:${name}`, name, appType: 'claude', baseUrl: upstreamUrl, imported: false })));
+  const importProviders = (ids, requestHeaders = headers) => fetch(url, { method: 'POST', headers: requestHeaders, body: JSON.stringify({ ids }) });
+  assert.equal((await importProviders(['claude:first'], { 'content-type': 'application/json' })).status, 403);
+  assert.equal((await importProviders([])).status, 400);
+  const selected = await importProviders(['claude:first', 'claude:second', 'claude:missing', 'claude:first']);
+  assert.deepEqual((await selected.json()).data, { imported: ['claude:first', 'claude:second'], failed: [{ id: 'claude:missing', error: 'CC_SWITCH_PROVIDER_NOT_FOUND' }], startError: null });
+  const snapshot = (await (await fetch(base, { headers })).json()).data;
+  assert.equal(snapshot.phase, 'running');
+  assert.ok(snapshot.providers.every(item => item.ready && item.saved));
+  assert.deepEqual(snapshot.config.providers.map(item => item.models), [['test-model'], ['discovered-model']]);
+  assert.equal((await readFile(configPath, 'utf8')).includes('test-key-'), false);
+  const model = publicModelId(snapshot.config.providers[1], 'discovered-model');
+  const response = await fetch(snapshot.baseUrl + '/messages', { method: 'POST', headers: { 'x-api-key': service.gateway.token(), 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'ping' }] }) });
+  assert.equal(response.status, 200, await response.text());
+  assert.deepEqual((await (await importProviders(['claude:first', 'claude:third'])).json()).data, { imported: ['claude:first', 'claude:third'], failed: [], startError: null });
+  const refreshed = (await (await fetch(url, { headers })).json()).data;
+  assert.ok(refreshed.providers.every(item => item.imported));
+  assert.equal((await (await fetch(base, { headers })).json()).data.config.providers.length, 3);
 });
 
 test('malformed router config does not prevent usage host startup or overwrite original', async t => {

@@ -6,12 +6,13 @@ import { GatewayProviderDetails } from './GatewayProviderDetails';
 import { compareGatewayProviderPriority, groupChannels, isVisibleGatewayProvider } from '@/lib/gateway-channels';
 import { splitVisibleRows } from '@/lib/gateway-grid-visible';
 import { useGatewayProviderColumns } from '@/hooks/useGatewayGridColumns';
-import { Accordion, Badge, Button, ButtonGroup, Card, Chip, Modal } from '@heroui/react';
-import { ArrowsRotateLeft, StopFill, LocationArrowFill, ChevronRight } from '@gravity-ui/icons';
+import { Accordion, Button, ButtonGroup, Card, Chip, Modal } from '@heroui/react';
+import { ArrowsRotateLeft, ArrowsRotateRight, StopFill, LocationArrowFill, ChevronRight } from '@gravity-ui/icons';
 import { GatewayAuthorizationModal } from './GatewayAuthorizationModal';
 import { ProviderIcon } from './ProviderIcon';
 import { connectCustomGatewayProvider, connectGatewayTool, gatewayToolName, updateCustomGatewayProvider, type CustomGatewayProviderInput } from '@/lib/gateway-onboarding';
 import { GatewayCustomProviderModal } from './GatewayCustomProviderModal';
+import { GatewayCcSwitchImportModal } from './GatewayCcSwitchImportModal';
 import { GatewayRuntimesCard } from './GatewayRuntimesCard';
 import { GatewayConnectionCard } from './GatewayConnectionCard';
 import { GatewayTestModal } from './GatewayTestModal';
@@ -59,7 +60,8 @@ export function AIGatewayCard({ active = true }: { active?: boolean } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [customProvider, setCustomProvider] = useState<RouterProvider | 'new' | null>(null);
+  const [customProvider, setCustomProvider] = useState<{ provider?: RouterProvider } | null>(null);
+  const [importingCcSwitch, setImportingCcSwitch] = useState(false);
   const customizing = customProvider !== null;
   const [connectingTool, setConnectingTool] = useState<string | null>(null);
   const [authorizingProvider, setAuthorizingProvider] = useState<RouterProvider | null>(null);
@@ -180,11 +182,14 @@ export function AIGatewayCard({ active = true }: { active?: boolean } = {}) {
   ];
   const { visible: visibleSuppliers, rest: moreSuppliers } = splitVisibleRows(supplierEntries, providerColumns, 2);
   function openPicker() { setModalError(null); setError(null); setCustomProvider(null); setAdding(true); }
-  function openCustomProvider() { setModalError(null); setError(null); setAdding(false); setCustomProvider('new'); }
-  function editCustomProvider(provider: RouterProvider) { setModalError(null); setError(null); setDetailProvider(null); setCustomProvider(provider); }
+  function openCustomProvider() {
+    setModalError(null); setError(null); setAdding(false); setCustomProvider({});
+  }
+  function editCustomProvider(provider: RouterProvider) { setModalError(null); setError(null); setDetailProvider(null); setCustomProvider({ provider }); }
   function closeCustomProvider() {
     if (busy) return;
-    if (customProvider && customProvider !== 'new') setDetailProvider(snapshot?.config.providers.find(p => p.id === customProvider.id) ?? null);
+    const provider = customProvider?.provider;
+    if (provider) setDetailProvider(snapshot?.config.providers.find(p => p.id === provider.id) ?? null);
     setCustomProvider(null); setModalError(null);
   }
   const customActions = {
@@ -200,7 +205,7 @@ export function AIGatewayCard({ active = true }: { active?: boolean } = {}) {
   };
   function submitCustomProvider(input: CustomGatewayProviderInput) {
     if (lock.current || !customProvider) return Promise.resolve();
-    const existing = customProvider === 'new' ? undefined : customProvider;
+    const existing = customProvider.provider;
     return run(async () => {
       const saved = existing
         ? await updateCustomGatewayProvider(existing, input, customActions)
@@ -259,10 +264,12 @@ export function AIGatewayCard({ active = true }: { active?: boolean } = {}) {
     if (!snapshot) return null;
     if (entry.kind === 'preset') {
       const tool = entry.tool;
-      return <Card key={tool.id} className="min-w-0 self-stretch overflow-hidden rounded-2xl px-3 pb-3 pt-2">
-        <Card.Content className="grid content-start gap-2 p-0">
+      return <Card key={tool.id} className="min-w-0 self-stretch overflow-hidden rounded-2xl p-3.5">
+        <Card.Content className="grid content-start gap-2.5 p-0">
           <div className="flex h-7 min-w-0 items-center gap-2">
-            <ToolIcon id={tool.id} plain />
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-secondary">
+              <ToolIcon id={tool.id} plain />
+            </span>
             <Card.Title className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5 tracking-normal">{tool.name}</Card.Title>
           </div>
           <div className="flex items-center gap-2">
@@ -281,20 +288,25 @@ export function AIGatewayCard({ active = true }: { active?: boolean } = {}) {
     const channelName = ROUTER_PRESETS.find(p => p.id === provider.preset)?.name ?? provider.name;
     const status = snapshot.providers.find(p => p.id === provider.id);
     const authorizing = status?.subscription?.phase === 'authorizing';
-    return <Card key={provider.id} className="relative min-w-0 self-stretch overflow-hidden rounded-2xl px-3 pb-3 pt-2">
-      <button type="button" className="absolute inset-0 cursor-pointer rounded-2xl outline-none hover:bg-default/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:cursor-default" aria-label={`查看 ${channelName} 详情`} disabled={busy} onClick={() => setDetailProvider(provider)} />
-      <Card.Content className="pointer-events-none relative grid content-start gap-0 p-0">
+    return <Card key={provider.id} className="group relative min-w-0 self-stretch overflow-hidden rounded-2xl p-3.5">
+      <button type="button" className="absolute inset-0 cursor-pointer rounded-2xl outline-none transition-colors duration-150 hover:bg-default/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:cursor-default" aria-label={`查看 ${channelName} 详情`} disabled={busy} onClick={() => setDetailProvider(provider)} />
+      <Card.Content className="pointer-events-none relative grid content-start gap-2.5 p-0">
         <div className="flex h-7 min-w-0 items-center gap-2">
-          <Badge.Anchor className="shrink-0">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-secondary">
             <ToolIcon id={provider.preset ?? provider.id} plain />
-            {accounts.length > 1 ? <Badge placement="top-right" size="sm" color="accent" aria-label={`${accounts.length} 个连接`}>
-              {accounts.length}
-            </Badge> : null}
-          </Badge.Anchor>
+          </span>
           <Card.Title className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5 tracking-normal">{channelName}</Card.Title>
-          <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center"><ChevronRight className="size-4 text-muted" /></span>
+          {accounts.length > 1 ? (
+            <span
+              aria-label={`${accounts.length} 个连接`}
+              className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-accent/12 px-1.5 text-[11px] leading-none text-accent tabular-nums"
+            >
+              {accounts.length}
+            </span>
+          ) : null}
+          <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center"><ChevronRight className="size-4 text-muted transition-transform duration-150 group-hover:translate-x-0.5" /></span>
         </div>
-        <div className="mt-2 grid gap-2">
+        <div className="grid gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             {provider.enabled && !status?.ready && provider.auth.kind !== 'env' ? <Button size="sm" variant="ghost" className="pointer-events-auto h-5 min-w-0 shrink-0 whitespace-nowrap px-1.5 text-xs text-accent" isDisabled={busy || !running} onPress={() => loginTool(provider)}>{authorizing ? '继续登录' : '登录'}</Button> : <ChannelChip color={!provider.enabled ? 'default' : status?.ready ? 'success' : authorizing ? 'warning' : 'default'}>{!provider.enabled ? '已停用' : status?.ready ? '已就绪' : authorizing ? '等待授权' : '未连接'}</ChannelChip>}
             <ChannelChip>{new Set(accounts.flatMap(p => p.models)).size} 个模型</ChannelChip>
@@ -308,13 +320,21 @@ export function AIGatewayCard({ active = true }: { active?: boolean } = {}) {
   }
 
   const headerActions = (
-    <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-      <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm text-muted" role="status" aria-live="polite">
+    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+      <span className="mr-1 inline-flex items-center gap-2 whitespace-nowrap text-sm text-muted" role="status" aria-live="polite">
         <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${switching ? 'bg-warning' : running ? 'bg-success' : 'bg-muted'}`} />
         {initialLoading ? '正在连接…' : switching ? (restarting ? '正在重启…' : toggleTarget === true ? '正在启动…' : '正在停止…') : running ? '网关运行中' : '未启动'}
       </span>
       {supported ? <Button size="sm" variant="ghost" onPress={() => setShowLogs(true)}>请求日志</Button> : null}
-      {supported ? <Button size="sm" variant="outline" isDisabled={!ready} onPress={openPicker}><Plus className="size-4" />添加供应商</Button> : null}
+      {supported ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button size="sm" variant="outline" isDisabled={!ready} onPress={openPicker}><Plus className="size-4" />添加供应商</Button>
+          <Button size="sm" variant="outline" isDisabled={!ready || Boolean(snapshot?.credentialError)} onPress={() => setImportingCcSwitch(true)}>
+            <ArrowsRotateRight aria-hidden="true" className="size-4" />
+            从 CC Switch 导入
+          </Button>
+        </div>
+      ) : null}
       <ButtonGroup size="sm" aria-label="网关操作">
         {running ? <Button isIconOnly size="sm" variant="danger-soft" aria-label="重启网关" aria-busy={restarting} isDisabled={!ready || switching} onPress={() => void restartGateway()}>
           <ArrowsRotateLeft aria-hidden="true" className={`size-4 ${restarting ? 'animate-spin motion-reduce:animate-none' : ''}`} />
@@ -421,23 +441,23 @@ export function AIGatewayCard({ active = true }: { active?: boolean } = {}) {
                   <span className="min-w-0 whitespace-normal leading-snug">{tool.name}</span>
                 </Button>)}
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="justify-start gap-2"
-                isDisabled={!ready || Boolean(snapshot?.credentialError)}
-                onPress={openCustomProvider}
-              >
-                <Plus className="size-4" />
-                自定义供应商
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" className="justify-start gap-2" isDisabled={!ready || Boolean(snapshot?.credentialError)} onPress={() => openCustomProvider()}>
+                  <Plus className="size-4" />
+                  自定义供应商
+                </Button>
+              </div>
             </Modal.Body>
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>
+      {importingCcSwitch ? <GatewayCcSwitchImportModal
+        onClose={() => setImportingCcSwitch(false)}
+        onImported={() => { void refresh().catch(() => {}); }}
+      /> : null}
       {customProvider ? <GatewayCustomProviderModal
-        key={customProvider === 'new' ? 'new' : customProvider.id}
-        provider={customProvider === 'new' ? undefined : customProvider}
+        key={customProvider.provider?.id ?? 'new'}
+        provider={customProvider.provider}
         busy={busy}
         error={modalError}
         onClose={closeCustomProvider}
