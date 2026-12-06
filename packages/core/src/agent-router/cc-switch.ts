@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { queryDbJson, readSqliteWithSnapshot, sqliteTableExists } from '../parsers/sqlite.js';
 import { endpoint, type Protocol } from './config.js';
+import { validApiKey } from './credential-store.js';
 
 export interface CcSwitchImportCandidate {
   id: string;
@@ -35,9 +36,11 @@ function pickString(...values: unknown[]): string {
   return '';
 }
 
-function isLocalCcSwitchProxy(url: string): boolean {
-  const parsed = new URL(url);
-  return ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) && parsed.port === '15721';
+function isLoopbackUrl(url: string): boolean {
+  const hostname = new URL(url).hostname;
+  return hostname === 'localhost' || hostname === 'localhost.' || hostname === '[::1]'
+    || hostname.startsWith('127.') && /^[\d.]+$/.test(hostname)
+    || /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/.test(hostname);
 }
 
 function parseTomlString(toml: string, key: string): string {
@@ -190,9 +193,9 @@ function parseSettingsConfig(
     models = collectUniqueModels([root.models, options.models, root.model]);
   }
 
-  if (!apiKey || !baseUrl) return null;
+  if (!validApiKey(apiKey) || apiKey === 'PROXY_MANAGED' || !baseUrl) return null;
   try { baseUrl = endpoint(baseUrl); } catch { return null; }
-  if (isLocalCcSwitchProxy(baseUrl)) return null;
+  if (isLoopbackUrl(baseUrl)) return null;
 
   return {
     id: `${type || 'provider'}:${id}`,

@@ -331,7 +331,7 @@ export function AIGatewayCard({ active = true }: { active?: boolean } = {}) {
           <Button size="sm" variant="outline" isDisabled={!ready} onPress={openPicker}><Plus className="size-4" />添加供应商</Button>
           <Button size="sm" variant="outline" isDisabled={!ready || Boolean(snapshot?.credentialError)} onPress={() => setImportingCcSwitch(true)}>
             <ArrowsRotateRight aria-hidden="true" className="size-4" />
-            从 CC Switch 导入
+            CC Switch 导入
           </Button>
         </div>
       ) : null}

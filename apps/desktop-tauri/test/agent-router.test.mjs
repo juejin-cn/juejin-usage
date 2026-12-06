@@ -51,20 +51,21 @@ test('desktop control requires host key, persists config, and isolates inference
 
 test('CC Switch imports selected providers, fills missing models, and makes them available through the gateway', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'desktop-cc-switch-'));
-  const upstream = createServer((req, res) => {
-    const key = req.headers.authorization ?? req.headers['x-api-key'];
-    if (key !== 'Bearer test-key-second' && key !== 'test-key-second') { res.writeHead(401).end(); return; }
-    res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify(req.url === '/models' ? { data: [{ id: 'discovered-model' }] } : { id: 'reply', type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }));
+  const upstreamUrl = 'https://relay.example.test';
+  const fetchLocal = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.origin !== upstreamUrl) return fetchLocal(input, init);
+    const headers = new Headers(init?.headers);
+    const key = headers.get('authorization') ?? headers.get('x-api-key');
+    if (key !== 'Bearer test-key-second' && key !== 'test-key-second') return new Response(null, { status: 401 });
+    return url.pathname === '/models' ? Response.json({ data: [{ id: 'discovered-model' }] }) : new Response(null, { status: 404 });
   });
-  upstream.listen(0, '127.0.0.1');
-  await once(upstream, 'listening');
   const source = join(dir, '.cc-switch');
   await mkdir(source);
   await mkdir(join(dir, 'agent-router'));
   const configPath = join(dir, 'agent-router', 'config.json');
   await writeFile(configPath, JSON.stringify({ version: 1, port: 0, providers: [], groups: [] }));
-  const upstreamUrl = `http://127.0.0.1:${upstream.address().port}`;
   const provider = (key, model) => ({ name: key, settingsConfig: { env: { ANTHROPIC_BASE_URL: upstreamUrl, ANTHROPIC_API_KEY: `test-key-${key}`, ANTHROPIC_MODEL: model } } });
   await writeFile(join(source, 'config.json'), JSON.stringify({ claude: { providers: { first: provider('first', 'test-model'), second: provider('second'), third: provider('third', 'other-model') } } }));
   const service = new DesktopAgentRouter(dir, 'test-host', Buffer.alloc(32, 7), { home: dir, platform: process.platform, env: {}, dataDir: join(dir, 'integrations') });
@@ -72,7 +73,7 @@ test('CC Switch imports selected providers, fills missing models, and makes them
   const admin = createServer((req, res) => { void service.handle(req, res); });
   admin.listen(0, '127.0.0.1');
   await once(admin, 'listening');
-  t.after(async () => { await service.close(); await Promise.all([admin, upstream].map(server => new Promise(resolve => server.close(resolve)))); await rm(dir, { recursive: true, force: true }); });
+  t.after(async () => { await service.close(); await new Promise(resolve => admin.close(resolve)); await rm(dir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${admin.address().port}/functions/tud-agent-router`;
   const url = base + '/import/cc-switch';
   const headers = { 'x-tud-host-key': 'test-host', 'content-type': 'application/json' };
@@ -90,10 +91,23 @@ test('CC Switch imports selected providers, fills missing models, and makes them
   assert.deepEqual(snapshot.config.providers.map(item => item.models), [['test-model'], ['discovered-model']]);
   assert.equal((await readFile(configPath, 'utf8')).includes('test-key-'), false);
   const model = publicModelId(snapshot.config.providers[1], 'discovered-model');
-  const response = await fetch(snapshot.baseUrl + '/messages', { method: 'POST', headers: { 'x-api-key': service.gateway.token(), 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'ping' }] }) });
-  assert.equal(response.status, 200, await response.text());
+  const response = await fetch(snapshot.baseUrl + '/models', { headers: { authorization: `Bearer ${service.gateway.token()}` } });
+  assert.equal(response.status, 200);
+  assert.ok((await response.json()).data.some(item => item.id === model));
+  const sourcePath = join(source, 'config.json');
+  const updatedSource = JSON.parse(await readFile(sourcePath, 'utf8'));
+  updatedSource.claude.providers.loop = { name: 'Local gateway', settingsConfig: { env: { ANTHROPIC_BASE_URL: snapshot.baseUrl, ANTHROPIC_API_KEY: 'test-key-loop', ANTHROPIC_MODEL: 'test-model' } } };
+  updatedSource.claude.providers.placeholder = { name: 'CC Switch proxy', settingsConfig: { env: { ANTHROPIC_BASE_URL: upstreamUrl, ANTHROPIC_API_KEY: 'PROXY_MANAGED' } } };
+  for (const [id, address] of Object.entries({ magpie: 'http://127.0.0.1:3425', ipv4: 'https://127.0.0.2:3425', localhost: 'http://localhost:3425', ipv6: 'http://[::1]:3425', mapped: 'https://[::ffff:127.0.0.1]:3425' })) {
+    updatedSource.claude.providers[id] = { name: id, settingsConfig: { env: { ...provider(id, 'test-model').settingsConfig.env, ANTHROPIC_BASE_URL: address } } };
+  }
+  await writeFile(sourcePath, JSON.stringify(updatedSource));
+  const blockedIds = ['loop', 'placeholder', 'magpie', 'ipv4', 'localhost', 'ipv6', 'mapped'].map(id => `claude:${id}`);
+  const blocked = (await (await importProviders(blockedIds)).json()).data;
+  assert.deepEqual(blocked.failed, blockedIds.map(id => ({ id, error: 'CC_SWITCH_PROVIDER_NOT_FOUND' })));
   assert.deepEqual((await (await importProviders(['claude:first', 'claude:third'])).json()).data, { imported: ['claude:first', 'claude:third'], failed: [], startError: null });
   const refreshed = (await (await fetch(url, { headers })).json()).data;
+  assert.deepEqual(refreshed.providers.map(item => item.id), ['claude:first', 'claude:second', 'claude:third']);
   assert.ok(refreshed.providers.every(item => item.imported));
   assert.equal((await (await fetch(base, { headers })).json()).data.config.providers.length, 3);
 });
