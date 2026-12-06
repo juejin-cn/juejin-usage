@@ -14,24 +14,17 @@ import {
 import { FilterChromeActions } from '@/components/FilterChromeActions';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
+import { RANGE_OPTIONS } from '@/lib/dashboard-range';
+import type { DashboardRange } from '@/lib/dashboard-range';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 
-export type DashboardRange = 'today' | 'last-7-days' | 'last-30-days' | 'last-90-days';
-
-export const DASHBOARD_RANGE_DAYS: Record<DashboardRange, number> = {
-  today: 1,
-  'last-7-days': 7,
-  'last-30-days': 30,
-  'last-90-days': 90,
-};
-
-export const RANGE_OPTIONS: readonly { id: DashboardRange; label: string }[] = [
-  { id: 'today', label: '今天' },
-  { id: 'last-7-days', label: '7D' },
-  { id: 'last-30-days', label: '30D' },
-  { id: 'last-90-days', label: '90D' },
-];
+export type { DashboardRange } from '@/lib/dashboard-range';
+export {
+  ALL_RANGE_DAYS,
+  DASHBOARD_RANGE_DAYS,
+  RANGE_OPTIONS,
+} from '@/lib/dashboard-range';
 
 const FILTER_CONTROL_HEIGHT = '!h-8 !min-h-8';
 

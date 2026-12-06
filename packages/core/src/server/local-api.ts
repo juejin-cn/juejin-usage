@@ -9,7 +9,12 @@ import {
   aggregateHourly,
   aggregateModelBreakdown,
 } from '../aggregate.js';
-import { resolveLinkedUserId, resolveLocalCollectSince, saveConfig } from '../config.js';
+import {
+  MAX_LOCAL_RANGE_DAYS,
+  resolveLinkedUserId,
+  resolveLocalCollectSince,
+  saveConfig,
+} from '../config.js';
 import { LEADERBOARD_DEFAULT_LIMIT } from '../leaderboard.js';
 import type {
   LeaderboardBoard,
@@ -330,7 +335,10 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
   app.get('/functions/tud-usage-daily', async (c) => {
     const config = deps.getConfig();
     const rows = deps.bucketStore.getRows();
-    const days = Math.min(365, Math.max(1, Number(c.req.query('days')) || 90));
+    const days = Math.min(
+      MAX_LOCAL_RANGE_DAYS,
+      Math.max(1, Number(c.req.query('days')) || 90),
+    );
     const statsSince = resolveLocalCollectSince(config);
     if (deps.aggregateCache) {
       await deps.aggregateCache.ensureLoaded();
@@ -342,7 +350,10 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
   app.get('/functions/tud-usage-hourly', async (c) => {
     const config = deps.getConfig();
     const rows = deps.bucketStore.getRows();
-    const days = Math.min(365, Math.max(1, Number(c.req.query('days')) || 1));
+    const days = Math.min(
+      MAX_LOCAL_RANGE_DAYS,
+      Math.max(1, Number(c.req.query('days')) || 1),
+    );
     const statsSince = resolveLocalCollectSince(config);
     if (deps.aggregateCache) {
       await deps.aggregateCache.ensureLoaded();
@@ -354,7 +365,10 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
   app.get('/functions/tud-usage-model-breakdown', async (c) => {
     const config = deps.getConfig();
     const rows = deps.bucketStore.getRows();
-    const days = Math.min(365, Math.max(1, Number(c.req.query('days')) || 30));
+    const days = Math.min(
+      MAX_LOCAL_RANGE_DAYS,
+      Math.max(1, Number(c.req.query('days')) || 30),
+    );
     const statsSince = resolveLocalCollectSince(config);
     if (deps.aggregateCache) {
       await deps.aggregateCache.ensureLoaded();

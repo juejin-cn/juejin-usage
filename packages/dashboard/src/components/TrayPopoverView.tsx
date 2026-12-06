@@ -288,7 +288,11 @@ export function TrayPopoverView() {
         : visibleTrendRows.dailyRows;
       const trendValues = buildUsageMetricTrendValues(trendRows);
       const trendPeriodLabel =
-        range === 'today' ? '今日小时' : `近 ${rangeDays} 日`;
+        range === 'today'
+          ? '今日小时'
+          : range === 'all'
+            ? '全部历史'
+            : `近 ${rangeDays} 日`;
       const requestCount =
         visibleSummary.requestCount ?? visibleSummary.knownRequestCount;
       const requestCaption =
@@ -570,6 +574,10 @@ export function TrayPopoverView() {
                       <span className="text-xs font-normal">90D</span>
                       <Tabs.Indicator className="bg-accent" />
                     </Tabs.Tab>
+                    <Tabs.Tab id="all">
+                      <span className="text-xs font-normal">全部</span>
+                      <Tabs.Indicator className="bg-accent" />
+                    </Tabs.Tab>
                   </Tabs.List>
                 </Tabs.ListContainer>
               </Tabs>
@@ -676,6 +684,7 @@ export function TrayPopoverView() {
 
                 {visibility.trend && (
                   <DailyUsageTrendCard
+                    allTime={range === 'all'}
                     compact
                     hourly={range === 'today'}
                     hourlyRows={visibleTrendRows.hourlyRows}

@@ -66,6 +66,7 @@ export function DailyUsageTrendCard({
   hourlyRows = [],
   rows,
   dayScoped = false,
+  allTime = false,
   hideDescription = false,
   rangeDays = 7,
 }: {
@@ -77,6 +78,8 @@ export function DailyUsageTrendCard({
   rows: DashboardDailyUsageRow[];
   /** Heatmap day filter — use 「当日」 copy instead of 「今日」. */
   dayScoped?: boolean;
+  /** 「全部」range — describe the window as all local history. */
+  allTime?: boolean;
   hideDescription?: boolean;
   /** Selected multi-day window; ignored in hourly / today mode. */
   rangeDays?: number;
@@ -101,7 +104,9 @@ export function DailyUsageTrendCard({
     ? dayScoped
       ? '当日按小时的 Token 与费用趋势'
       : '今日按小时的 Token 与费用趋势'
-    : `最近 ${rangeDays} 天的 Token 与费用趋势`;
+    : allTime
+      ? '全部历史（本地保留）的 Token 与费用趋势'
+      : `最近 ${rangeDays} 天的 Token 与费用趋势`;
 
   return (
     <Card className={`${compact ? 'min-w-0 p-3' : 'h-full min-w-0'} overflow-hidden rounded-2xl ${className}`}>

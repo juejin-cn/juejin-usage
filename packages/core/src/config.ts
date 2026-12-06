@@ -91,6 +91,19 @@ export const DEFAULT_STATS_SINCE_DAYS = 90;
 export const LOCAL_RANGE_DAYS = [1, 7, 30, 90] as const;
 export type LocalRangeDays = (typeof LOCAL_RANGE_DAYS)[number];
 
+/**
+ * Display-only「全部 / 累计」window: ~10 years, effectively every day the
+ * local queue can still hold.
+ *
+ * It only widens the local collect floor. The upload floor (`statsSince`)
+ * stays at DEFAULT_STATS_SINCE_DAYS so the cloud ingest window — and the
+ * leaderboard that reads it — keeps its 90-day contract.
+ */
+export const ALL_RANGE_DAYS = 3650;
+
+/** Upper bound accepted by the local range endpoints (presets + 全部). */
+export const MAX_LOCAL_RANGE_DAYS = ALL_RANGE_DAYS;
+
 /** Old defaults / origins → rewrite to DEFAULT_JUEJIN_API_URL on load. */
 const LEGACY_DEFAULT_API_URLS = new Set([
   'http://127.0.0.1:8787',
@@ -112,6 +125,13 @@ export function resolveLocalCollectSince(config: TudConfig): string {
 
 export function isLocalRangeDays(days: number): days is LocalRangeDays {
   return (LOCAL_RANGE_DAYS as readonly number[]).includes(days);
+}
+
+/** Presets plus the display-only「全部」window are valid local ranges. */
+export function isAllowedLocalRangeDays(days: number): boolean {
+  return (
+    Number.isInteger(days) && days >= 1 && days <= MAX_LOCAL_RANGE_DAYS
+  );
 }
 
 /**

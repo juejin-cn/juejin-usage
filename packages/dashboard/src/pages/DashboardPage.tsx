@@ -41,6 +41,7 @@ const SHARE_RANGE_LABELS: Record<DashboardRange, string> = {
   'last-7-days': '近 7 天',
   'last-30-days': '近 30 天',
   'last-90-days': '近 90 天',
+  all: '全部历史',
 };
 
 const MemoTokenUsageTrendCard = memo(TokenUsageTrendCard);
@@ -192,11 +193,14 @@ export function DashboardPage({
   const metricTrendRows = isHourly
     ? visibleTrendRows.hourlyRows
     : visibleTrendRows.dailyRows;
+  const allTimeRange = dataRange === 'all';
   const metricTrendPeriodLabel = isHourly
     ? dayScoped
       ? '当日小时'
       : '今日小时'
-    : `近 ${rangeDays} 日`;
+    : allTimeRange
+      ? '全部历史'
+      : `近 ${rangeDays} 日`;
   const visibleProjectRows = useMemo(
     () => filterProjectRowsBySources(view.projectModelUsage, selectedTools),
     [selectedTools, view.projectModelUsage],
@@ -328,9 +332,10 @@ export function DashboardPage({
       trendRows: visibleTrendRows,
       dayScoped,
       isHourly,
+      allTime: allTimeRange,
       rangeDays: DASHBOARD_RANGE_DAYS[range],
     }),
-    [dayScoped, isHourly, range, visibleTrendRows],
+    [allTimeRange, dayScoped, isHourly, range, visibleTrendRows],
   );
   // Stagger one heavy module per frame slot so no single frame exceeds 16.7ms:
   // Stage 0 (0ms): 4 KPI NumberFlow cards
@@ -361,6 +366,12 @@ export function DashboardPage({
         onChange={handleRangeChange}
         onToolsChange={setSelectedTools}
       />
+
+      {allTimeRange && (
+        <p className="mb-3 -mt-1 text-xs/5 text-muted">
+          「全部」汇总本机保留的全部历史；云端同步与排行榜仍按近 90 天计算。
+        </p>
+      )}
 
       {selectedDate && (
         <div className="mb-4">
@@ -414,6 +425,7 @@ export function DashboardPage({
               hourlyRows={tokenChartStage.trendRows.hourlyRows}
             />
             <MemoDailyUsageTrendCard
+              allTime={dailyChartStage.allTime}
               dayScoped={dailyChartStage.dayScoped}
               hourly={dailyChartStage.isHourly}
               hourlyRows={dailyChartStage.trendRows.hourlyRows}

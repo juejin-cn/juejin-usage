@@ -11,6 +11,7 @@ import {
   resetCursorsCache,
 } from '../src/queue/index.js';
 import { resetJsonlWalkCache } from '../src/parsers/shared.js';
+import { ALL_RANGE_DAYS } from '../src/config.js';
 import { BucketStore, ensureLocalCollectRange } from '../src/server/state.js';
 import { syncAll } from '../src/sync/index.js';
 import type { QueueBucket, TudConfig } from '../src/types.js';
@@ -342,3 +343,55 @@ test(
     assert.deepEqual(await queueTotals(dataDir, quarter), { total: 360, conversations: 2 });
   }),
 );
+
+test('全部 range widens the local collect floor but never the upload floor', async () => {
+  const dataDir = await makeDataDir();
+  const config = configForDays(90);
+  const uploadFloor = config.statsSince;
+  const synced: string[] = [];
+  const deps = {
+    dataDir,
+    getConfig: () => config,
+    bucketStore: new BucketStore(),
+    runSyncViaRunner: async (reason: string) => {
+      synced.push(reason);
+      return [];
+    },
+  };
+
+  const result = await ensureLocalCollectRange(deps, ALL_RANGE_DAYS);
+
+  assert.equal(result.expanded, true);
+  assert.equal(synced.length, 1, 'widening must trigger a backfill rescan');
+  const collectMs = Date.parse(result.config.localCollectSince ?? '');
+  assert.ok(
+    collectMs < Date.now() - 3000 * DAY_MS,
+    'collect floor should reach back years, not stay at 90D',
+  );
+  assert.equal(
+    result.config.statsSince,
+    uploadFloor,
+    'cloud upload floor must stay on its 90-day contract',
+  );
+
+  // Re-selecting 全部 is idempotent: the floor already covers it, no extra rescan.
+  const again = await ensureLocalCollectRange(deps, ALL_RANGE_DAYS);
+  assert.equal(again.expanded, false);
+  assert.equal(synced.length, 1);
+});
+
+test('ensureLocalCollectRange rejects ranges outside the allowed window', async () => {
+  const dataDir = await makeDataDir();
+  const deps = {
+    dataDir,
+    getConfig: () => configForDays(7),
+    bucketStore: new BucketStore(),
+    runSyncViaRunner: async () => [],
+  };
+
+  await assert.rejects(
+    () => ensureLocalCollectRange(deps, ALL_RANGE_DAYS + 1),
+    /INVALID_RANGE_DAYS/,
+  );
+  await assert.rejects(() => ensureLocalCollectRange(deps, 0), /INVALID_RANGE_DAYS/);
+});

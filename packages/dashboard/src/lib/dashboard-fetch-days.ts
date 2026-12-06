@@ -1,6 +1,14 @@
 import { HEATMAP_LOOKBACK_DAYS } from './dashboard-mock-data.ts';
 import { localDateNow } from './stats-timezone.ts';
 
+/**
+ * Hourly buckets are only rendered for a single day (today or a heatmap
+ * drill-down), so a wide range must not pull years of hourly rows. Keeping
+ * this at the largest preset preserves the old 90D payload; drill-downs still
+ * expand through `hourlyDaysForSelectedDate`.
+ */
+const MAX_HOURLY_RANGE_DAYS = 90;
+
 function calendarDate(value: string): string {
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(String(value).trim());
   return match?.[1] ?? '';
@@ -38,7 +46,7 @@ export function resolveDashboardFetchDays(
     dailyDays: Math.max(rangeDays, HEATMAP_LOOKBACK_DAYS),
     breakdownDays: rangeDays,
     hourlyDays: Math.max(
-      rangeDays === 1 ? 2 : rangeDays,
+      Math.min(rangeDays === 1 ? 2 : rangeDays, MAX_HOURLY_RANGE_DAYS),
       hourlyDaysForSelectedDate(selectedDate, now),
     ),
   };

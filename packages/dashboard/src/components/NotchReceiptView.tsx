@@ -22,6 +22,7 @@ const RANGE_LABELS: Record<DashboardRange, string> = {
   'last-7-days': '近 7 天',
   'last-30-days': '近 30 天',
   'last-90-days': '近 90 天',
+  all: '全部',
 };
 
 function isDashboardRange(value: unknown): value is DashboardRange {

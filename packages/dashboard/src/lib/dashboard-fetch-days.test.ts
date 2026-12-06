@@ -30,10 +30,19 @@ test('breakdown/hourly follow selected range while daily keeps heatmap lookback'
 });
 
 test('dailyDays grows with range when range exceeds heatmap lookback', () => {
+  // Hourly is single-day only; a wide range must not pull years of hourly rows.
   assert.deepEqual(resolveDashboardFetchDays(400), {
     dailyDays: 400,
     breakdownDays: 400,
-    hourlyDays: 400,
+    hourlyDays: 90,
+  });
+});
+
+test('全部 range keeps daily history but caps the hourly window', () => {
+  assert.deepEqual(resolveDashboardFetchDays(3650), {
+    dailyDays: 3650,
+    breakdownDays: 3650,
+    hourlyDays: 90,
   });
 });
 

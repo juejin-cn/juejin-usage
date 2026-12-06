@@ -2,8 +2,9 @@ import type { QueueBucket, SyncStatus, TudConfig } from '../types.js';
 import { AggregateCache } from '../aggregate-cache.js';
 import { aggregateUsageSummary } from '../aggregate.js';
 import {
+  DEFAULT_STATS_SINCE_DAYS,
   daysAgoIso,
-  isLocalRangeDays,
+  isAllowedLocalRangeDays,
   resolveLocalCollectSince,
   saveConfig,
 } from '../config.js';
@@ -356,13 +357,14 @@ export async function runSync(
 }
 
 /**
- * Expand local collect floor to cover `days` (今天/7D/30D/90D).
+ * Expand local collect floor to cover `days` (今天/7D/30D/90D, or the
+ * display-only 全部 window).
  * When expansion is needed, clears cursors only (keeps queue) and re-syncs so
  * parsers re-read Agent logs for the wider window. Rows the rescan re-emits
  * replace their queue counterpart (see `parsedFullRescan`), so widening the
- * range backfills history without recounting what is already stored. Also
- * moves upload `statsSince` earlier (never later) so the cloud window can
- * catch up.
+ * range backfills history without recounting what is already stored. For the
+ * presets it also moves upload `statsSince` earlier (never later) so the cloud
+ * window can catch up; 全部 is local-only and never touches `statsSince`.
  */
 export async function ensureLocalCollectRange(
   deps: LocalApiDeps,
@@ -372,7 +374,7 @@ export async function ensureLocalCollectRange(
   config: TudConfig;
   sync: Awaited<ReturnType<typeof runSync>> | null;
 }> {
-  if (!isLocalRangeDays(days)) {
+  if (!isAllowedLocalRangeDays(days)) {
     throw new Error(`INVALID_RANGE_DAYS:${days}`);
   }
 
@@ -382,8 +384,14 @@ export async function ensureLocalCollectRange(
   const current = resolveLocalCollectSince(config);
   const collectCovered =
     current && new Date(current).getTime() <= neededMs;
+  // Past the 90D presets (i.e. 全部) is display-only: widen the local collect
+  // floor so parsers can re-read history, but leave `statsSince` (the upload
+  // floor) untouched — cloud ingest and the leaderboard stay on their own
+  // rolling window.
+  const localOnly = days > DEFAULT_STATS_SINCE_DAYS;
   const statsMs = Date.parse(config.statsSince ?? '');
-  const statsNeedsExpand = !Number.isFinite(statsMs) || statsMs > neededMs;
+  const statsNeedsExpand =
+    !localOnly && (!Number.isFinite(statsMs) || statsMs > neededMs);
 
   if (collectCovered && !statsNeedsExpand) {
     return { expanded: false, config, sync: null };
