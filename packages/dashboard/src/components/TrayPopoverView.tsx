@@ -46,6 +46,7 @@ import { sourceColor, sourceLabel } from '@/lib/tokens';
 import {
   buildVisibleMetricTrends,
   filterTrendRowsBySources,
+  formatRequestCaption,
   summarizeTrendRows,
 } from '@/lib/usage-filter';
 import type { IntegrationTool } from '@juejin-opensource/jusage-core/agent-router';
@@ -304,12 +305,7 @@ export function TrayPopoverView() {
           : rangeDays >= ALL_RANGE_DAYS
             ? '全部时间'
             : `近 ${rangeDays} 日`;
-      const requestCount =
-        visibleSummary.requestCount ?? visibleSummary.knownRequestCount;
-      const requestCaption =
-        requestCount == null
-          ? null
-          : `${requestCount.toLocaleString('zh-CN')} 次请求`;
+      const requestCaption = formatRequestCaption(visibleSummary);
       const cacheDenom =
         visibleSummary.inputTokens +
         visibleSummary.cachedInputTokens +

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import * as zlib from 'node:zlib';
 
 import { parseCodexIncremental } from '../src/parsers/codex.js';
 import {
@@ -18,9 +19,20 @@ import {
 } from '../src/parsers/codex-ledger.js';
 import { codexHomeCandidates } from '../src/paths.js';
 import { resetSqliteQueryCache } from '../src/parsers/sqlite.js';
-import type { BucketAccumulator } from '../src/parsers/shared.js';
+import {
+  resetJsonlWalkCache,
+  type BucketAccumulator,
+} from '../src/parsers/shared.js';
+import {
+  appendBuckets,
+  loadCursors,
+  loadRecentBuckets,
+  resetCursorsCache,
+  saveCursors,
+} from '../src/queue/index.js';
+import { syncCodex } from '../src/sync/index.js';
 import { bucketToIngestEvent } from '../src/upload/events.js';
-import type { CursorsFile, QueueBucket } from '../src/types.js';
+import type { CursorsFile, QueueBucket, TudConfig } from '../src/types.js';
 
 const SINCE = '2026-01-01T00:00:00.000Z';
 
@@ -1043,5 +1055,377 @@ test('parseCodexIncremental keeps precise JSONL totals identical when the ledger
     });
   } finally {
     await rm(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('parseCodexIncremental parses .jsonl.zst rollouts and reconciles in-place compressed ledger paths', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'tud-codex-zst-basic-'));
+  try {
+    const plainRolloutPath = ledgerRolloutPath(tempHome, ROLLOUT_NAME);
+    const zstRolloutPath = `${plainRolloutPath}.zst`;
+    await mkdir(join(zstRolloutPath, '..'), { recursive: true });
+    const zstBody = [
+      '{"type":"session_meta","payload":{"id":"zst-session","cwd":"/Users/dev/my-app","history_mode":"paginated"}}',
+      '{"timestamp":"2026-06-09T20:46:30.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":950,"output_tokens":40,"reasoning_output_tokens":10,"total_tokens":1040},"total_token_usage":{"input_tokens":1000,"cached_input_tokens":950,"output_tokens":40,"reasoning_output_tokens":10,"total_tokens":1040},"model":"gpt-5.6-sol"}}}',
+    ].join('\n');
+    await writeFile(zstRolloutPath, zlib.zstdCompressSync(Buffer.from(`${zstBody}\n`, 'utf8')));
+
+    // Codex compresses in-place to `.jsonl.zst` while `state_5.sqlite` keeps `.jsonl`.
+    await createLedger(join(codexHome(tempHome), 'state_5.sqlite'), [
+      {
+        id: 'zst-session',
+        rolloutPath: plainRolloutPath,
+        tokensUsed: 1040,
+        model: 'gpt-5.6-sol',
+        cwd: '/Users/dev/my-app',
+        recencyAtMs: Date.parse('2026-06-09T20:46:30.000Z'),
+        historyMode: 'paginated',
+      },
+    ]);
+
+    resetJsonlWalkCache();
+    await withIsolatedCodexHome(tempHome, async () => {
+      const cursors: CursorsFile = {};
+      const first = await parseCodexIncremental(cursors, SINCE);
+      assert.equal(ledgerBuckets(first.result.buckets).length, 0);
+      const precise = preciseBuckets(first.result.buckets);
+      assert.equal(precise.length, 1);
+      assert.equal(precise[0]?.input_tokens, 50);
+      assert.equal(precise[0]?.cached_input_tokens, 950);
+      assert.equal(precise[0]?.output_tokens, 30);
+      assert.equal(precise[0]?.reasoning_output_tokens, 10);
+      assert.equal(precise[0]?.total_tokens, 1040);
+      assert.equal(precise[0]?.local_metrics?.requestCount, 1);
+
+      const second = await parseCodexIncremental(cursors, SINCE);
+      assert.equal(second.result.eventsParsed, 0);
+      assert.equal(second.result.filesProcessed, 0);
+      assert.equal(second.result.buckets.length, 0);
+    });
+  } finally {
+    await rm(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('parseCodexIncremental transitions .jsonl to .jsonl.zst without double counting', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'tud-codex-zst-transition-'));
+  try {
+    const plainPath = ledgerRolloutPath(tempHome, ROLLOUT_NAME);
+    const zstPath = `${plainPath}.zst`;
+    await mkdir(join(plainPath, '..'), { recursive: true });
+    const metaLine = '{"type":"session_meta","payload":{"id":"trans-session","cwd":"/Users/dev/my-app"}}';
+    const turn1 = tokenLine({
+      timestamp: '2026-06-09T20:46:30.000Z',
+      input: 100,
+      cumulative: 100,
+    });
+    const turn2 = tokenLine({
+      timestamp: '2026-06-09T20:47:30.000Z',
+      input: 60,
+      cumulative: 160,
+    });
+    await writeFile(plainPath, `${metaLine}\n${turn1}\n`, 'utf8');
+    const dbPath = join(codexHome(tempHome), 'state_5.sqlite');
+    await createLedger(dbPath, [
+      {
+        id: 'trans-session',
+        rolloutPath: plainPath,
+        tokensUsed: 100,
+        model: 'gpt-5.6-sol',
+        cwd: '/Users/dev/my-app',
+        recencyAtMs: Date.parse('2026-06-09T20:46:30.000Z'),
+      },
+    ]);
+
+    resetJsonlWalkCache();
+    await withIsolatedCodexHome(tempHome, async () => {
+      const cursors: CursorsFile = {};
+      const first = await parseCodexIncremental(cursors, SINCE);
+      assert.equal(sumTokens(first.result.buckets), 100);
+      assert.equal(ledgerBuckets(first.result.buckets).length, 0);
+
+      // Simulate seenHashes rotation so transition relies on prior cursor tokenCountSeen.
+      cursors.codex!.seenHashes = [];
+      await unlink(plainPath);
+      await writeFile(
+        zstPath,
+        zlib.zstdCompressSync(Buffer.from(`${metaLine}\n${turn1}\n${turn2}\n`, 'utf8')),
+      );
+      updateTokens(dbPath, 'trans-session', 160);
+      delete cursors.codex!.dbMtimes;
+      resetJsonlWalkCache();
+
+      const second = await parseCodexIncremental(cursors, SINCE);
+      assert.equal(sumTokens(preciseBuckets(second.result.buckets)), 60);
+      assert.equal(ledgerBuckets(second.result.buckets).length, 0);
+      assert.equal(cursors.codex?.files[plainPath], undefined);
+      assert.ok(cursors.codex?.files[zstPath]);
+    });
+  } finally {
+    await rm(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('parseCodexIncremental merges rotated multi-segment rollouts without dedup collision or ledger gap', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'tud-codex-zst-rotated-'));
+  try {
+    const sid = '01a1e741-3de2-7361-96f2-5f345cda0ecc';
+    const seg1 = join(codexHome(tempHome), 'sessions', '2026', '06', '08', `rollout-2026-06-08T10-00-00-${sid}.jsonl.zst`);
+    const seg2 = join(codexHome(tempHome), 'sessions', '2026', '06', '09', `rollout-2026-06-09T10-00-00-${sid}_01a20d54-6369-7ca3-8ca9-78eebc605ccd.jsonl.zst`);
+    const seg3Plain = join(codexHome(tempHome), 'sessions', '2026', '06', '10', `rollout-2026-06-10T10-00-00-${sid}_01a2114e-5e2e-7581-acd9-8d56b261ad80.jsonl`);
+    const seg3 = `${seg3Plain}.zst`;
+    await mkdir(join(seg1, '..'), { recursive: true });
+    await mkdir(join(seg2, '..'), { recursive: true });
+    await mkdir(join(seg3, '..'), { recursive: true });
+
+    const meta = JSON.stringify({
+      type: 'session_meta',
+      payload: { id: sid, cwd: '/Users/dev/my-app', history_mode: 'paginated' },
+    });
+    await writeFile(
+      seg1,
+      zlib.zstdCompressSync(
+        Buffer.from(
+          `${meta}\n${tokenLine({ timestamp: '2026-06-08T10:01:00.000Z', input: 100, cumulative: 100 })}\n`,
+          'utf8',
+        ),
+      ),
+    );
+    await writeFile(
+      seg2,
+      zlib.zstdCompressSync(
+        Buffer.from(
+          `${meta}\n${tokenLine({ timestamp: '2026-06-09T10:01:00.000Z', input: 50, cumulative: 150 })}\n`,
+          'utf8',
+        ),
+      ),
+    );
+    await writeFile(seg3, zlib.zstdCompressSync(Buffer.from(`${meta}\n`, 'utf8')));
+
+    // Ledger points to the newest (empty) rotated segment with full lifetime tokens.
+    await createLedger(join(codexHome(tempHome), 'state_5.sqlite'), [
+      {
+        id: sid,
+        rolloutPath: seg3Plain,
+        tokensUsed: 150,
+        model: 'gpt-5.6-sol',
+        cwd: '/Users/dev/my-app',
+        recencyAtMs: Date.parse('2026-06-10T10:00:00.000Z'),
+        historyMode: 'paginated',
+      },
+    ]);
+
+    resetJsonlWalkCache();
+    await withIsolatedCodexHome(tempHome, async () => {
+      const { result } = await parseCodexIncremental({}, SINCE);
+      assert.equal(ledgerBuckets(result.buckets).length, 0);
+      assert.equal(sumTokens(preciseBuckets(result.buckets)), 150);
+      assert.equal(result.eventsParsed, 2);
+    });
+  } finally {
+    await rm(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('parseCodexIncremental keeps subagent identity across embedded parent session_meta and skips untouched fork ledger', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'tud-codex-paginated-fork-'));
+  try {
+    const dir = join(codexHome(tempHome), 'sessions', '2026', '06', '09');
+    await mkdir(dir, { recursive: true });
+
+    const parentPath = join(dir, 'rollout-2026-06-09T20-00-00-parent-1.jsonl.zst');
+    const subPath = join(dir, 'rollout-2026-06-09T20-05-00-sub-1.jsonl.zst');
+    const emptyForkPlain = join(dir, 'rollout-2026-06-09T20-10-00-empty-fork-1.jsonl');
+    const emptyForkPath = `${emptyForkPlain}.zst`;
+
+    const parentMeta = JSON.stringify({
+      type: 'session_meta',
+      payload: { id: 'parent-1', cwd: '/Users/dev/my-app', history_mode: 'paginated' },
+    });
+    await writeFile(
+      parentPath,
+      zlib.zstdCompressSync(
+        Buffer.from(
+          [
+            parentMeta,
+            tokenLine({ timestamp: '2026-06-09T20:01:00.000Z', input: 100, cumulative: 100 }),
+            tokenLine({ timestamp: '2026-06-09T20:02:00.000Z', input: 100, cumulative: 200 }),
+            tokenLine({ timestamp: '2026-06-09T20:03:00.000Z', input: 100, cumulative: 300 }),
+          ].join('\n') + '\n',
+          'utf8',
+        ),
+      ),
+    );
+
+    // Subagent rollout embeds parent's session_meta on line 2 and emits its own 2 turns.
+    const subMeta = JSON.stringify({
+      type: 'session_meta',
+      payload: {
+        id: 'sub-1',
+        forked_from_id: 'parent-1',
+        history_mode: 'paginated',
+        thread_source: 'subagent',
+        cwd: '/Users/dev/my-app',
+      },
+    });
+    await writeFile(
+      subPath,
+      zlib.zstdCompressSync(
+        Buffer.from(
+          [
+            subMeta,
+            parentMeta,
+            tokenLine({ timestamp: '2026-06-09T20:06:00.000Z', input: 40, cumulative: 40 }),
+            tokenLine({ timestamp: '2026-06-09T20:07:00.000Z', input: 35, cumulative: 75 }),
+          ].join('\n') + '\n',
+          'utf8',
+        ),
+      ),
+    );
+
+    // Untouched paginated fork with 0 token_count events inherits parent's tokens_used in ledger.
+    const emptyForkMeta = JSON.stringify({
+      type: 'session_meta',
+      payload: {
+        id: 'empty-fork-1',
+        forked_from_id: 'parent-1',
+        history_mode: 'paginated',
+        cwd: '/Users/dev/my-app',
+      },
+    });
+    await writeFile(emptyForkPath, zlib.zstdCompressSync(Buffer.from(`${emptyForkMeta}\n`, 'utf8')));
+
+    await createLedger(join(codexHome(tempHome), 'state_5.sqlite'), [
+      {
+        id: 'parent-1',
+        rolloutPath: parentPath.slice(0, -4),
+        tokensUsed: 300,
+        model: 'gpt-5.6-sol',
+        cwd: '/Users/dev/my-app',
+        recencyAtMs: Date.parse('2026-06-09T20:03:00.000Z'),
+        historyMode: 'paginated',
+      },
+      {
+        id: 'sub-1',
+        rolloutPath: subPath.slice(0, -4),
+        tokensUsed: 75,
+        model: 'gpt-5.6-sol',
+        cwd: '/Users/dev/my-app',
+        recencyAtMs: Date.parse('2026-06-09T20:07:00.000Z'),
+        historyMode: 'paginated',
+      },
+      {
+        id: 'empty-fork-1',
+        rolloutPath: emptyForkPlain,
+        tokensUsed: 300,
+        model: 'gpt-5.6-sol',
+        cwd: '/Users/dev/my-app',
+        recencyAtMs: Date.parse('2026-06-09T20:10:00.000Z'),
+        historyMode: 'paginated',
+      },
+    ]);
+
+    resetJsonlWalkCache();
+    await withIsolatedCodexHome(tempHome, async () => {
+      const { result } = await parseCodexIncremental({}, SINCE);
+      assert.equal(ledgerBuckets(result.buckets).length, 0);
+      assert.equal(result.eventsParsed, 5);
+      assert.equal(sumTokens(preciseBuckets(result.buckets)), 375);
+    });
+  } finally {
+    await rm(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('syncCodex runs one-shot zstRollouts migration to retract stale codex-ledger rows', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'tud-codex-zst-mig-home-'));
+  const dataDir = await mkdtemp(join(tmpdir(), 'tud-codex-zst-mig-data-'));
+  try {
+    const plainRolloutPath = ledgerRolloutPath(tempHome, ROLLOUT_NAME);
+    const zstRolloutPath = `${plainRolloutPath}.zst`;
+    await mkdir(join(zstRolloutPath, '..'), { recursive: true });
+    const zstBody = [
+      '{"type":"session_meta","payload":{"id":"mig-session","cwd":"/Users/dev/my-app","history_mode":"paginated"}}',
+      '{"timestamp":"2026-06-09T20:46:30.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":50,"reasoning_output_tokens":0,"total_tokens":1050},"total_token_usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":50,"reasoning_output_tokens":0,"total_tokens":1050},"model":"gpt-5.6-sol"}}}',
+    ].join('\n');
+    await writeFile(zstRolloutPath, zlib.zstdCompressSync(Buffer.from(`${zstBody}\n`, 'utf8')));
+
+    await createLedger(join(codexHome(tempHome), 'state_5.sqlite'), [
+      {
+        id: 'mig-session',
+        rolloutPath: plainRolloutPath,
+        tokensUsed: 1050,
+        model: 'gpt-5.6-sol',
+        cwd: '/Users/dev/my-app',
+        recencyAtMs: Date.parse('2026-06-09T20:46:30.000Z'),
+        historyMode: 'paginated',
+      },
+    ]);
+
+    // Seed pre-fix queue state: stale uncached `codex-ledger` bucket + unmigrated cursor.
+    resetCursorsCache(dataDir);
+    await appendBuckets(dataDir, [
+      {
+        hour_start: '2026-06-09T20:30:00.000Z',
+        source: 'codex',
+        collector: CODEX_LEDGER_COLLECTOR,
+        model: 'gpt-5.6-sol',
+        project: 'my-app',
+        input_tokens: 1050,
+        output_tokens: 0,
+        cached_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+        reasoning_output_tokens: 0,
+        total_tokens: 1050,
+        conversation_count: 1,
+      },
+    ]);
+    await saveCursors(dataDir, {
+      codex: {
+        files: {},
+        sessionIndex: {},
+        seenHashes: [],
+        ledgerTotals: { 'mig-session': { tokens: 1050 } },
+      },
+    });
+
+    const config = {
+      deviceId: 'test-device',
+      statsSince: SINCE,
+      localCollectSince: SINCE,
+      hostname: 'test-host',
+      dataDir,
+      juejin: { enabled: false, apiUrl: '', authMode: 'device', token: null },
+    } as TudConfig;
+
+    resetJsonlWalkCache();
+    await withIsolatedCodexHome(tempHome, async () => {
+      const first = await syncCodex(dataDir, config);
+      assert.ok(first.bucketsWritten >= 2);
+
+      const rows = await loadRecentBuckets(dataDir, SINCE);
+      const activeLedger = rows.filter(
+        (r) => r.collector === CODEX_LEDGER_COLLECTOR && r.total_tokens > 0,
+      );
+      assert.equal(activeLedger.length, 0);
+
+      const precise = rows.filter((r) => r.source === 'codex' && !r.collector && r.total_tokens > 0);
+      assert.equal(precise.length, 1);
+      assert.equal(precise[0]?.input_tokens, 100);
+      assert.equal(precise[0]?.cached_input_tokens, 900);
+      assert.equal(precise[0]?.output_tokens, 50);
+      assert.equal(precise[0]?.local_metrics?.requestCount, 1);
+
+      const savedCursors = await loadCursors(dataDir);
+      assert.equal(savedCursors.codex?.zstRollouts, true);
+
+      // Second sync is a no-op (no double counting).
+      const second = await syncCodex(dataDir, config);
+      assert.equal(second.bucketsWritten, 0);
+      assert.equal(second.eventsParsed, 0);
+    });
+  } finally {
+    await rm(tempHome, { recursive: true, force: true });
+    await rm(dataDir, { recursive: true, force: true });
   }
 });

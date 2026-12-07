@@ -31,6 +31,7 @@ export function bucketStateKey(
 interface JsonlWalkEntry {
   mtimeMs: number;
   jsonl: string[];
+  jsonlZst: string[];
   subdirs: string[];
 }
 
@@ -41,14 +42,7 @@ export function resetJsonlWalkCache(): void {
   jsonlWalkCache.clear();
 }
 
-/**
- * Recursively list `*.jsonl` under `dir`.
- *
- * Directories whose mtime has not changed skip `readdir` and reuse the
- * cached child list; nested dirs are still visited so a new file in a
- * subdirectory is picked up when that subdirectory's mtime changes.
- */
-export async function findJsonlFiles(dir: string): Promise<string[]> {
+async function walkJsonlFiles(dir: string, includeZst: boolean): Promise<string[]> {
   const results: string[] = [];
   if (!existsSync(dir)) {
     jsonlWalkCache.delete(dir);
@@ -65,13 +59,15 @@ export async function findJsonlFiles(dir: string): Promise<string[]> {
   const prev = jsonlWalkCache.get(dir);
   if (prev && prev.mtimeMs === stMtime) {
     results.push(...prev.jsonl);
+    if (includeZst) results.push(...prev.jsonlZst);
     for (const sub of prev.subdirs) {
-      results.push(...(await findJsonlFiles(sub)));
+      results.push(...(await walkJsonlFiles(sub, includeZst)));
     }
     return results;
   }
 
   const jsonl: string[] = [];
+  const jsonlZst: string[] = [];
   const subdirs: string[] = [];
   try {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -79,17 +75,39 @@ export async function findJsonlFiles(dir: string): Promise<string[]> {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
         subdirs.push(full);
-        results.push(...(await findJsonlFiles(full)));
+        results.push(...(await walkJsonlFiles(full, includeZst)));
       } else if (entry.name.endsWith('.jsonl')) {
         jsonl.push(full);
         results.push(full);
+      } else if (entry.name.endsWith('.jsonl.zst')) {
+        jsonlZst.push(full);
+        if (includeZst) results.push(full);
       }
     }
   } catch {
     // ignore unreadable directories
   }
-  jsonlWalkCache.set(dir, { mtimeMs: stMtime, jsonl, subdirs });
+  jsonlWalkCache.set(dir, { mtimeMs: stMtime, jsonl, jsonlZst, subdirs });
   return results;
+}
+
+/**
+ * Recursively list `*.jsonl` under `dir`.
+ *
+ * Directories whose mtime has not changed skip `readdir` and reuse the
+ * cached child list; nested dirs are still visited so a new file in a
+ * subdirectory is picked up when that subdirectory's mtime changes.
+ */
+export async function findJsonlFiles(dir: string): Promise<string[]> {
+  return walkJsonlFiles(dir, false);
+}
+
+/**
+ * Recursively list `*.jsonl` and `*.jsonl.zst` under `dir`, sharing the same
+ * directory mtime walk cache as {@link findJsonlFiles}.
+ */
+export async function findJsonlFilesWithZst(dir: string): Promise<string[]> {
+  return walkJsonlFiles(dir, true);
 }
 
 export function sumTokenTotals(a: TokenTotals, b: TokenTotals): TokenTotals {
