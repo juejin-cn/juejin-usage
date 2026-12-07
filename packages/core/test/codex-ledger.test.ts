@@ -1429,3 +1429,70 @@ test('syncCodex runs one-shot zstRollouts migration to retract stale codex-ledge
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test('parseCodexIncremental does not trigger false reset when JSONL emitted exceeds ledger tokens_used', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'tud-codex-ledger-no-false-reset-'));
+  try {
+    const sid = '01a1fd3b-4ea5-7042-88f6-9b2bf2774f52';
+    const seg1 = join(codexHome(tempHome), 'archived_sessions', `rollout-2026-06-08T10-00-00-${sid}.jsonl.zst`);
+    const seg2 = join(codexHome(tempHome), 'archived_sessions', `rollout-2026-06-09T10-00-00-${sid}_01a20353-1a53-7411-a7e4-e5f204933d29.jsonl.zst`);
+    await mkdir(join(seg1, '..'), { recursive: true });
+
+    const meta = JSON.stringify({
+      type: 'session_meta',
+      payload: { id: sid, cwd: '/Users/dev/my-app', history_mode: 'paginated' },
+    });
+    // Across compaction, summed last_token_usage (1,000 + 300 = 1,300) exceeds
+    // cumulative total_token_usage / state_5.sqlite tokens_used (1,100).
+    await writeFile(
+      seg1,
+      zlib.zstdCompressSync(
+        Buffer.from(
+          `${meta}\n${tokenLine({ timestamp: '2026-06-08T10:01:00.000Z', input: 1_000, cumulative: 1_000 })}\n`,
+          'utf8',
+        ),
+      ),
+    );
+    await writeFile(
+      seg2,
+      zlib.zstdCompressSync(
+        Buffer.from(
+          `${meta}\n${tokenLine({ timestamp: '2026-06-09T10:01:00.000Z', input: 300, cumulative: 1_100 })}\n`,
+          'utf8',
+        ),
+      ),
+    );
+
+    const dbPath = join(codexHome(tempHome), 'state_5.sqlite');
+    await createLedger(dbPath, [
+      {
+        id: sid,
+        rolloutPath: seg2,
+        tokensUsed: 1_100,
+        model: 'gpt-5.6-sol',
+        cwd: '/Users/dev/my-app',
+        recencyAtMs: Date.parse('2026-06-09T10:01:00.000Z'),
+        historyMode: 'paginated',
+      },
+    ]);
+
+    resetJsonlWalkCache();
+    await withIsolatedCodexHome(tempHome, async () => {
+      const cursors: CursorsFile = {};
+      const first = await parseCodexIncremental(cursors, SINCE);
+      assert.equal(ledgerBuckets(first.result.buckets).length, 0);
+      assert.equal(cursors.codex?.ledgerTotals?.[sid]?.tokens, 1_300);
+      assert.equal(cursors.codex?.ledgerDbTokens?.[sid], 1_100);
+
+      // Simulate another thread updating state_5.sqlite while this thread stays unchanged.
+      delete cursors.codex!.dbMtimes;
+      const second = await parseCodexIncremental(cursors, SINCE);
+      assert.equal(ledgerBuckets(second.result.buckets).length, 0);
+      assert.equal(second.result.buckets.length, 0);
+      assert.equal(cursors.codex?.ledgerTotals?.[sid]?.tokens, 1_300);
+      assert.equal(cursors.codex?.ledgerDbTokens?.[sid], 1_100);
+    });
+  } finally {
+    await rm(tempHome, { recursive: true, force: true });
+  }
+});

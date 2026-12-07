@@ -225,6 +225,12 @@ export function loadCodexLedgerThreads(opts: LoadCodexLedgerOptions): LoadCodexL
 
 export interface ReconcileCodexLedgerOptions {
   ledgerTotals: Record<string, { tokens: number }>;
+  /**
+   * Last observed `state_*.sqlite` `tokens_used` for this thread, when known.
+   * Prevents a JSONL lead (`ledgerTotals > tokens_used`) from being mistaken
+   * for a `tokens_used` shrink/reset on a later ledger poll.
+   */
+  previousDbTokens?: number;
   jsonlEmitted: number;
   jsonlLifetime: number | null;
   jsonlObserved: number;
@@ -307,7 +313,8 @@ export function reconcileCodexLedgerThread(
     return false;
   }
 
-  const isReset = thread.tokensUsed > 0 && thread.tokensUsed < previous;
+  const prevDbTokens = opts.previousDbTokens ?? previous;
+  const isReset = thread.tokensUsed > 0 && thread.tokensUsed < prevDbTokens;
   const budget = isReset ? thread.tokensUsed : Math.max(0, thread.tokensUsed - previous);
   let gap: number;
   if (isReset) {
@@ -363,6 +370,8 @@ export function reconcileCodexLedgerThread(
 export interface ApplyCodexLedgerOptions {
   dbMtimes: Record<string, number>;
   ledgerTotals: Record<string, { tokens: number }>;
+  /** Last observed `state_*.sqlite` `tokens_used` per thread id. */
+  ledgerDbTokens?: Record<string, number>;
   /** Rollout basenames present in the file cursor before this round. */
   priorRolloutNames: ReadonlySet<string>;
   /** Keyed by rollout basename. */
@@ -425,6 +434,10 @@ export function applyCodexLedger(opts: ApplyCodexLedgerOptions): ApplyCodexLedge
       if (
         reconcileCodexLedgerThread(thread, {
           ledgerTotals: opts.ledgerTotals,
+          ...(opts.ledgerDbTokens &&
+          Object.prototype.hasOwnProperty.call(opts.ledgerDbTokens, thread.id)
+            ? { previousDbTokens: opts.ledgerDbTokens[thread.id] }
+            : {}),
           jsonlEmitted: scan.emitted,
           jsonlLifetime: inheritedForkLifetime,
           jsonlObserved: scan.observed,
@@ -434,6 +447,9 @@ export function applyCodexLedger(opts: ApplyCodexLedgerOptions): ApplyCodexLedge
         })
       ) {
         eventsParsed += 1;
+      }
+      if (opts.ledgerDbTokens) {
+        opts.ledgerDbTokens[thread.id] = thread.tokensUsed;
       }
       reconciled.add(thread.id);
     }
