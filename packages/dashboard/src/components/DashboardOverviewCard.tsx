@@ -22,12 +22,13 @@ import type {
   DashboardMetricTrends,
   DashboardUsageSummary,
 } from '@/lib/dashboard-mock-data';
+import { formatTokens, formatTokensExact } from '@/lib/format';
 import {
-  formatRmb,
-  formatTokens,
-  formatTokensExact,
-  formatUsd,
-} from '@/lib/format';
+  displayCostAmount,
+  formatCostCaption,
+  formatDisplayCost,
+} from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
 
@@ -73,13 +74,14 @@ export function DashboardOverviewCard({
   const cacheHitRate = showLocalMetrics
     ? cacheHitRateFromSummary(summary)
     : null;
-  const costCaption = formatRmb(summary.totalCostUsd);
+  useCurrency();
+  const costCaption = formatCostCaption(summary.totalCostUsd);
   const metrics = [
     {
       id: 'cost',
       label: '预估费用',
-      value: summary.totalCostUsd,
-      exactFormat: formatUsd,
+      value: displayCostAmount(summary.totalCostUsd),
+      exactFormat: formatDisplayCost,
       caption: costCaption,
       trend: {
         comparison: metricTrends.totalCostUsd,

@@ -15,7 +15,9 @@ import clickIdle from '../assets/share-pets/click-idle.png';
 import hawkingIdle from '../assets/share-pets/hawking-idle.png';
 import yoyoIdle from '../assets/share-pets/yoyo-idle.png';
 import type { DashboardUsageSummary } from '../lib/dashboard-mock-data';
-import { formatTokens, formatUsd } from '../lib/format';
+import { formatTokens } from '../lib/format';
+import { displayCostAmount, formatDisplayCost } from '../lib/currency';
+import { useCurrency } from '../hooks/useCurrency';
 import { JUEJIN_ONLINE_PAGE } from '../lib/juejin-client-link';
 import {
   SHARE_CARD_FONT_FAMILY,
@@ -538,13 +540,14 @@ export function ShareCardArtwork({
   toolLabel?: string;
   userName?: string;
 }) {
+  useCurrency();
   const isBlackCard = color.toLowerCase() === '#141b1a';
   const pet = SHARE_PETS[petId];
   const displayName = userName?.trim() || '掘金用户';
   const avatarInitial = displayName.slice(0, 1).toUpperCase();
   const filterLabel = `${rangeLabel || '全部时间'} · ${toolLabel || '全部工具'}`;
   const metrics = [
-    { label: '预估费用', value: summary ? formatUsd(summary.totalCostUsd) : '—' },
+    { label: '预估费用', value: summary ? formatDisplayCost(displayCostAmount(summary.totalCostUsd)) : '—' },
     { label: '总 Token', value: summary ? formatTokens(summary.totalTokens) : '—' },
     { label: '输入 Token', value: summary ? formatTokens(summary.inputTokens) : '—' },
     { label: '输出 Token', value: summary ? formatTokens(summary.outputTokens) : '—' },

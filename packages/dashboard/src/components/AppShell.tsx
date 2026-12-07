@@ -28,6 +28,8 @@ import {
 import { JuejinAuthProvider } from '@/hooks/JuejinAuthContext';
 import { ShareSnapshotProvider } from '@/hooks/ShareSnapshotContext';
 import { useJuejinClientLinkFlow } from '@/hooks/useJuejinClientLinkFlow';
+import { ensureCurrencyStorageSync } from '@/hooks/useCurrency';
+import { refreshExchangeRate } from '@/lib/currency';
 import { hasAgentRouter } from '@/lib/agent-router';
 import {
   fetchConfig,
@@ -112,6 +114,12 @@ export function AppShell() {
     const restore=()=>{void bridge.takePendingSettings().then(tab=>{if(tab)window.dispatchEvent(new CustomEvent('tud:open-settings',{detail:{tab}}));}).catch(()=>{});};
     restore();window.addEventListener('tud:open-settings',restore);
     return()=>window.removeEventListener('tud:open-settings',restore);
+  }, []);
+
+  // Display currency: follow other windows and refresh a stale USD→CNY rate.
+  useEffect(() => {
+    ensureCurrencyStorageSync();
+    void refreshExchangeRate();
   }, []);
 
   useEffect(() => {

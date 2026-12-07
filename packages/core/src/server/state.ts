@@ -3,7 +3,8 @@ import { AggregateCache } from '../aggregate-cache.js';
 import { aggregateUsageSummary } from '../aggregate.js';
 import {
   daysAgoIso,
-  isLocalRangeDays,
+  DEFAULT_STATS_SINCE_DAYS,
+  isSupportedLocalRangeDays,
   resolveLocalCollectSince,
   saveConfig,
 } from '../config.js';
@@ -372,7 +373,7 @@ export async function ensureLocalCollectRange(
   config: TudConfig;
   sync: Awaited<ReturnType<typeof runSync>> | null;
 }> {
-  if (!isLocalRangeDays(days)) {
+  if (!isSupportedLocalRangeDays(days)) {
     throw new Error(`INVALID_RANGE_DAYS:${days}`);
   }
 
@@ -383,7 +384,11 @@ export async function ensureLocalCollectRange(
   const collectCovered =
     current && new Date(current).getTime() <= neededMs;
   const statsMs = Date.parse(config.statsSince ?? '');
-  const statsNeedsExpand = !Number.isFinite(statsMs) || statsMs > neededMs;
+  // The cloud ingest window stays capped at the default 90 days: widening the
+  // local history past it only affects what this device can show offline.
+  const cloudNeededSince = daysAgoIso(Math.min(days, DEFAULT_STATS_SINCE_DAYS));
+  const cloudNeededMs = new Date(cloudNeededSince).getTime();
+  const statsNeedsExpand = !Number.isFinite(statsMs) || statsMs > cloudNeededMs;
 
   if (collectCovered && !statsNeedsExpand) {
     return { expanded: false, config, sync: null };
@@ -393,7 +398,7 @@ export async function ensureLocalCollectRange(
     config.localCollectSince = neededSince;
   }
   if (statsNeedsExpand) {
-    config.statsSince = neededSince;
+    config.statsSince = cloudNeededSince;
   }
   await saveConfig(deps.dataDir, config);
   deps.onConfigChange?.(config);

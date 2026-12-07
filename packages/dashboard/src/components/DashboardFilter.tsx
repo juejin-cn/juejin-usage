@@ -17,13 +17,26 @@ import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 
-export type DashboardRange = 'today' | 'last-7-days' | 'last-30-days' | 'last-90-days';
+export type DashboardRange =
+  | 'today'
+  | 'last-7-days'
+  | 'last-30-days'
+  | 'last-90-days'
+  | 'all';
+
+/**
+ * Kept in sync with `MAX_LOCAL_RANGE_DAYS` in the core package. Importing the
+ * core root here would pull Node-only modules into the browser bundle.
+ */
+export const ALL_RANGE_DAYS = 3650;
 
 export const DASHBOARD_RANGE_DAYS: Record<DashboardRange, number> = {
   today: 1,
   'last-7-days': 7,
   'last-30-days': 30,
   'last-90-days': 90,
+  // Local history has no 90-day ceiling; the server floors by localCollectSince.
+  all: ALL_RANGE_DAYS,
 };
 
 export const RANGE_OPTIONS: readonly { id: DashboardRange; label: string }[] = [
@@ -31,6 +44,7 @@ export const RANGE_OPTIONS: readonly { id: DashboardRange; label: string }[] = [
   { id: 'last-7-days', label: '7D' },
   { id: 'last-30-days', label: '30D' },
   { id: 'last-90-days', label: '90D' },
+  { id: 'all', label: '全部' },
 ];
 
 const FILTER_CONTROL_HEIGHT = '!h-8 !min-h-8';
