@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mapAntigravityModels } from '../src/subscription/shared/antigravity-subscription.js';
 import {
+  createAntigravitySubscriptionReader,
+  parseAgyUsageOutput,
   parseAntigravityProcessLine,
   parseLsofListeningPorts,
 } from '../src/subscription/readers/antigravity-subscription.js';
@@ -111,4 +113,135 @@ test('mapAntigravityModels keeps only Gemini models and deduplicates reasoning e
     ['Gemini 4 Carbon', 'Gemini 4 Neon'],
   );
   assert.equal(Math.round(limits[1]!.usedPercent), 55);
+});
+
+test('parseAgyUsageOutput parses official agy usage --json grouped bucket payloads', () => {
+  const stdout = JSON.stringify({
+    command: {
+      status: 'SUCCESS',
+      data: {
+        planName: 'Google AI Pro',
+        email: 'dev@example.com',
+        groups: [
+          {
+            id: 'gemini-models',
+            displayName: 'Gemini Models',
+            buckets: [
+              {
+                bucketId: 'gemini-5h',
+                displayName: 'Gemini 5-hour',
+                remaining_fraction: 0.92,
+                reset_time: '2026-12-07T14:02:00Z',
+              },
+              {
+                bucketId: 'gemini-weekly',
+                displayName: 'Gemini Weekly',
+                remaining_fraction: 0.75,
+                reset_time: '2026-12-14T00:00:00Z',
+              },
+            ],
+          },
+          {
+            id: '3p-models',
+            displayName: 'Claude and GPT models',
+            buckets: [
+              {
+                bucketId: '3p-5h',
+                displayName: '3p 5-hour',
+                remaining_fraction: 0.5,
+                reset_time: '2026-12-07T14:02:00Z',
+              },
+            ],
+          },
+        ],
+      },
+    },
+  });
+
+  const parsed = parseAgyUsageOutput({ stdout, stderr: '', code: 0 });
+  assert.equal(parsed.kind, 'ready');
+  if (parsed.kind !== 'ready') assert.fail('expected ready result');
+  assert.equal(parsed.payload.planLabel, 'Pro');
+  assert.equal(parsed.payload.accountEmail, 'dev@example.com');
+  assert.deepEqual(
+    parsed.payload.limits.map((item) => [item.id, item.label, Math.round(item.usedPercent)]),
+    [
+      ['gemini-5h', 'Gemini 5-hour', 8],
+      ['gemini-weekly', 'Gemini Weekly', 25],
+    ],
+  );
+});
+
+test('parseAgyUsageOutput classifies unsigned CLI errors as not-signed-in', () => {
+  const unsigned = parseAgyUsageOutput({
+    stdout: 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.',
+    stderr: '',
+    code: 1,
+  });
+  assert.deepEqual(unsigned, { kind: 'not-signed-in' });
+
+  const failed = parseAgyUsageOutput({
+    stdout: '',
+    stderr: 'unexpected internal error',
+    code: 1,
+  });
+  assert.deepEqual(failed, { kind: 'failed' });
+});
+
+test('createAntigravitySubscriptionReader prefers official agy CLI, falls back to local daemon, and never calls cloud APIs', async () => {
+  let localCalled = 0;
+  const cliReader = createAntigravitySubscriptionReader({
+    readCliQuota: async () => ({
+      kind: 'ready',
+      payload: {
+        planLabel: 'Pro',
+        accountEmail: 'user@example.com',
+        limits: [{ id: 'gemini-5h', label: 'Gemini 5-hour', usedPercent: 10, resetsAt: 1_800_000_000 }],
+      },
+    }),
+    readLocalQuota: async () => {
+      localCalled += 1;
+      return null;
+    },
+    isInstalled: () => true,
+    env: () => ({}),
+    now: () => 1_796_000_000_000,
+  });
+  const cliSnap = await cliReader({ forceRefresh: true });
+  assert.equal(cliSnap.status, 'ready');
+  assert.equal(cliSnap.planLabel, 'Pro');
+  assert.equal(localCalled, 0);
+
+  const localFallbackReader = createAntigravitySubscriptionReader({
+    readCliQuota: async () => ({ kind: 'not-signed-in' }),
+    readLocalQuota: async () => ({
+      planLabel: 'Pro',
+      accountEmail: null,
+      limits: [{ id: 'gemini-4-neon', label: 'Gemini 4 Neon', usedPercent: 3, resetsAt: 1_800_000_000 }],
+    }),
+    isInstalled: () => true,
+    env: () => ({}),
+    now: () => 1_796_000_000_000,
+  });
+  const localSnap = await localFallbackReader({ forceRefresh: true });
+  assert.equal(localSnap.status, 'ready');
+  assert.equal(localSnap.limits[0]?.label, 'Gemini 4 Neon');
+
+  const noCloudFallbackReader = createAntigravitySubscriptionReader({
+    readCliQuota: async () => ({ kind: 'not-signed-in' }),
+    readLocalQuota: async () => null,
+    isInstalled: () => true,
+    env: () => ({}),
+  });
+  const unsignedSnap = await noCloudFallbackReader({ forceRefresh: true });
+  assert.equal(unsignedSnap.status, 'not-signed-in');
+
+  const notInstalledReader = createAntigravitySubscriptionReader({
+    readCliQuota: async () => ({ kind: 'not-installed' }),
+    readLocalQuota: async () => null,
+    isInstalled: () => false,
+    env: () => ({}),
+  });
+  const missingSnap = await notInstalledReader({ forceRefresh: true });
+  assert.equal(missingSnap.status, 'not-installed');
 });

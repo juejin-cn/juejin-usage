@@ -1,72 +1,68 @@
+import { execFile as execFileCallback, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { canonicalSubscriptionPlanLabel } from '../shared/subscription-plan.js';
-import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
+import { guiCliEnvironment } from './cli-runtime.js';
+import { canonicalSubscriptionPlanLabel } from '../shared/subscription-plan.js';
 import {
   mapAntigravityModels,
   type AntigravitySubscriptionSnapshot,
 } from '../shared/antigravity-subscription.js';
 
-const REQUEST_TIMEOUT_MS = 10_000;
+const CLI_TIMEOUT_MS = 10_000;
+const CLI_MAX_OUTPUT_BYTES = 256 * 1_024;
 const LOCAL_RPC_TIMEOUT_MS = 2_500;
 const CACHE_TTL_MS = 60_000;
-const CLOUD_CODE_URL = 'https://cloudcode-pa.googleapis.com';
-const METADATA = { ideType: 'ANTIGRAVITY', platform: 'PLATFORM_UNSPECIFIED', pluginType: 'GEMINI' };
+
+export const AGY_USAGE_ARGS = ['usage', '--json'] as const;
 
 const LOCAL_RPC_ENDPOINTS = [
   '/exa.language_server_pb.LanguageServerService/GetUserStatus',
   '/exa.language_server_pb.LanguageServerService/GetCommandModelConfigs',
 ] as const;
 
-interface GoogleCredentials { accessToken: string; expiresAt: number | null; }
+const NOT_SIGNED_IN_RE =
+  /sign\s*in|not\s+logged\s+in|not\s+authenticated|unauthenticated|please\s+login|log\s+in\s+first/i;
+
 interface LocalServerCandidate { pid: number; csrfToken: string; explicitPorts: number[]; }
 
-let lastSuccess: AntigravitySubscriptionSnapshot | null = null;
-let requestInFlight: Promise<AntigravitySubscriptionSnapshot> | null = null;
+export type AntigravityQuotaPayload = Pick<
+  AntigravitySubscriptionSnapshot,
+  'planLabel' | 'accountEmail' | 'limits'
+>;
+
+export type AgyCliUsageResult =
+  | { kind: 'ready'; payload: AntigravityQuotaPayload }
+  | { kind: 'not-installed' }
+  | { kind: 'not-signed-in' }
+  | { kind: 'failed' };
+
+export interface AgyCommandResult {
+  stdout: string;
+  stderr: string;
+  code: number | null;
+}
+
 const execFile = promisify(execFileCallback);
 
 function antigravityHome(): string { return path.join(homedir(), '.gemini'); }
 
-function unavailable(status: Exclude<AntigravitySubscriptionSnapshot['status'], 'ready'>, message: string): AntigravitySubscriptionSnapshot {
+function unavailable(
+  status: Exclude<AntigravitySubscriptionSnapshot['status'], 'ready'>,
+  message: string,
+): AntigravitySubscriptionSnapshot {
   return { status, planLabel: null, accountEmail: null, limits: [], fetchedAt: null, stale: false, message };
-}
-
-function staleFallback(message: string): AntigravitySubscriptionSnapshot {
-  return lastSuccess ? { ...lastSuccess, stale: true, message } : unavailable('temporarily-unavailable', message);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-export function parseGoogleCredentials(value: unknown): GoogleCredentials | null {
-  const root = asRecord(value);
-  const accessToken = typeof root?.access_token === 'string' ? root.access_token.trim() : '';
-  const rawExpiry = Number(root?.expiry_date ?? root?.expires_at);
-  return accessToken ? {
-    accessToken,
-    expiresAt: Number.isFinite(rawExpiry) && rawExpiry > 0
-      ? (rawExpiry < 10_000_000_000 ? rawExpiry * 1_000 : rawExpiry)
-      : null,
-  } : null;
-}
-
-async function readGoogleCredentials(): Promise<GoogleCredentials | null> {
-  for (const filename of ['oauth_creds.json', 'google_accounts.json']) {
-    try {
-      const credentials = parseGoogleCredentials(JSON.parse(await readFile(path.join(antigravityHome(), filename), 'utf8')));
-      if (credentials) return credentials;
-    } catch { /* try the next official credential file */ }
-  }
-  return null;
-}
-
-function isInstalled(): boolean {
+function isAntigravityDirPresent(): boolean {
   const home = antigravityHome();
   if (['antigravity', 'antigravity-cli', 'antigravity-ide'].some((name) => existsSync(path.join(home, name)))) {
     return true;
@@ -78,31 +74,203 @@ function isInstalled(): boolean {
 }
 
 export function hasCustomAntigravityConfiguration(env: NodeJS.ProcessEnv): boolean {
-  return Boolean(env.GOOGLE_API_KEY?.trim() || env.GEMINI_API_KEY?.trim() || env.GOOGLE_GEMINI_BASE_URL?.trim() || env.ANTIGRAVITY_BASE_URL?.trim());
+  return Boolean(
+    env.GOOGLE_API_KEY?.trim()
+    || env.GEMINI_API_KEY?.trim()
+    || env.GOOGLE_GEMINI_BASE_URL?.trim()
+    || env.ANTIGRAVITY_BASE_URL?.trim(),
+  );
 }
 
-async function requestCloudCode(endpoint: string, token: string, body: unknown): Promise<{ status: number; value: unknown }> {
-  const response = await fetch(`${CLOUD_CODE_URL}${endpoint}`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'User-Agent': 'antigravity' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+function resolveExecutableOnPath(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  const extensions = platform === 'win32'
+    ? (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';')
+    : [''];
+  for (const directory of (env.PATH ?? '').split(path.delimiter)) {
+    if (!directory) continue;
+    for (const extension of extensions) {
+      const candidate = path.join(directory, `${command}${extension.toLowerCase()}`);
+      if (existsSync(candidate)) return candidate;
+      const originalCase = path.join(directory, `${command}${extension}`);
+      if (existsSync(originalCase)) return originalCase;
+    }
+  }
+  return null;
+}
+
+/** Locate the official `agy` CLI binary without invoking any shell. */
+export function resolveAgyCommand(
+  home = homedir(),
+  env: NodeJS.ProcessEnv = guiCliEnvironment(),
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  const override = env.AGY_CLI_PATH?.trim();
+  if (override && existsSync(override)) return override;
+  const candidates = platform === 'win32'
+    ? [
+        path.join(env.LOCALAPPDATA ?? '', 'agy', 'bin', 'agy.exe'),
+        path.join(env.LOCALAPPDATA ?? '', 'Programs', 'agy', 'agy.exe'),
+        path.join(home, '.local', 'bin', 'agy.exe'),
+        path.join(env.APPDATA ?? '', 'npm', 'agy.cmd'),
+      ]
+    : [
+        path.join(home, '.local', 'bin', 'agy'),
+        path.join(home, '.agy', 'bin', 'agy'),
+        path.join(home, '.bun', 'bin', 'agy'),
+        ...(env.PNPM_HOME ? [path.join(env.PNPM_HOME, 'agy')] : []),
+        path.join(home, 'Library', 'pnpm', 'bin', 'agy'),
+        path.join(home, 'Library', 'pnpm', 'agy'),
+        '/opt/homebrew/bin/agy',
+        '/usr/local/bin/agy',
+      ];
+  return candidates.find((candidate) => candidate && existsSync(candidate))
+    ?? resolveExecutableOnPath('agy', env, platform);
+}
+
+function runAgyCommand(
+  command: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs = CLI_TIMEOUT_MS,
+): Promise<AgyCommandResult> {
+  return new Promise((resolve, reject) => {
+    const shim = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
+    const launchArgs = shim
+      ? ['/d', '/s', '/c', `"${[command, ...args].map((value) => `"${value}"`).join(' ')}"`]
+      : [...args];
+    const child = spawn(shim ? env.ComSpec ?? 'cmd.exe' : command, launchArgs, {
+      cwd: homedir(),
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      windowsVerbatimArguments: shim,
+    });
+    let settled = false;
+    let stdout = '';
+    let stderr = '';
+    let bytes = 0;
+    const finish = (error?: Error, code: number | null = null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (error) {
+        child.kill();
+        reject(error);
+      } else {
+        resolve({ stdout, stderr, code });
+      }
+    };
+    const timeout = setTimeout(() => finish(new Error('timeout')), timeoutMs);
+    child.once('error', (error) => finish(error));
+    child.once('close', (code) => finish(undefined, code));
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    const append = (chunk: string, target: 'stdout' | 'stderr') => {
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > CLI_MAX_OUTPUT_BYTES) {
+        finish(new Error('output-limit'));
+        return;
+      }
+      if (target === 'stdout') stdout += chunk;
+      else stderr += chunk;
+    };
+    child.stdout.on('data', (chunk: string) => append(chunk, 'stdout'));
+    child.stderr.on('data', (chunk: string) => append(chunk, 'stderr'));
   });
-  return { status: response.status, value: response.ok ? await response.json() : null };
 }
 
-function projectId(value: unknown): string | null {
+function extractPlanLabel(value: unknown): string | null {
   const root = asRecord(value);
-  const project = root?.cloudaicompanionProject ?? root?.project ?? root?.projectId;
-  if (typeof project === 'string' && project) return project;
-  const nested = asRecord(project);
-  return typeof nested?.id === 'string' && nested.id ? nested.id : null;
+  if (!root) return null;
+  const commandData = asRecord(asRecord(root.command)?.data);
+  const data = commandData ?? asRecord(root.data) ?? root;
+  const userStatus = asRecord(root.userStatus) ?? asRecord(data.userStatus) ?? data;
+  const planInfo = asRecord(asRecord(userStatus.planStatus)?.planInfo);
+  const tier = asRecord(data.currentTier ?? data.tier ?? root.currentTier);
+  return canonicalSubscriptionPlanLabel(
+    planInfo?.planName
+    ?? planInfo?.displayName
+    ?? planInfo?.tierName
+    ?? tier?.name
+    ?? tier?.displayName
+    ?? data.planName
+    ?? data.plan_name
+    ?? data.plan
+    ?? root.planName
+    ?? root.plan,
+  );
 }
 
-function antigravityPlan(value: unknown): string | null {
+function extractAccountEmail(value: unknown): string | null {
   const root = asRecord(value);
-  const tier = asRecord(root?.currentTier);
-  return canonicalSubscriptionPlanLabel(tier?.name);
+  if (!root) return null;
+  const commandData = asRecord(asRecord(root.command)?.data);
+  const data = commandData ?? asRecord(root.data) ?? root;
+  const userStatus = asRecord(root.userStatus) ?? asRecord(data.userStatus) ?? data;
+  const account = asRecord(data.account ?? root.account);
+  for (const candidate of [userStatus.email, data.email, account?.email, root.email]) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  }
+  return null;
+}
+
+/** Parse stdout/stderr from `agy usage --json`. */
+export function parseAgyUsageOutput(result: AgyCommandResult): Exclude<AgyCliUsageResult, { kind: 'not-installed' }> {
+  const combined = `${result.stdout}\n${result.stderr}`.trim();
+  if (result.code !== 0) {
+    return NOT_SIGNED_IN_RE.test(combined) ? { kind: 'not-signed-in' } : { kind: 'failed' };
+  }
+  const trimmed = result.stdout.trim();
+  if (!trimmed) return { kind: 'failed' };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return NOT_SIGNED_IN_RE.test(combined) ? { kind: 'not-signed-in' } : { kind: 'failed' };
+  }
+  const root = asRecord(parsed);
+  const command = asRecord(root?.command);
+  const errorText = [
+    command?.error,
+    command?.message,
+    root?.error,
+    root?.message,
+  ].filter((value): value is string => typeof value === 'string').join(' ');
+  if (
+    (typeof command?.status === 'string' && command.status.toUpperCase() !== 'SUCCESS')
+    || (errorText && NOT_SIGNED_IN_RE.test(errorText))
+  ) {
+    return NOT_SIGNED_IN_RE.test(errorText) ? { kind: 'not-signed-in' } : { kind: 'failed' };
+  }
+  const limits = mapAntigravityModels(parsed);
+  if (limits.length === 0) return { kind: 'failed' };
+  return {
+    kind: 'ready',
+    payload: {
+      planLabel: extractPlanLabel(parsed),
+      accountEmail: extractAccountEmail(parsed),
+      limits,
+    },
+  };
+}
+
+async function readOfficialCliQuota(): Promise<AgyCliUsageResult> {
+  const env = guiCliEnvironment();
+  const command = resolveAgyCommand(homedir(), env);
+  if (!command) return { kind: 'not-installed' };
+  try {
+    const result = await runAgyCommand(command, AGY_USAGE_ARGS, env);
+    return parseAgyUsageOutput(result);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      return { kind: 'not-installed' };
+    }
+    return { kind: 'failed' };
+  }
 }
 
 /** Parse a `ps -ax -o pid=,command=` line for a running Antigravity / agy language server. */
@@ -279,25 +447,9 @@ function postLocalConnectRpc(
   });
 }
 
-function localStatusPlan(value: unknown): string | null {
-  const root = asRecord(value);
-  const status = asRecord(root?.userStatus) ?? root;
-  const planInfo = asRecord(asRecord(status?.planStatus)?.planInfo);
-  return canonicalSubscriptionPlanLabel(
-    planInfo?.planName ?? planInfo?.displayName ?? planInfo?.tierName,
-  );
-}
-
-function localStatusEmail(value: unknown): string | null {
-  const root = asRecord(value);
-  const status = asRecord(root?.userStatus) ?? root;
-  const email = typeof status?.email === 'string' ? status.email.trim() : '';
-  return email || null;
-}
-
 async function probeLocalServer(
   candidate: LocalServerCandidate,
-): Promise<Pick<AntigravitySubscriptionSnapshot, 'planLabel' | 'accountEmail' | 'limits'> | null> {
+): Promise<AntigravityQuotaPayload | null> {
   const ports =
     candidate.explicitPorts.length > 0
       ? [...candidate.explicitPorts]
@@ -315,8 +467,8 @@ async function probeLocalServer(
       for (const endpoint of LOCAL_RPC_ENDPOINTS) {
         const value = await postLocalConnectRpc(protocol, port, endpoint, candidate.csrfToken, payload);
         if (!value) continue;
-        planLabel = planLabel ?? localStatusPlan(value);
-        accountEmail = accountEmail ?? localStatusEmail(value);
+        planLabel = planLabel ?? extractPlanLabel(value);
+        accountEmail = accountEmail ?? extractAccountEmail(value);
         const limits = mapAntigravityModels(value);
         if (limits.length > 0) {
           return { planLabel, accountEmail, limits };
@@ -327,7 +479,7 @@ async function probeLocalServer(
   return null;
 }
 
-async function readLocalLanguageServerQuota(): Promise<Pick<AntigravitySubscriptionSnapshot, 'planLabel' | 'accountEmail' | 'limits'> | null> {
+async function readLocalLanguageServerQuota(): Promise<AntigravityQuotaPayload | null> {
   const servers = await findLocalLanguageServers();
   for (const server of servers) {
     const result = await probeLocalServer(server);
@@ -336,62 +488,101 @@ async function readLocalLanguageServerQuota(): Promise<Pick<AntigravitySubscript
   return null;
 }
 
-async function fetchFreshAntigravitySubscription(): Promise<AntigravitySubscriptionSnapshot> {
-  if (hasCustomAntigravityConfiguration(process.env)) return unavailable('custom-provider', '自定义模型无法获取配额');
+export interface AntigravitySubscriptionReaderDeps {
+  readCliQuota?: () => Promise<AgyCliUsageResult>;
+  readLocalQuota?: () => Promise<AntigravityQuotaPayload | null>;
+  isInstalled?: () => boolean;
+  env?: () => NodeJS.ProcessEnv;
+  now?: () => number;
+}
 
-  try {
-    // 1. CodexBar-style primary path: probe the running Antigravity / agy local language server
-    // directly (does not depend on Gemini CLI's ~/.gemini/oauth_creds.json).
-    const local = await readLocalLanguageServerQuota();
-    if (local) {
-      const snapshot: AntigravitySubscriptionSnapshot = {
-        status: 'ready',
-        ...local,
-        fetchedAt: Math.floor(Date.now() / 1_000),
-        stale: false,
-        message: null,
-      };
-      lastSuccess = snapshot;
-      return snapshot;
+/**
+ * Read-only Antigravity quota reader.
+ *
+ * Uses only official local entry points to avoid Google Cloud Code ToS enforcement:
+ * 1. Official `agy usage --json` CLI subcommand
+ * 2. Running local Antigravity language server RPC over 127.0.0.1
+ *
+ * Never reads `~/.gemini/oauth_creds.json` or calls `cloudcode-pa.googleapis.com` directly.
+ */
+export function createAntigravitySubscriptionReader(
+  deps: AntigravitySubscriptionReaderDeps = {},
+) {
+  const readCli = deps.readCliQuota ?? readOfficialCliQuota;
+  const readLocal = deps.readLocalQuota ?? readLocalLanguageServerQuota;
+  const hasInstall = deps.isInstalled ?? isAntigravityDirPresent;
+  const getEnv = deps.env ?? (() => process.env);
+  const now = deps.now ?? Date.now;
+
+  let lastSuccess: AntigravitySubscriptionSnapshot | null = null;
+  let requestInFlight: Promise<AntigravitySubscriptionSnapshot> | null = null;
+
+  function staleFallback(message: string): AntigravitySubscriptionSnapshot {
+    return lastSuccess ? { ...lastSuccess, stale: true, message } : unavailable('temporarily-unavailable', message);
+  }
+
+  async function fetchFresh(): Promise<AntigravitySubscriptionSnapshot> {
+    if (hasCustomAntigravityConfiguration(getEnv())) {
+      return unavailable('custom-provider', '自定义模型无法获取配额');
     }
 
-    // 2. Fallback path: Cloud Code API when OAuth credentials exist in ~/.gemini.
-    if (!isInstalled()) return unavailable('not-installed', '未检测到本机 Antigravity');
-    const credentials = await readGoogleCredentials();
-    if (!credentials) return unavailable('not-signed-in', '请启动 Antigravity 或登录账号');
-    if (credentials.expiresAt !== null && credentials.expiresAt <= Date.now()) return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
+    try {
+      // 1. Official documented CLI command (`agy usage --json`).
+      const cli = await readCli();
+      if (cli.kind === 'ready') {
+        const snapshot: AntigravitySubscriptionSnapshot = {
+          status: 'ready',
+          ...cli.payload,
+          fetchedAt: Math.floor(now() / 1_000),
+          stale: false,
+          message: null,
+        };
+        lastSuccess = snapshot;
+        return snapshot;
+      }
 
-    const assist = await requestCloudCode('/v1internal:loadCodeAssist', credentials.accessToken, { metadata: METADATA });
-    if (assist.status === 401 || assist.status === 403) return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
-    if (assist.status === 429) return staleFallback('Antigravity 配额请求过于频繁，请稍后重试');
-    if (assist.status < 200 || assist.status >= 300) return staleFallback('暂时无法读取 Antigravity 订阅配额');
-    const models = await requestCloudCode('/v1internal:fetchAvailableModels', credentials.accessToken, projectId(assist.value) ? { project: projectId(assist.value) } : {});
-    if (models.status === 401 || models.status === 403) return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
-    if (models.status === 429) return staleFallback('Antigravity 配额请求过于频繁，请稍后重试');
-    const limits = models.status >= 200 && models.status < 300 ? mapAntigravityModels(models.value) : [];
-    if (!limits.length) return staleFallback('Antigravity 暂未返回可用的订阅配额');
-    const snapshot: AntigravitySubscriptionSnapshot = {
-      status: 'ready',
-      planLabel: antigravityPlan(assist.value),
-      accountEmail: null,
-      limits,
-      fetchedAt: Math.floor(Date.now() / 1_000),
-      stale: false,
-      message: null,
-    };
-    lastSuccess = snapshot;
-    return snapshot;
-  } catch {
-    return staleFallback('网络异常，暂时无法读取 Antigravity 配额');
+      // 2. Local loopback RPC against an already-running official Antigravity IDE/App daemon.
+      const local = await readLocal();
+      if (local) {
+        const snapshot: AntigravitySubscriptionSnapshot = {
+          status: 'ready',
+          ...local,
+          fetchedAt: Math.floor(now() / 1_000),
+          stale: false,
+          message: null,
+        };
+        lastSuccess = snapshot;
+        return snapshot;
+      }
+
+      // 3. Never fall back to reading OAuth tokens or calling Cloud Code internal APIs directly.
+      if (cli.kind === 'not-installed' && !hasInstall()) {
+        return unavailable('not-installed', '未检测到本机 Antigravity');
+      }
+      if (cli.kind === 'failed' && lastSuccess) {
+        return staleFallback('暂时无法读取 Antigravity 订阅配额');
+      }
+      return unavailable('not-signed-in', '请启动 Antigravity 或登录 agy CLI');
+    } catch {
+      return staleFallback('暂时无法读取 Antigravity 配额');
+    }
   }
+
+  return async function read(
+    options: { forceRefresh?: boolean } = {},
+  ): Promise<AntigravitySubscriptionSnapshot> {
+    if (hasCustomAntigravityConfiguration(getEnv())) {
+      return unavailable('custom-provider', '自定义模型无法获取配额');
+    }
+    const cacheAge = lastSuccess?.fetchedAt
+      ? now() - lastSuccess.fetchedAt * 1_000
+      : Number.POSITIVE_INFINITY;
+    if (!options.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
+    if (requestInFlight) return requestInFlight;
+    requestInFlight = fetchFresh();
+    try { return await requestInFlight; } finally { requestInFlight = null; }
+  };
 }
 
-/** Read-only official Antigravity account quota lookup; no tokens are refreshed or persisted. */
-export async function readAntigravitySubscription(options: { forceRefresh?: boolean } = {}): Promise<AntigravitySubscriptionSnapshot> {
-  if (hasCustomAntigravityConfiguration(process.env)) return unavailable('custom-provider', '自定义模型无法获取配额');
-  const cacheAge = lastSuccess?.fetchedAt ? Date.now() - lastSuccess.fetchedAt * 1_000 : Number.POSITIVE_INFINITY;
-  if (!options.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
-  if (requestInFlight) return requestInFlight;
-  requestInFlight = fetchFreshAntigravitySubscription();
-  try { return await requestInFlight; } finally { requestInFlight = null; }
-}
+/** Read-only Antigravity quota lookup via official `agy usage --json` or local daemon RPC. */
+export const readAntigravitySubscription = createAntigravitySubscriptionReader();

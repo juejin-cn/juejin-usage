@@ -1,12 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasCustomAntigravityConfiguration, parseGoogleCredentials } from './antigravity-subscription';
+import { hasCustomAntigravityConfiguration, parseAgyUsageOutput } from './antigravity-subscription';
 
-test('reads only the official Google OAuth access token metadata', () => {
-  assert.deepEqual(parseGoogleCredentials({ access_token: 'official-session-token', expiry_date: 1_900_000_000 }), {
-    accessToken: 'official-session-token', expiresAt: 1_900_000_000_000,
+test('parses official agy usage --json output without reading OAuth tokens', () => {
+  const result = parseAgyUsageOutput({
+    stdout: JSON.stringify({
+      groups: [
+        {
+          id: 'gemini-5h',
+          displayName: 'Gemini 5h',
+          buckets: [{ id: 'rolling', remaining_fraction: 0.85, reset_time: '2026-12-07T14:02:00Z' }],
+        },
+      ],
+    }),
+    stderr: '',
+    code: 0,
   });
-  assert.equal(parseGoogleCredentials({ refresh_token: 'not-an-access-token' }), null);
+  assert.equal(result.kind, 'ready');
+  if (result.kind !== 'ready') assert.fail('expected ready result');
+  assert.equal(result.payload.limits.length, 1);
+  assert.equal(Math.round(result.payload.limits[0]!.usedPercent), 15);
 });
 
 test('marks explicit API-key or endpoint overrides as custom Antigravity configuration', () => {
