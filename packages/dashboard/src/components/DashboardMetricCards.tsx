@@ -2,7 +2,9 @@ import { AnimatedNumber } from './AnimatedNumber';
 import { TrendIcon } from './TrendIcon';
 import { CircleQuestion } from '@gravity-ui/icons';
 import { Button, Card, Chip, Tooltip } from '@heroui/react';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import { displayCostAmount, formatDisplayCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import type {
   DashboardMetricChanges,
   DashboardUsageSummary,
@@ -16,13 +18,14 @@ export function DashboardMetricCards({
   changes: DashboardMetricChanges;
   summary: DashboardUsageSummary;
 }) {
+  useCurrency();
   const metrics = [
     {
       label: '预估费用',
-      value: summary.totalCostUsd,
+      value: displayCostAmount(summary.totalCostUsd),
       changePct: changes.totalCostUsd,
-      format: formatUsd,
-      exactFormat: formatUsd,
+      format: formatDisplayCost,
+      exactFormat: formatDisplayCost,
       showTokenHelp: false,
     },
     {

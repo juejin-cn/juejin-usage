@@ -91,6 +91,13 @@ export const DEFAULT_STATS_SINCE_DAYS = 90;
 export const LOCAL_RANGE_DAYS = [1, 7, 30, 90] as const;
 export type LocalRangeDays = (typeof LOCAL_RANGE_DAYS)[number];
 
+/**
+ * Upper bound for an explicit local lookback window. The 「全部」 chip asks for
+ * this many days; rows are still floored by `localCollectSince`, so the real
+ * scan is bounded by whatever history exists locally.
+ */
+export const MAX_LOCAL_RANGE_DAYS = 3650;
+
 /** Old defaults / origins → rewrite to DEFAULT_JUEJIN_API_URL on load. */
 const LEGACY_DEFAULT_API_URLS = new Set([
   'http://127.0.0.1:8787',
@@ -112,6 +119,13 @@ export function resolveLocalCollectSince(config: TudConfig): string {
 
 export function isLocalRangeDays(days: number): days is LocalRangeDays {
   return (LOCAL_RANGE_DAYS as readonly number[]).includes(days);
+}
+
+/** Any whole-day window the local API accepts (chips plus 「全部」). */
+export function isSupportedLocalRangeDays(days: number): boolean {
+  return (
+    Number.isInteger(days) && days >= 1 && days <= MAX_LOCAL_RANGE_DAYS
+  );
 }
 
 /**

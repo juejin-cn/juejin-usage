@@ -1,12 +1,17 @@
 import type { DashboardChartMetric } from '@/lib/dashboard-mock-data';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens } from '@/lib/format';
+import {
+  displayCostAmount,
+  formatCost,
+  formatDisplayCostCompact,
+} from '@/lib/currency';
 
 export function formatDashboardMetric(
   metric: DashboardChartMetric,
   value: number,
 ) {
   if (metric === 'tokens') return formatTokens(value);
-  if (metric === 'cost') return formatUsd(value);
+  if (metric === 'cost') return formatCost(value);
   return formatDashboardDuration(value);
 }
 
@@ -16,7 +21,7 @@ export function formatDashboardMetricCompact(
 ) {
   if (metric === 'tokens') return formatTokens(value);
   if (metric === 'cost') {
-    return value >= 10 ? `$${value.toFixed(0)}` : `$${value.toFixed(1)}`;
+    return formatDisplayCostCompact(displayCostAmount(value));
   }
 
   const minutes = Math.round(value);

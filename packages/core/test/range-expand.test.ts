@@ -342,3 +342,25 @@ test(
     assert.deepEqual(await queueTotals(dataDir, quarter), { total: 360, conversations: 2 });
   }),
 );
+
+test('ensureLocalCollectRange widens local history past 90 days but keeps the cloud floor', async () => {
+  const dataDir = await makeDataDir();
+  const config = configForDays(7);
+  const deps = {
+    dataDir,
+    getConfig: () => config,
+    bucketStore: new BucketStore(),
+    runSyncViaRunner: async () => [],
+  };
+
+  const expand = await ensureLocalCollectRange(deps, 3650);
+  assert.equal(expand.expanded, true);
+
+  // Local history goes back years…
+  const localDays = (Date.now() - Date.parse(expand.config.localCollectSince!)) / DAY_MS;
+  assert.ok(localDays > 3000, `local floor ${localDays.toFixed(0)}d`);
+
+  // …while the upload window stays capped at the 90-day ingest limit.
+  const cloudDays = (Date.now() - Date.parse(expand.config.statsSince)) / DAY_MS;
+  assert.ok(cloudDays <= 91, `cloud floor ${cloudDays.toFixed(0)}d`);
+});
