@@ -739,10 +739,12 @@ export async function parseCodexIncremental(
   // byte-identical aside from the buckets they already produced.
   if (codexLedgerDbPaths().length > 0) {
     if (!codexCursor.ledgerTotals) codexCursor.ledgerTotals = {};
+    if (!codexCursor.ledgerDbTokens) codexCursor.ledgerDbTokens = {};
     if (!codexCursor.dbMtimes) codexCursor.dbMtimes = {};
     const ledger = applyCodexLedger({
       dbMtimes: codexCursor.dbMtimes,
       ledgerTotals: codexCursor.ledgerTotals,
+      ledgerDbTokens: codexCursor.ledgerDbTokens,
       priorRolloutNames,
       scans: rolloutScans,
       sinceMs,

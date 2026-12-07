@@ -356,7 +356,12 @@ export async function syncCodex(
   let migrationExisting: QueueBucket[] | null = null;
   let cursorMarkerJustSet = false;
 
-  if (cursors.codex?.zstRollouts !== true) {
+  const needsZstMigrationCheck =
+    cursors.codex?.zstRollouts !== true ||
+    (cursors.codex?.ledgerTotals != null &&
+      cursors.codex?.ledgerDbTokens == null);
+
+  if (needsZstMigrationCheck) {
     const hasZst = (await listCodexRolloutFiles()).some(isCodexZstFile);
     if (hasZst) {
       const recent = await loadRecentBuckets(dataDir, collectSince);
@@ -376,8 +381,9 @@ export async function syncCodex(
 
   if (
     cursors.codex &&
-    cursors.codex.zstRollouts !== true &&
-    (zstMigration || hasCursorState(cursors.codex))
+    ((cursors.codex.zstRollouts !== true &&
+      (zstMigration || hasCursorState(cursors.codex))) ||
+      (needsZstMigrationCheck && cursors.codex.ledgerDbTokens != null))
   ) {
     cursors.codex.zstRollouts = true;
     cursorMarkerJustSet = true;

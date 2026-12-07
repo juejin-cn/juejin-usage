@@ -150,6 +150,12 @@ export interface CursorsFile {
      * (precise JSONL rows plus any ledger gap). Missing on older cursors.
      */
     ledgerTotals?: Record<string, { tokens: number }>;
+    /**
+     * Last observed `state_*.sqlite` `tokens_used` per thread. Kept separate
+     * from `ledgerTotals` so a JSONL lead (watermark > `tokens_used`) does not
+     * falsely trigger a shrink/reset on the next DB poll.
+     */
+    ledgerDbTokens?: Record<string, number>;
     /** mtimeMs of each `state_*.sqlite` last read. */
     dbMtimes?: Record<string, number>;
     /** One-shot migration marker: rescanned after `.jsonl.zst` rollout support landed. */
