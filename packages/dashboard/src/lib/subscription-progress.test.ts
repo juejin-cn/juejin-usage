@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { geminiProgressMetrics, miniMaxResetDetails, miniMaxProgressMetrics, qoderExpiryDetails, qoderProgressMetrics } from './subscription-progress.ts';
-import { subscriptionAbsoluteTime } from './subscription-details.ts';
+import { flattenedSubscriptionDetails, subscriptionAbsoluteTime, subscriptionDetails } from './subscription-details.ts';
 
 import type { AntigravitySubscriptionSnapshot } from '@juejin-opensource/jusage-core/subscription/shared/antigravity-subscription';
 import type { QoderSubscriptionSnapshot } from '@juejin-opensource/jusage-core/subscription/shared/qoder-subscription';
@@ -171,4 +171,35 @@ test('MiniMax uses concise media reset labels and preserves distinct cycle dates
   const sameTime = miniMaxResetDetails({ ...snapshots.minimax, modelLimits: limits });
   assert.equal(sameTime.find((row) => row.label === '图片重置')?.value, subscriptionAbsoluteTime(1900000000));
   assert.equal(miniMaxResetDetails({ ...snapshots.minimax, limits: [], modelLimits: [] }).length, 0);
+});
+
+test('Antigravity CLI quota buckets preview Gemini 5h/7d, expand Claude/GPT, and show reset details without duplicating percentages', () => {
+  const cliSnapshot: AntigravitySubscriptionSnapshot = {
+    ...base,
+    planLabel: null,
+    accountEmail: null,
+    limits: [
+      { id: 'gemini-5h', label: '5h · Gemini', usedPercent: 11, resetsAt: after(2) },
+      { id: 'gemini-weekly', label: '7d · Gemini', usedPercent: 12, resetsAt: after(5 * 24) },
+      { id: '3p-5h', label: '5h · Claude/GPT', usedPercent: 28, resetsAt: after(3) },
+      { id: '3p-weekly', label: '7d · Claude/GPT', usedPercent: 0, resetsAt: null },
+    ],
+  };
+  const metrics = geminiProgressMetrics(cliSnapshot);
+  assert.deepEqual(
+    selectProgressMetrics(metrics, true, 2, true).map((m) => m.label),
+    ['5h · Gemini', '7d · Gemini'],
+  );
+  assert.deepEqual(
+    selectProgressMetrics(metrics, false, 2, true).map((m) => m.label),
+    ['5h · Gemini', '7d · Gemini', '5h · Claude/GPT', '7d · Claude/GPT'],
+  );
+  const rows = flattenedSubscriptionDetails(
+    subscriptionDetails(cliSnapshot, 'Antigravity 模型额度', '重置时间'),
+    metrics,
+  );
+  assert.deepEqual(
+    rows.map((row) => row.label),
+    ['5h · Gemini 重置时间', '7d · Gemini 重置时间', '5h · Claude/GPT 重置时间'],
+  );
 });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mapAntigravityModels } from '../src/subscription/shared/antigravity-subscription.js';
 import {
+  agyUsageEnvironment,
   createAntigravitySubscriptionReader,
   parseAgyUsageOutput,
   parseAntigravityProcessLine,
@@ -115,41 +116,55 @@ test('mapAntigravityModels keeps only Gemini models and deduplicates reasoning e
   assert.equal(Math.round(limits[1]!.usedPercent), 55);
 });
 
-test('parseAgyUsageOutput parses official agy usage --json grouped bucket payloads', () => {
-  const stdout = JSON.stringify({
+test('parseAgyUsageOutput parses real agy usage --json envelope with Gemini & Claude/GPT pools, disabled buckets, and epoch resets', () => {
+  const envelope = JSON.stringify({
+    status: 'SUCCESS',
     command: {
-      status: 'SUCCESS',
+      name: 'usage',
       data: {
-        planName: 'Google AI Pro',
-        email: 'dev@example.com',
         groups: [
           {
-            id: 'gemini-models',
-            displayName: 'Gemini Models',
+            name: 'Gemini Models',
             buckets: [
               {
-                bucketId: 'gemini-5h',
-                displayName: 'Gemini 5-hour',
-                remaining_fraction: 0.92,
-                reset_time: '2026-12-07T14:02:00Z',
+                id: 'gemini-weekly',
+                name: 'Weekly Limit Remaining',
+                window: 'weekly',
+                remaining_fraction: 0.8819,
+                reset_time: '2026-10-21T04:49:07Z',
               },
               {
-                bucketId: 'gemini-weekly',
-                displayName: 'Gemini Weekly',
-                remaining_fraction: 0.75,
-                reset_time: '2026-12-14T00:00:00Z',
+                id: 'gemini-5h',
+                name: 'Five Hour Limit Remaining',
+                window: '5h',
+                remaining_fraction: 0.8881,
+                reset_time: '2026-10-15T14:00:27Z',
+              },
+              {
+                id: 'gemini-disabled',
+                name: 'Disabled Pool',
+                window: '5h',
+                remaining_fraction: 1.0,
+                disabled: true,
               },
             ],
           },
           {
-            id: '3p-models',
-            displayName: 'Claude and GPT models',
+            name: 'Claude and GPT models',
             buckets: [
               {
-                bucketId: '3p-5h',
-                displayName: '3p 5-hour',
-                remaining_fraction: 0.5,
-                reset_time: '2026-12-07T14:02:00Z',
+                id: '3p-weekly',
+                name: 'Weekly Limit Remaining',
+                window: 'weekly',
+                remaining_fraction: 1.0,
+                reset_time: '1970-01-01T00:00:00Z',
+              },
+              {
+                id: '3p-5h',
+                name: 'Five Hour Limit Remaining',
+                window: '5h',
+                remaining_fraction: 0.72,
+                reset_time: '2026-10-15T17:55:46Z',
               },
             ],
           },
@@ -157,28 +172,46 @@ test('parseAgyUsageOutput parses official agy usage --json grouped bucket payloa
       },
     },
   });
+  // Include leading CLI log noise to verify line-scanned envelope parsing.
+  const stdout = `Checking quota...\n${envelope}\n`;
 
   const parsed = parseAgyUsageOutput({ stdout, stderr: '', code: 0 });
   assert.equal(parsed.kind, 'ready');
   if (parsed.kind !== 'ready') assert.fail('expected ready result');
-  assert.equal(parsed.payload.planLabel, 'Pro');
-  assert.equal(parsed.payload.accountEmail, 'dev@example.com');
+  assert.equal(parsed.payload.planLabel, null);
+  assert.equal(parsed.payload.accountEmail, null);
   assert.deepEqual(
-    parsed.payload.limits.map((item) => [item.id, item.label, Math.round(item.usedPercent)]),
+    parsed.payload.limits.map((item) => [item.id, item.label, Math.round(item.usedPercent), item.resetsAt !== null]),
     [
-      ['gemini-5h', 'Gemini 5-hour', 8],
-      ['gemini-weekly', 'Gemini Weekly', 25],
+      ['gemini-5h', '5h · Gemini', 11, true],
+      ['gemini-weekly', '7d · Gemini', 12, true],
+      ['3p-5h', '5h · Claude/GPT', 28, true],
+      ['3p-weekly', '7d · Claude/GPT', 0, false],
     ],
   );
 });
 
-test('parseAgyUsageOutput classifies unsigned CLI errors as not-signed-in', () => {
+test('parseAgyUsageOutput classifies unsigned, error envelope, and pre-1.5.22 CLI outputs', () => {
   const unsigned = parseAgyUsageOutput({
     stdout: 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.',
     stderr: '',
     code: 1,
   });
   assert.deepEqual(unsigned, { kind: 'not-signed-in' });
+
+  const oldCli = parseAgyUsageOutput({
+    stdout: '',
+    stderr: 'error: unexpected argument "usage" found',
+    code: 2,
+  });
+  assert.deepEqual(oldCli, { kind: 'unsupported-version' });
+
+  const errorEnvelope = parseAgyUsageOutput({
+    stdout: JSON.stringify({ status: 'ERROR', error: 'Please sign in first' }),
+    stderr: '',
+    code: 0,
+  });
+  assert.deepEqual(errorEnvelope, { kind: 'not-signed-in' });
 
   const failed = parseAgyUsageOutput({
     stdout: '',
@@ -188,29 +221,48 @@ test('parseAgyUsageOutput classifies unsigned CLI errors as not-signed-in', () =
   assert.deepEqual(failed, { kind: 'failed' });
 });
 
-test('createAntigravitySubscriptionReader prefers official agy CLI, falls back to local daemon, and never calls cloud APIs', async () => {
+test('agyUsageEnvironment disables background auto-updates to avoid Windows focus theft', () => {
+  assert.equal(agyUsageEnvironment({ PATH: '/usr/bin' }).AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
+});
+
+test('createAntigravitySubscriptionReader prefers official agy CLI, caches CLI reads for 5 minutes, falls back to local daemon, and never calls cloud APIs', async () => {
+  let cliCalls = 0;
   let localCalled = 0;
+  let clock = 1_796_000_000_000;
   const cliReader = createAntigravitySubscriptionReader({
-    readCliQuota: async () => ({
-      kind: 'ready',
-      payload: {
-        planLabel: 'Pro',
-        accountEmail: 'user@example.com',
-        limits: [{ id: 'gemini-5h', label: 'Gemini 5-hour', usedPercent: 10, resetsAt: 1_800_000_000 }],
-      },
-    }),
+    readCliQuota: async () => {
+      cliCalls += 1;
+      return {
+        kind: 'ready',
+        payload: {
+          planLabel: null,
+          accountEmail: null,
+          limits: [{ id: 'gemini-5h', label: '5h · Gemini', usedPercent: 10, resetsAt: 1_800_000_000 }],
+        },
+      };
+    },
     readLocalQuota: async () => {
       localCalled += 1;
       return null;
     },
     isInstalled: () => true,
     env: () => ({}),
-    now: () => 1_796_000_000_000,
+    now: () => clock,
   });
   const cliSnap = await cliReader({ forceRefresh: true });
   assert.equal(cliSnap.status, 'ready');
-  assert.equal(cliSnap.planLabel, 'Pro');
+  assert.equal(cliCalls, 1);
   assert.equal(localCalled, 0);
+
+  // Within 5 minutes (e.g. 2 min later on window focus), CLI cache is reused without re-spawning agy.
+  clock += 2 * 60_000;
+  await cliReader();
+  assert.equal(cliCalls, 1);
+
+  // After 5 minutes, cache expires and re-reads.
+  clock += 4 * 60_000;
+  await cliReader();
+  assert.equal(cliCalls, 2);
 
   const localFallbackReader = createAntigravitySubscriptionReader({
     readCliQuota: async () => ({ kind: 'not-signed-in' }),
@@ -221,11 +273,21 @@ test('createAntigravitySubscriptionReader prefers official agy CLI, falls back t
     }),
     isInstalled: () => true,
     env: () => ({}),
-    now: () => 1_796_000_000_000,
+    now: () => clock,
   });
   const localSnap = await localFallbackReader({ forceRefresh: true });
   assert.equal(localSnap.status, 'ready');
   assert.equal(localSnap.limits[0]?.label, 'Gemini 4 Neon');
+
+  const oldCliNoDaemonReader = createAntigravitySubscriptionReader({
+    readCliQuota: async () => ({ kind: 'unsupported-version' }),
+    readLocalQuota: async () => null,
+    isInstalled: () => true,
+    env: () => ({}),
+  });
+  const oldSnap = await oldCliNoDaemonReader({ forceRefresh: true });
+  assert.equal(oldSnap.status, 'temporarily-unavailable');
+  assert.match(oldSnap.message ?? '', /1\.5\.22/);
 
   const noCloudFallbackReader = createAntigravitySubscriptionReader({
     readCliQuota: async () => ({ kind: 'not-signed-in' }),

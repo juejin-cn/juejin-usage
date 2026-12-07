@@ -5,13 +5,20 @@ import { hasCustomAntigravityConfiguration, parseAgyUsageOutput } from './antigr
 test('parses official agy usage --json output without reading OAuth tokens', () => {
   const result = parseAgyUsageOutput({
     stdout: JSON.stringify({
-      groups: [
-        {
-          id: 'gemini-5h',
-          displayName: 'Gemini 5h',
-          buckets: [{ id: 'rolling', remaining_fraction: 0.85, reset_time: '2026-12-07T14:02:00Z' }],
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                { id: 'gemini-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 0.85, reset_time: '2026-12-07T14:02:00Z' },
+              ],
+            },
+          ],
         },
-      ],
+      },
     }),
     stderr: '',
     code: 0,
@@ -19,6 +26,7 @@ test('parses official agy usage --json output without reading OAuth tokens', () 
   assert.equal(result.kind, 'ready');
   if (result.kind !== 'ready') assert.fail('expected ready result');
   assert.equal(result.payload.limits.length, 1);
+  assert.equal(result.payload.limits[0]!.label, '5h · Gemini');
   assert.equal(Math.round(result.payload.limits[0]!.usedPercent), 15);
 });
 

@@ -1,4 +1,5 @@
 import { subscriptionApi } from '../lib/subscription-api';
+import { subscriptionDetails } from '../lib/subscription-details';
 import { geminiProgressMetrics } from '../lib/subscription-progress';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AntigravitySubscriptionSnapshot } from '@juejin-opensource/jusage-core/subscription/shared/antigravity-subscription';
@@ -49,6 +50,7 @@ export function AntigravitySubscriptionCard() {
   return (
     <SubscriptionUsageCard
       data={{
+        details: subscriptionDetails(snapshot, 'Antigravity 模型额度', '重置时间'),
         icon: <SubscriptionBrandIcon brand="antigravity" />,
         metrics: geminiProgressMetrics(snapshot),
         metricLimit: 2,

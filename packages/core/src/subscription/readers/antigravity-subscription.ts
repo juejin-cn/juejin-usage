@@ -13,10 +13,13 @@ import {
   type AntigravitySubscriptionSnapshot,
 } from '../shared/antigravity-subscription.js';
 
-const CLI_TIMEOUT_MS = 10_000;
+// Warm `agy usage` reads take ~2-3s and cold starts unpack/self-check the CLI binary.
+const CLI_TIMEOUT_MS = 30_000;
 const CLI_MAX_OUTPUT_BYTES = 256 * 1_024;
 const LOCAL_RPC_TIMEOUT_MS = 2_500;
-const CACHE_TTL_MS = 60_000;
+const LOCAL_CACHE_TTL_MS = 60_000;
+// Match T3 Code's 5-minute cadence so window focus does not repeatedly spawn the large `agy` binary.
+const CLI_CACHE_TTL_MS = 5 * 60_000;
 
 export const AGY_USAGE_ARGS = ['usage', '--json'] as const;
 
@@ -27,6 +30,8 @@ const LOCAL_RPC_ENDPOINTS = [
 
 const NOT_SIGNED_IN_RE =
   /sign\s*in|not\s+logged\s+in|not\s+authenticated|unauthenticated|please\s+login|log\s+in\s+first/i;
+const UNSUPPORTED_USAGE_CMD_RE =
+  /unexpected\s+argument\s+["']?usage["']?|unknown\s+(?:sub)?command\s+["']?usage["']?/i;
 
 interface LocalServerCandidate { pid: number; csrfToken: string; explicitPorts: number[]; }
 
@@ -39,6 +44,7 @@ export type AgyCliUsageResult =
   | { kind: 'ready'; payload: AntigravityQuotaPayload }
   | { kind: 'not-installed' }
   | { kind: 'not-signed-in' }
+  | { kind: 'unsupported-version' }
   | { kind: 'failed' };
 
 export interface AgyCommandResult {
@@ -218,48 +224,92 @@ function extractAccountEmail(value: unknown): string | null {
   return null;
 }
 
+function parseJsonEnvelopes(stdout: string): unknown[] {
+  const trimmed = stdout.trim();
+  if (!trimmed) return [];
+  try {
+    return [JSON.parse(trimmed)];
+  } catch {
+    // Allow CLI log noise around the JSON line (same defensive handling as Orca).
+    const found: unknown[] = [];
+    for (const line of trimmed.split(/\r?\n/)) {
+      const candidate = line.trim();
+      if (!candidate.startsWith('{')) continue;
+      try {
+        found.push(JSON.parse(candidate));
+      } catch {
+        // Ignore non-JSON log lines.
+      }
+    }
+    return found;
+  }
+}
+
 /** Parse stdout/stderr from `agy usage --json`. */
 export function parseAgyUsageOutput(result: AgyCommandResult): Exclude<AgyCliUsageResult, { kind: 'not-installed' }> {
   const combined = `${result.stdout}\n${result.stderr}`.trim();
   if (result.code !== 0) {
+    if (UNSUPPORTED_USAGE_CMD_RE.test(combined)) return { kind: 'unsupported-version' };
     return NOT_SIGNED_IN_RE.test(combined) ? { kind: 'not-signed-in' } : { kind: 'failed' };
   }
-  const trimmed = result.stdout.trim();
-  if (!trimmed) return { kind: 'failed' };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
+
+  const envelopes = parseJsonEnvelopes(result.stdout);
+  if (envelopes.length === 0) {
     return NOT_SIGNED_IN_RE.test(combined) ? { kind: 'not-signed-in' } : { kind: 'failed' };
   }
-  const root = asRecord(parsed);
-  const command = asRecord(root?.command);
-  const errorText = [
-    command?.error,
-    command?.message,
-    root?.error,
-    root?.message,
-  ].filter((value): value is string => typeof value === 'string').join(' ');
-  if (
-    (typeof command?.status === 'string' && command.status.toUpperCase() !== 'SUCCESS')
-    || (errorText && NOT_SIGNED_IN_RE.test(errorText))
-  ) {
-    return NOT_SIGNED_IN_RE.test(errorText) ? { kind: 'not-signed-in' } : { kind: 'failed' };
+
+  let sawNotSignedIn = false;
+  for (const parsed of envelopes) {
+    const root = asRecord(parsed);
+    if (!root) continue;
+    const command = asRecord(root.command);
+    const status = typeof root.status === 'string'
+      ? root.status.toUpperCase()
+      : typeof command?.status === 'string'
+        ? command.status.toUpperCase()
+        : null;
+    const errorText = [
+      root.error,
+      root.message,
+      command?.error,
+      command?.message,
+    ].filter((value): value is string => typeof value === 'string').join(' ');
+
+    if (status && status !== 'SUCCESS') {
+      if (NOT_SIGNED_IN_RE.test(errorText)) sawNotSignedIn = true;
+      continue;
+    }
+    if (typeof command?.name === 'string' && command.name !== 'usage') {
+      continue;
+    }
+    if (errorText && NOT_SIGNED_IN_RE.test(errorText)) {
+      sawNotSignedIn = true;
+      continue;
+    }
+
+    const limits = mapAntigravityModels(parsed);
+    if (limits.length > 0) {
+      return {
+        kind: 'ready',
+        payload: {
+          planLabel: extractPlanLabel(parsed),
+          accountEmail: extractAccountEmail(parsed),
+          limits,
+        },
+      };
+    }
   }
-  const limits = mapAntigravityModels(parsed);
-  if (limits.length === 0) return { kind: 'failed' };
-  return {
-    kind: 'ready',
-    payload: {
-      planLabel: extractPlanLabel(parsed),
-      accountEmail: extractAccountEmail(parsed),
-      limits,
-    },
-  };
+
+  return sawNotSignedIn ? { kind: 'not-signed-in' } : { kind: 'failed' };
+}
+
+/** Disable background auto-updates to avoid Windows console/focus theft during probes. */
+export function agyUsageEnvironment(baseEnv: NodeJS.ProcessEnv = guiCliEnvironment()): NodeJS.ProcessEnv {
+  return { ...baseEnv, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 }
 
 async function readOfficialCliQuota(): Promise<AgyCliUsageResult> {
-  const env = guiCliEnvironment();
+  const env = agyUsageEnvironment();
   const command = resolveAgyCommand(homedir(), env);
   if (!command) return { kind: 'not-installed' };
   try {
@@ -515,6 +565,7 @@ export function createAntigravitySubscriptionReader(
   const now = deps.now ?? Date.now;
 
   let lastSuccess: AntigravitySubscriptionSnapshot | null = null;
+  let lastSource: 'cli' | 'local' | null = null;
   let requestInFlight: Promise<AntigravitySubscriptionSnapshot> | null = null;
 
   function staleFallback(message: string): AntigravitySubscriptionSnapshot {
@@ -527,7 +578,7 @@ export function createAntigravitySubscriptionReader(
     }
 
     try {
-      // 1. Official documented CLI command (`agy usage --json`).
+      // 1. Official documented CLI command (`agy usage --json`, agy >= 1.5.22).
       const cli = await readCli();
       if (cli.kind === 'ready') {
         const snapshot: AntigravitySubscriptionSnapshot = {
@@ -538,6 +589,7 @@ export function createAntigravitySubscriptionReader(
           message: null,
         };
         lastSuccess = snapshot;
+        lastSource = 'cli';
         return snapshot;
       }
 
@@ -552,12 +604,16 @@ export function createAntigravitySubscriptionReader(
           message: null,
         };
         lastSuccess = snapshot;
+        lastSource = 'local';
         return snapshot;
       }
 
       // 3. Never fall back to reading OAuth tokens or calling Cloud Code internal APIs directly.
       if (cli.kind === 'not-installed' && !hasInstall()) {
         return unavailable('not-installed', '未检测到本机 Antigravity');
+      }
+      if (cli.kind === 'unsupported-version') {
+        return unavailable('temporarily-unavailable', '请升级 agy CLI 至 1.5.22+ 或启动 Antigravity');
       }
       if (cli.kind === 'failed' && lastSuccess) {
         return staleFallback('暂时无法读取 Antigravity 订阅配额');
@@ -574,10 +630,11 @@ export function createAntigravitySubscriptionReader(
     if (hasCustomAntigravityConfiguration(getEnv())) {
       return unavailable('custom-provider', '自定义模型无法获取配额');
     }
+    const ttlMs = lastSource === 'cli' ? CLI_CACHE_TTL_MS : LOCAL_CACHE_TTL_MS;
     const cacheAge = lastSuccess?.fetchedAt
       ? now() - lastSuccess.fetchedAt * 1_000
       : Number.POSITIVE_INFINITY;
-    if (!options.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
+    if (!options.forceRefresh && lastSuccess && cacheAge <= ttlMs) return lastSuccess;
     if (requestInFlight) return requestInFlight;
     requestInFlight = fetchFresh();
     try { return await requestInFlight; } finally { requestInFlight = null; }

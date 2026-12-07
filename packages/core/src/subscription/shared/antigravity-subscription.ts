@@ -42,7 +42,8 @@ function resetAt(value: unknown): number | null {
   }
   if (typeof value !== 'string' || !value) return null;
   const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp) ? Math.floor(timestamp / 1_000) : null;
+  // Untouched agy buckets report the Unix epoch (1970-01-01T00:00:00Z); treat as unset.
+  return Number.isFinite(timestamp) && timestamp > 0 ? Math.floor(timestamp / 1_000) : null;
 }
 
 const EFFORT_SUFFIX_RE =
@@ -61,7 +62,7 @@ function formatWindowTag(value: unknown): string | null {
   if (typeof value === 'string') {
     const trimmed = value.trim();
     if (!trimmed) return null;
-    if (/^5\s*h/i.test(trimmed) || /5[-\s]*hour/i.test(trimmed)) return '5h';
+    if (/^5\s*h/i.test(trimmed) || /(?:5|five)[-\s]*hour/i.test(trimmed)) return '5h';
     if (/^7\s*d/i.test(trimmed) || /week/i.test(trimmed)) return '7d';
     return trimmed;
   }
@@ -75,6 +76,14 @@ function formatWindowTag(value: unknown): string | null {
   return null;
 }
 
+function compactGroupLabel(groupLabel: string): string {
+  const trimmed = groupLabel.trim();
+  if (!trimmed) return '';
+  if (/^gemini(?:\s+models?)?$/i.test(trimmed)) return 'Gemini';
+  if (/claude\s+and\s+gpt(?:\s+models?)?/i.test(trimmed)) return 'Claude/GPT';
+  return trimmed.replace(/\s+models?$/i, '').trim() || trimmed;
+}
+
 function isGenericBucketLabel(label: string): boolean {
   return /^(?:primary|secondary|rolling|default|main)$/i.test(label.trim());
 }
@@ -84,28 +93,31 @@ function pushLimit(
   id: string,
   label: string,
   quota: Record<string, unknown> | null,
+  options: { requireGemini?: boolean } = {},
 ): void {
+  if (!quota || quota.disabled === true) return;
   const remaining = percent(
-    quota?.remainingFraction
-    ?? quota?.remaining_fraction
-    ?? quota?.remainingPercentage
-    ?? quota?.remaining_percentage
-    ?? quota?.remaining,
+    quota.remainingFraction
+    ?? quota.remaining_fraction
+    ?? quota.remainingPercentage
+    ?? quota.remaining_percentage
+    ?? quota.remaining,
   );
   const used = remaining !== null
     ? 100 - remaining
     : percent(
-      quota?.usedFraction
-      ?? quota?.used_fraction
-      ?? quota?.usedPercentage
-      ?? quota?.used_percentage
-      ?? quota?.usedPercent
-      ?? quota?.used_percent,
+      quota.usedFraction
+      ?? quota.used_fraction
+      ?? quota.usedPercentage
+      ?? quota.used_percentage
+      ?? quota.usedPercent
+      ?? quota.used_percent,
     );
-  if (!quota || used === null) return;
+  if (used === null) return;
   const cleanLabel = stripAntigravityEffortLabel(label);
   const cleanId = id.trim() || cleanLabel;
-  if (!cleanLabel || !cleanId || !isOfficialGeminiModel(cleanId, cleanLabel)) return;
+  if (!cleanLabel || !cleanId) return;
+  if (options.requireGemini !== false && !isOfficialGeminiModel(cleanId, cleanLabel)) return;
   const key = cleanLabel.toLowerCase();
   const nextReset = resetAt(
     quota.resetTime ?? quota.resetsAt ?? quota.reset_time ?? quota.resets_at,
@@ -127,9 +139,16 @@ function pushLimit(
   });
 }
 
+function usageBucketOrder(window: AntigravityRateLimitWindow): number {
+  const isGemini = isOfficialGeminiModel(window.id, window.label) ? 0 : 10;
+  const is5h = /(?:^5h\b|[-_]5h$)/i.test(window.label) || /[-_]5h$/i.test(window.id);
+  const is7d = /(?:^7d\b|[-_]weekly$)/i.test(window.label) || /[-_]weekly$/i.test(window.id);
+  return isGemini + (is5h ? 0 : is7d ? 1 : 2);
+}
+
 /**
  * Maps Antigravity's official model quota payloads from:
- * - Official `agy usage --json` CLI output (`command.data.groups[].buckets[]`, `groups`, `models`)
+ * - Official `agy usage --json` CLI output (`status` + `command.data.groups[].buckets[]`)
  * - Local language server `GetUserStatus` / `GetCommandModelConfigs` (`clientModelConfigs`)
  * - Quota summary responses (`quotaGroups` / `groups`)
  */
@@ -138,8 +157,10 @@ export function mapAntigravityModels(value: unknown): AntigravityRateLimitWindow
   if (!root) return [];
 
   const seen = new Map<string, AntigravityRateLimitWindow>();
-  const commandData = asRecord(asRecord(root.command)?.data);
+  const command = asRecord(root.command);
+  const commandData = asRecord(command?.data);
   const data = commandData ?? asRecord(root.data) ?? root;
+  const isAgyCliUsage = command?.name === 'usage' || Boolean(commandData?.groups);
 
   // 1. Map-shaped `{ models: { ... } }` or `{ data: { models: { ... } } }`
   const models = asRecord(root.models) ?? asRecord(data.models);
@@ -177,44 +198,52 @@ export function mapAntigravityModels(value: unknown): AntigravityRateLimitWindow
     (Array.isArray(root.quotaGroups) ? root.quotaGroups : null) ??
     (Array.isArray(root.groups) ? root.groups : null) ??
     (Array.isArray(userStatus.quotaGroups) ? userStatus.quotaGroups : null);
+  let hasGroupedBuckets = false;
   if (groups) {
     for (const raw of groups) {
       const item = asRecord(raw);
       if (!item) continue;
       const groupId = String(item.id ?? item.groupId ?? item.group_id ?? item.name ?? item.label ?? '');
-      const groupLabel = String(item.displayName ?? item.display_name ?? item.label ?? item.name ?? groupId);
+      const rawGroupLabel = String(item.displayName ?? item.display_name ?? item.label ?? item.name ?? groupId);
+      const groupLabel = compactGroupLabel(rawGroupLabel);
       const buckets = Array.isArray(item.buckets) ? item.buckets : null;
       if (buckets && buckets.length > 0) {
+        hasGroupedBuckets = true;
         for (const rawBucket of buckets) {
           const bucket = asRecord(rawBucket);
-          if (!bucket) continue;
+          if (!bucket || bucket.disabled === true) continue;
           const bucketId = String(bucket.bucketId ?? bucket.bucket_id ?? bucket.id ?? '');
-          const bucketLabel = String(bucket.displayName ?? bucket.display_name ?? bucket.label ?? '');
-          const windowTag = formatWindowTag(bucket.window ?? bucket.window_seconds ?? bucket.windowSeconds);
-          const id = bucketId && isOfficialGeminiModel(bucketId, '')
-            ? bucketId
-            : [groupId, bucketId].filter(Boolean).join(':') || groupId || bucketId;
+          const bucketLabel = String(bucket.displayName ?? bucket.display_name ?? bucket.label ?? bucket.name ?? '');
+          const windowTag = formatWindowTag(
+            bucket.window ?? bucket.window_seconds ?? bucket.windowSeconds ?? bucketLabel,
+          );
+          const id = bucketId || [groupId, windowTag].filter(Boolean).join('-') || groupId;
           let label: string;
-          if (bucketLabel && isOfficialGeminiModel('', bucketLabel)) {
-            label = bucketLabel;
+          if (windowTag && groupLabel) {
+            label = `${windowTag} · ${groupLabel}`;
           } else if (bucketLabel && !isGenericBucketLabel(bucketLabel)) {
-            label = groupLabel ? `${groupLabel} · ${bucketLabel}` : bucketLabel;
-          } else if (windowTag && groupLabel && !/\b(?:5h|5[-\s]*hour|7d|weekly)\b/i.test(groupLabel)) {
-            label = `${groupLabel} · ${windowTag}`;
+            label = groupLabel && !bucketLabel.toLowerCase().includes(groupLabel.toLowerCase())
+              ? `${groupLabel} · ${bucketLabel}`
+              : bucketLabel;
           } else {
             label = groupLabel || bucketLabel || id;
           }
           const quota = asRecord(bucket.quotaInfo) ?? asRecord(bucket.quota_info) ?? asRecord(bucket.quota) ?? bucket;
-          pushLimit(seen, id, label, quota);
+          // Official `agy usage --json` pre-groups Gemini and Claude/GPT pools cleanly.
+          pushLimit(seen, id, label, quota, { requireGemini: !isAgyCliUsage });
         }
         continue;
       }
       const quota = asRecord(item.quotaInfo) ?? asRecord(item.quota_info) ?? asRecord(item.quota) ?? item;
-      pushLimit(seen, groupId, groupLabel, quota);
+      pushLimit(seen, groupId, rawGroupLabel, quota);
     }
   }
 
-  return [...seen.values()].sort((left, right) => left.usedPercent - right.usedPercent);
+  const limits = [...seen.values()];
+  if (isAgyCliUsage || hasGroupedBuckets) {
+    return limits.sort((left, right) => usageBucketOrder(left) - usageBucketOrder(right));
+  }
+  return limits.sort((left, right) => left.usedPercent - right.usedPercent);
 }
 
 export function antigravityRemainingPercent(usedPercent: number): number {
