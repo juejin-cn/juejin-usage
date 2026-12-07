@@ -19,6 +19,7 @@ import { ProviderIcon } from '@/components/ProviderIcon';
 import { CompositionBar, CompositionTable } from '@/components/UsageComposition';
 import { buildUsageMetricTrendValues } from '@juejin-opensource/jusage-core/dashboard-trend';
 import {
+  ALL_RANGE_DAYS,
   DASHBOARD_RANGE_DAYS,
   ToolChannelSelect,
   type DashboardRange,
@@ -29,7 +30,13 @@ import { TrendIcon } from './TrendIcon';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { fetchSyncStatus } from '@/lib/api';
-import { formatRmb, formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import {
+  displayCostAmount,
+  formatCostCaption,
+  formatDisplayCost,
+} from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
@@ -77,6 +84,7 @@ function useDeferredDashboardRange(range: DashboardRange): DashboardRange {
 
 /** Dedicated React surface loaded inside the macOS tray popover window. */
 export function TrayPopoverView() {
+  useCurrency();
   const [panel, setPanel] = useState('dashboard');
   const [addRuntimeOpen, setAddRuntimeOpen] = useState(false);
   const [initialRuntime, setInitialRuntime] = useState<IntegrationTool | null>(null);
@@ -288,7 +296,11 @@ export function TrayPopoverView() {
         : visibleTrendRows.dailyRows;
       const trendValues = buildUsageMetricTrendValues(trendRows);
       const trendPeriodLabel =
-        range === 'today' ? '今日小时' : `近 ${rangeDays} 日`;
+        range === 'today'
+          ? '今日小时'
+          : rangeDays >= ALL_RANGE_DAYS
+            ? '全部时间'
+            : `近 ${rangeDays} 日`;
       const requestCount =
         visibleSummary.requestCount ?? visibleSummary.knownRequestCount;
       const requestCaption =
@@ -308,12 +320,12 @@ export function TrayPopoverView() {
         {
           id: 'cost' as const,
           label: '预估费用',
-          value: visibleSummary.totalCostUsd,
-          caption: formatRmb(visibleSummary.totalCostUsd),
+          value: displayCostAmount(visibleSummary.totalCostUsd),
+          caption: formatCostCaption(visibleSummary.totalCostUsd),
           trend: visibleMetricTrends.totalCostUsd,
           trendDisplay: 'percent' as const,
-          format: formatUsd,
-          exactFormat: formatUsd,
+          format: formatDisplayCost,
+          exactFormat: formatDisplayCost,
           trendValues: trendValues.costUsd,
           trendLabel: `${trendPeriodLabel}预估费用趋势`,
         },
@@ -568,6 +580,10 @@ export function TrayPopoverView() {
                     </Tabs.Tab>
                     <Tabs.Tab id="last-90-days">
                       <span className="text-xs font-normal">90D</span>
+                      <Tabs.Indicator className="bg-accent" />
+                    </Tabs.Tab>
+                    <Tabs.Tab id="all">
+                      <span className="text-xs font-normal">全部</span>
                       <Tabs.Indicator className="bg-accent" />
                     </Tabs.Tab>
                   </Tabs.List>

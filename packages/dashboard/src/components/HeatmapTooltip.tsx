@@ -7,7 +7,9 @@ import {
   OTHER_COMPOSITION_COLOR,
   type CompositionTableRow,
 } from '@/components/UsageComposition';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import { formatCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { sourceLabel } from '@/lib/tokens';
 
 const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
@@ -26,6 +28,7 @@ export function HeatmapTooltip({
   heatmapColors,
   allModelEntries,
 }: HeatmapTooltipRenderProps) {
+  useCurrency();
   const rows: CompositionTableRow[] = [];
   let attributedTotal = 0;
 
@@ -107,7 +110,7 @@ export function HeatmapTooltip({
         <span className="text-sm text-muted">总 Token</span>
         {cell.costUsd != null && cell.costUsd > 0 && (
           <span className="ml-auto font-[family-name:var(--font-dashboard-din)] text-sm font-semibold text-muted tabular-nums">
-            {formatUsd(cell.costUsd)}
+            {formatCost(cell.costUsd)}
           </span>
         )}
       </p>

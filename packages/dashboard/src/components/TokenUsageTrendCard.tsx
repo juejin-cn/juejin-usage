@@ -24,7 +24,9 @@ import type {
   DashboardDailyUsageRow,
   DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import { formatCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 
 const SERIES_KEYS = [
@@ -62,6 +64,7 @@ export function TokenUsageTrendCard({
   dayScoped = false,
   hideDescription = false,
 }: TokenUsageTrendCardProps) {
+  useCurrency();
   const gradientId = useId().replace(/:/g, '');
   const [trendView, setTrendView] = useState<TokenTrendView>('all');
 
@@ -265,7 +268,7 @@ function TokenDayTooltip({
         </strong>
         <span className="text-sm text-muted">总 Token</span>
         <span className="ml-auto text-sm text-muted tabular-nums">
-          {formatUsd(row.costUsd)}
+          {formatCost(row.costUsd)}
         </span>
       </p>
       <CompositionBar

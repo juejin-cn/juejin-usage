@@ -26,7 +26,15 @@ import type {
   DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
 import { formatDashboardMetricCompact } from '@/lib/dashboard-metric-format';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { ALL_RANGE_DAYS } from '@/components/DashboardFilter';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import {
+  displayCostAmount,
+  formatCost,
+  formatCostCaption,
+  formatDisplayCost,
+} from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 
 const METRICS = ['tokens', 'cost'] as const;
@@ -81,6 +89,7 @@ export function DailyUsageTrendCard({
   /** Selected multi-day window; ignored in hourly / today mode. */
   rangeDays?: number;
 }) {
+  useCurrency();
   const gradientId = useId().replace(/:/g, '');
   const [metric, setMetric] = useState<TrendMetric>('tokens');
 
@@ -101,7 +110,9 @@ export function DailyUsageTrendCard({
     ? dayScoped
       ? '当日按小时的 Token 与费用趋势'
       : '今日按小时的 Token 与费用趋势'
-    : `最近 ${rangeDays} 天的 Token 与费用趋势`;
+    : rangeDays >= ALL_RANGE_DAYS
+      ? '全部时间的 Token 与费用趋势'
+      : `最近 ${rangeDays} 天的 Token 与费用趋势`;
 
   return (
     <Card className={`${compact ? 'min-w-0 p-3' : 'h-full min-w-0'} overflow-hidden rounded-2xl ${className}`}>
@@ -170,7 +181,7 @@ export function DailyUsageTrendCard({
               ) : (
                 <YAxis
                   axisLine={false}
-                  tickFormatter={(value: number) => formatUsd(value)}
+                  tickFormatter={(value: number) => formatCost(value)}
                   tickLine={false}
                   tickMargin={8}
                   width="auto"
@@ -284,7 +295,8 @@ function DailyTrendTooltip({
     point.totalTokens > 0 &&
     breakdownRows.reduce((sum, item) => sum + item.count, 0) <= point.totalTokens;
   const tokens = formatTokens(point.totalTokens);
-  const amount = formatUsd(point.costUsd);
+  const amount = formatDisplayCost(displayCostAmount(point.costUsd));
+  const amountCaption = formatCostCaption(point.costUsd);
 
   return (
     <div
@@ -305,7 +317,9 @@ function DailyTrendTooltip({
           {cost ? '预估费用' : '总 Token'}
         </span>
         <span className="ml-auto text-sm text-muted tabular-nums">
-          {cost ? `${tokens} Token` : amount}
+          {cost
+            ? `${tokens} Token${amountCaption ? ` · ${amountCaption}` : ''}`
+            : formatCost(point.costUsd)}
         </span>
       </p>
       <CompositionBar

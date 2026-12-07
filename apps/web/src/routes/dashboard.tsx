@@ -16,7 +16,11 @@ const ranges = [
   { id: 'last-7-days', label: '7D' },
   { id: 'last-30-days', label: '30D' },
   { id: 'last-90-days', label: '90D' },
+  { id: 'all', label: '全部' },
 ] as const;
+
+/** The cloud only ingests the last 90 days; 「全部」 means that whole window. */
+const CLOUD_HISTORY_DAYS = 90;
 
 function MyUsagePage() {
   const { authStatus } = useJuejinAuth();
@@ -27,7 +31,8 @@ function MyUsagePage() {
   );
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
-  const days = DASHBOARD_RANGE_DAYS[range];
+  const days =
+    range === 'all' ? CLOUD_HISTORY_DAYS : DASHBOARD_RANGE_DAYS[range];
   const { data, error, loading, refreshing, reload, source } = useDashboardData(days);
   const receiptDisabled = loading || refreshing || Boolean(error && source === 'api');
 
@@ -70,6 +75,11 @@ function MyUsagePage() {
         />
         <div className="mt-3.5 flex flex-wrap items-center gap-2 sm:mt-5">
           <Segmented label="时间范围" options={ranges} value={range} onChange={setRange} />
+          {range === 'all' && (
+            <p className="w-full text-xs text-muted">
+              云端仅保留近 {CLOUD_HISTORY_DAYS} 天数据；桌面客户端可查看本地完整历史。
+            </p>
+          )}
           {authStatus === 'authenticated' && (
             <UsageFilters
               tools={data.toolModelUsage}

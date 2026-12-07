@@ -3,6 +3,7 @@ import { type ComponentType, memo, startTransition, useCallback, useEffect, useM
 import { Xmark } from '@gravity-ui/icons';
 import { Button, Chip } from '@heroui/react';
 import {
+  ALL_RANGE_DAYS,
   DASHBOARD_RANGE_DAYS,
   DashboardFilter,
   type DashboardRange,
@@ -41,6 +42,7 @@ const SHARE_RANGE_LABELS: Record<DashboardRange, string> = {
   'last-7-days': '近 7 天',
   'last-30-days': '近 30 天',
   'last-90-days': '近 90 天',
+  all: '全部时间',
 };
 
 const MemoTokenUsageTrendCard = memo(TokenUsageTrendCard);
@@ -196,7 +198,9 @@ export function DashboardPage({
     ? dayScoped
       ? '当日小时'
       : '今日小时'
-    : `近 ${rangeDays} 日`;
+    : rangeDays >= ALL_RANGE_DAYS
+      ? '全部时间'
+      : `近 ${rangeDays} 日`;
   const visibleProjectRows = useMemo(
     () => filterProjectRowsBySources(view.projectModelUsage, selectedTools),
     [selectedTools, view.projectModelUsage],

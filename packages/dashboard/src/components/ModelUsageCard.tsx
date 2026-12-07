@@ -16,7 +16,9 @@ import {
   buildModelRanking,
   buildStackedByModel,
 } from '@/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens } from '@/lib/format';
+import { formatCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 import { ProviderIcon } from '@/components/ProviderIcon';
@@ -75,6 +77,7 @@ export function ModelUsageCard({ daily, models }: ModelUsageCardProps) {
   const selectAll = () => setHiddenKeys(new Set());
   const deselectAll = () => setHiddenKeys(new Set(allSeriesKeys));
 
+  useCurrency();
   return (
     <Card>
       <Card.Header>
@@ -257,7 +260,7 @@ export function ModelUsageCard({ daily, models }: ModelUsageCardProps) {
                           | undefined;
                         const num = Number(value);
                         const tokens = formatTokens(payload?.tokens ?? num);
-                        const cost = formatUsd(payload?.costUsd ?? 0);
+                        const cost = formatCost(payload?.costUsd ?? 0);
                         const pct = formatPct(payload?.pct ?? 0);
                         const source = payload?.source;
                         const model = payload?.model ?? String(_name);

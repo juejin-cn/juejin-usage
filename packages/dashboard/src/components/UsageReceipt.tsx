@@ -5,6 +5,8 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { ProviderSvgIcon } from '@/components/ProviderIcon';
 import { StyledShareQrCode } from '@/components/ShareCardCarousel';
 import { formatTokens } from '@/lib/format';
+import { displayCostAmount, formatDisplayCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { blobToDataUrl, copyShareCardPng, downloadShareCardPng } from '@/lib/share-card-image';
 import ioskeleyRegularUrl from '../assets/fonts/IoskeleyMono-Regular.woff2?url&inline';
 import ioskeleyMediumUrl from '../assets/fonts/IoskeleyMono-Medium.woff2?url&inline';
@@ -91,6 +93,7 @@ export function UsageReceipt({
   replayToken?: number;
 } = {}) {
   const isNotch = mode === 'notch';
+  useCurrency();
   const { snapshot } = useShareSnapshot();
   const { userName, avatarLarge } = useJuejinAuth();
   const name = userName?.trim() || '掘金用户';
@@ -652,7 +655,7 @@ export function UsageReceipt({
                     </text>
                     <g textAnchor="end" fontSize="13">
                       <text x="262" y="1" fontWeight="700" fill={theme.inkPrimary}>{formatTokens(tool.tokens)}</text>
-                      <text x="350" y="1" fontWeight="500" fill={theme.inkSecondary}>{usd.format(tool.costUsd)}</text>
+                      <text x="350" y="1" fontWeight="500" fill={theme.inkSecondary}>{formatDisplayCost(displayCostAmount(tool.costUsd))}</text>
                     </g>
                   </g>
                 ))}
@@ -689,7 +692,7 @@ export function UsageReceipt({
 
                   <text x="50" y="68" fontSize="13.5" fontWeight="700" fill={theme.inkPrimary}>预估费用</text>
                   <text x="350" y="70" textAnchor="end" fontSize="22" fontWeight="700" fill={theme.inkPrimary}>
-                    {usd.format(summary.totalCostUsd)}
+                    {formatDisplayCost(displayCostAmount(summary.totalCostUsd))}
                   </text>
                   <text x="350" y="86" textAnchor="end" fontSize="11.5" fill={theme.inkSecondary}>
                     ≈ 人民币 {compact.format(summary.totalCostUsd * illustrativeCnyPerUsd)} 元
@@ -1185,7 +1188,6 @@ async function renderReceiptPng(svg: SVGSVGElement, printerSvg?: SVGSVGElement |
 }
 
 const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 });
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const illustrativeCnyPerUsd = 7;
 
 function charUnits(char: string) {
