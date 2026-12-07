@@ -352,6 +352,26 @@ test('December sync models resolve their official bundled prices', () => {
   assert.equal(pro.cache_read, 0.075);
 });
 
+test('December 7 sync adds Qwen4 35B A3B global and China-region prices', () => {
+  const added = [
+    { model: 'alibaba/qwen4-35b-a3b', input: 0.06, output: 0.36, cache_read: 0.003, cache_write: 0.075 },
+    {
+      model: 'alibaba-cn/qwen4-35b-a3b',
+      input: 0.059939,
+      output: 0.359633,
+      cache_read: 0.002997,
+      cache_write: 0.074923,
+    },
+  ];
+  for (const entry of added) {
+    const rates = getModelPricing(entry.model);
+    assert.equal(rates.input, entry.input, entry.model);
+    assert.equal(rates.output, entry.output, entry.model);
+    assert.equal(rates.cache_read, entry.cache_read, entry.model);
+    assert.equal(rates.cache_write, entry.cache_write, entry.model);
+  }
+});
+
 test('free 0.00 entries are the known-free set, and cost computes as zero', () => {
   const data = JSON.parse(
     readFileSync(new URL('../src/pricing/pricing.json', import.meta.url), 'utf8'),
