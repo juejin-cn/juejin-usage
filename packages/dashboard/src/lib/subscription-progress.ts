@@ -13,6 +13,17 @@ export function geminiProgressMetrics(snapshot: AntigravitySubscriptionSnapshot)
   }));
 }
 
+export function antigravityResetDetails(snapshot: AntigravitySubscriptionSnapshot): SubscriptionDetailRow[] {
+  return flattenedSubscriptionDetails(
+    subscriptionDetails(snapshot, 'Antigravity 模型额度', '重置时间'),
+    geminiProgressMetrics(snapshot),
+  ).map((row) => ({
+    ...row,
+    // Keep narrow card labels concise (e.g. `7d · Claude/GPT 重置`) so full timestamps never truncate.
+    label: row.label.replace(/\s*重置时间$/, ' 重置'),
+  }));
+}
+
 export function qoderProgressMetrics(snapshot: QoderSubscriptionSnapshot) {
   return snapshot.limits.map((limit) => {
     const total = nonNegativeNumber(limit.amounts?.total);

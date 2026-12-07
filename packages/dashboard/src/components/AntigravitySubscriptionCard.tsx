@@ -1,6 +1,5 @@
 import { subscriptionApi } from '../lib/subscription-api';
-import { subscriptionDetails } from '../lib/subscription-details';
-import { geminiProgressMetrics } from '../lib/subscription-progress';
+import { antigravityResetDetails, geminiProgressMetrics } from '../lib/subscription-progress';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AntigravitySubscriptionSnapshot } from '@juejin-opensource/jusage-core/subscription/shared/antigravity-subscription';
 import { SubscriptionUsageCard } from './SubscriptionUsageCard';
@@ -47,17 +46,19 @@ export function AntigravitySubscriptionCard() {
     snapshot.status !== 'not-signed-in' &&
     snapshot.status !== 'custom-provider';
 
+  const detailRows = [
+    ...(snapshot.accountEmail ? [{ label: '账号', value: snapshot.accountEmail }] : []),
+    ...antigravityResetDetails(snapshot),
+  ];
+
   return (
     <SubscriptionUsageCard
       data={{
-        details: subscriptionDetails(snapshot, 'Antigravity 模型额度', '重置时间'),
         icon: <SubscriptionBrandIcon brand="antigravity" />,
         metrics: geminiProgressMetrics(snapshot),
         metricLimit: 2,
         expandMetrics: true,
-        detailRows: snapshot.accountEmail
-          ? [{ label: '账号', value: snapshot.accountEmail }]
-          : undefined,
+        detailRows: detailRows.length > 0 ? detailRows : undefined,
         planLabel: snapshot.planLabel,
         hasAccount,
         message: snapshot.message,

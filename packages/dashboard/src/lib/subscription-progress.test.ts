@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { geminiProgressMetrics, miniMaxResetDetails, miniMaxProgressMetrics, qoderExpiryDetails, qoderProgressMetrics } from './subscription-progress.ts';
-import { flattenedSubscriptionDetails, subscriptionAbsoluteTime, subscriptionDetails } from './subscription-details.ts';
+import { antigravityResetDetails, geminiProgressMetrics, miniMaxResetDetails, miniMaxProgressMetrics, qoderExpiryDetails, qoderProgressMetrics } from './subscription-progress.ts';
+import { subscriptionAbsoluteTime } from './subscription-details.ts';
 
 import type { AntigravitySubscriptionSnapshot } from '@juejin-opensource/jusage-core/subscription/shared/antigravity-subscription';
 import type { QoderSubscriptionSnapshot } from '@juejin-opensource/jusage-core/subscription/shared/qoder-subscription';
@@ -194,12 +194,9 @@ test('Antigravity CLI quota buckets preview Gemini 5h/7d, expand Claude/GPT, and
     selectProgressMetrics(metrics, false, 2, true).map((m) => m.label),
     ['5h · Gemini', '7d · Gemini', '5h · Claude/GPT', '7d · Claude/GPT'],
   );
-  const rows = flattenedSubscriptionDetails(
-    subscriptionDetails(cliSnapshot, 'Antigravity 模型额度', '重置时间'),
-    metrics,
-  );
+  const rows = antigravityResetDetails(cliSnapshot);
   assert.deepEqual(
     rows.map((row) => row.label),
-    ['5h · Gemini 重置时间', '7d · Gemini 重置时间', '5h · Claude/GPT 重置时间'],
+    ['5h · Gemini 重置', '7d · Gemini 重置', '5h · Claude/GPT 重置'],
   );
 });
