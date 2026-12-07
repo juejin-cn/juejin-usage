@@ -302,9 +302,19 @@ export function filterTrendRowsBySources(opts: {
     });
   };
 
-  const dailyRows = opts.dailyRows.map((row) =>
-    scaleDailyTrendRow(row, shareForDate(row.date)),
-  );
+  const dailyRows = opts.dailyRows.map((row) => {
+    if (selectedSources != null && selectedModels == null) {
+      const day = dayByDate.get(row.date);
+      if (
+        day?.sources &&
+        day.sources.length > 0 &&
+        day.sources.every((entry) => entry.localMetrics != null)
+      ) {
+        return filterDailyTrendRowBySources(row, day.sources, activeSources);
+      }
+    }
+    return scaleDailyTrendRow(row, shareForDate(row.date));
+  });
 
   // Hourly: filter by source then re-bucket — do not scale all hours by day share.
   const hourlyDate = opts.hourlyDate;
@@ -655,12 +665,100 @@ export function buildToolModelDistributions(
   return { tools, models };
 }
 
+/** Prefer complete count; hide misleading "0 次请求" when usage exists without request evidence. */
+export function formatRequestCaption(
+  summary: Pick<
+    DashboardUsageSummary,
+    'requestCount' | 'knownRequestCount' | 'totalTokens'
+  >,
+): string | null {
+  if (summary.requestCount != null) {
+    return `${summary.requestCount.toLocaleString('zh-CN')} 次请求`;
+  }
+  const known = summary.knownRequestCount;
+  if (known == null) return null;
+  if (known === 0 && summary.totalTokens > 0) return null;
+  return `${known.toLocaleString('zh-CN')} 次请求`;
+}
+
+type DailySourceRow = NonNullable<DailyUsageRow['sources']>[number];
+
+function filterDailyTrendRowBySources(
+  row: DashboardDailyUsageRow,
+  sources: readonly DailySourceRow[],
+  activeSources: readonly string[],
+): DashboardDailyUsageRow {
+  if (activeSources.length === 0) return scaleDailyTrendRow(row, 0);
+  const sourceSet = new Set(activeSources);
+  const matched = sources.filter((entry) =>
+    sourceInSet(entry.source, sourceSet),
+  );
+  if (matched.length === 0) return scaleDailyTrendRow(row, 0);
+  if (matched.length === sources.length) return row;
+
+  let totalTokens = 0;
+  let costUsd = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cachedInputTokens = 0;
+  let cacheCreationInputTokens = 0;
+  let cacheReadKnown = true;
+  let cacheWriteKnown = true;
+  let requestCount: number | null | undefined;
+  let knownRequestCount: number | undefined;
+
+  for (const entry of matched) {
+    const metrics = entry.localMetrics;
+    totalTokens += entry.tokens;
+    costUsd += entry.costUsd;
+    inputTokens += metrics.uncachedInputTokens;
+    outputTokens += metrics.outputTokens;
+    if (metrics.cacheReadTokens == null) {
+      cacheReadKnown = false;
+    } else {
+      cachedInputTokens += metrics.cacheReadTokens;
+    }
+    if (metrics.cacheWriteTokens == null) {
+      cacheWriteKnown = false;
+    } else {
+      cacheCreationInputTokens += metrics.cacheWriteTokens;
+    }
+    requestCount = mergeRequestCount(requestCount, metrics.requestCount);
+    knownRequestCount = mergeKnownRequestCount(
+      knownRequestCount,
+      metrics.knownRequestCount,
+    );
+  }
+
+  const share = row.totalTokens > 0 ? totalTokens / row.totalTokens : 0;
+  if (!cacheReadKnown) {
+    cachedInputTokens = Math.round(row.cachedInputTokens * share);
+  }
+  if (!cacheWriteKnown) {
+    cacheCreationInputTokens = Math.round(row.cacheCreationInputTokens * share);
+  }
+
+  return {
+    ...row,
+    inputTokens,
+    uncachedInputTokens: inputTokens,
+    cachedInputTokens,
+    cacheCreationInputTokens,
+    outputTokens,
+    totalTokens,
+    costUsd,
+    durationMinutes: Math.round(row.durationMinutes * share),
+    ...(requestCount !== undefined ? { requestCount } : {}),
+    ...(knownRequestCount !== undefined ? { knownRequestCount } : {}),
+  };
+}
+
 function scaleDailyTrendRow(
   row: DashboardDailyUsageRow,
   share: number,
 ): DashboardDailyUsageRow {
   if (share === 1) return row;
-  if (share <= 0) {
+  if (share <= 0 || row.totalTokens <= 0) {
     return {
       ...row,
       inputTokens: 0,
@@ -699,7 +797,7 @@ function scaleHourlyTrendRow(
   share: number,
 ): DashboardHourlyUsageRow {
   if (share === 1) return row;
-  if (share <= 0) {
+  if (share <= 0 || row.totalTokens <= 0) {
     return {
       ...row,
       inputTokens: 0,

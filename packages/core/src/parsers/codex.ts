@@ -1,8 +1,8 @@
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { createReadStream, type Stats } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { stat } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
+import { decompress as fzstdDecompress } from 'fzstd';
 import type {
   CodexFileCursor,
   CodexSessionFileMeta,
@@ -23,22 +23,158 @@ import {
   accumulateBucket,
   bucketsFromState,
   computeTotalTokens,
-  findJsonlFiles,
+  findJsonlFilesWithZst,
   type BucketAccumulator,
 } from './shared.js';
 import {
   applyCodexLedger,
   codexLedgerDbPaths,
+  normalizeCodexRolloutName,
   type CodexRolloutScan,
 } from './codex-ledger.js';
 
 const MAX_SEEN_HASHES = 50_000;
+const MAX_ZST_DECODED_BYTES = 128 * 1024 * 1024;
+const MAX_ZST_CACHE_BYTES = 32 * 1024 * 1024;
+const ZSTD_MAGIC = 0xfd2fb528;
+
+export function isCodexZstFile(filePath: string): boolean {
+  return filePath.toLowerCase().endsWith('.jsonl.zst');
+}
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function readU24LE(buf: Buffer, offset: number): number {
+  return buf[offset]! | (buf[offset + 1]! << 8) | (buf[offset + 2]! << 16);
+}
+
+/**
+ * Parse one zstd frame boundary (RFC 8878) without decoding payloads.
+ * Used as a fallback to salvage completed frames if a file has a truncated tail frame.
+ */
+function zstdFrameEnd(buf: Buffer, start: number): number {
+  if (start + 5 > buf.length) return -1;
+  if (buf.readUInt32LE(start) !== ZSTD_MAGIC) return -1;
+  const desc = buf[start + 4]!;
+  const fcsFlag = (desc >> 6) & 3;
+  const singleSegment = (desc >> 5) & 1;
+  const hasChecksum = ((desc >> 2) & 1) === 1;
+  const dictFlag = desc & 3;
+  let offset = start + 5;
+  if (!singleSegment) {
+    if (offset >= buf.length) return -1;
+    offset += 1;
+  }
+  offset += [0, 1, 2, 4][dictFlag]!;
+  offset += (singleSegment ? [1, 2, 4, 8] : [0, 2, 4, 8])[fcsFlag]!;
+  if (offset > buf.length) return -1;
+
+  for (;;) {
+    if (offset + 3 > buf.length) return -1;
+    const blockHeader = readU24LE(buf, offset);
+    const lastBlock = (blockHeader & 1) === 1;
+    const blockType = (blockHeader >> 1) & 3;
+    if (blockType === 3) return -1;
+    const blockSize = blockHeader >> 3;
+    const payloadSize = blockType === 1 ? 1 : blockSize;
+    offset += 3;
+    if (offset + payloadSize > buf.length) return -1;
+    offset += payloadSize;
+    if (lastBlock) break;
+  }
+  if (hasChecksum) {
+    if (offset + 4 > buf.length) return -1;
+    offset += 4;
+  }
+  return offset;
+}
+
+function decodeCompletedZstFrames(compressed: Buffer): string | null {
+  const chunks: Buffer[] = [];
+  let offset = 0;
+  let total = 0;
+  let frames = 0;
+  while (offset < compressed.length) {
+    const end = zstdFrameEnd(compressed, offset);
+    if (end <= offset) break;
+    try {
+      const out = fzstdDecompress(compressed.subarray(offset, end));
+      total += out.length;
+      if (total > MAX_ZST_DECODED_BYTES) return null;
+      chunks.push(Buffer.from(out));
+      frames += 1;
+      offset = end;
+    } catch {
+      break;
+    }
+  }
+  if (frames === 0) return null;
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function decodeZstUtf8(compressed: Buffer): string | null {
+  if (compressed.length === 0) return null;
+  try {
+    const out = fzstdDecompress(compressed);
+    if (out.length === 0 || out.length > MAX_ZST_DECODED_BYTES) return null;
+    return Buffer.from(out).toString('utf8');
+  } catch {
+    return decodeCompletedZstFrames(compressed);
+  }
+}
+
+async function decodeCodexZstFile(filePath: string): Promise<string | null> {
+  try {
+    const compressed = await readFile(filePath);
+    return decodeZstUtf8(compressed);
+  } catch {
+    return null;
+  }
+}
+
+function* iterLines(text: string): Iterable<string> {
+  let start = 0;
+  while (start <= text.length) {
+    const nl = text.indexOf('\n', start);
+    if (nl === -1) {
+      if (start < text.length) yield text.slice(start);
+      break;
+    }
+    const end = nl > start && text.charCodeAt(nl - 1) === 13 ? nl - 1 : nl;
+    yield text.slice(start, end);
+    start = nl + 1;
+  }
+}
 
 interface SessionMeta {
   id?: string;
   forked_from_id?: string | null;
+  history_mode?: string | null;
+  thread_source?: string | null;
+  source?: unknown;
   cwd?: string;
   git?: { repository_url?: string };
+}
+
+function isNonReplayingMeta(meta: SessionMeta): boolean {
+  if (meta.history_mode === 'paginated') return true;
+  if (meta.thread_source === 'subagent') return true;
+  if (
+    typeof meta.source === 'object' &&
+    meta.source !== null &&
+    'subagent' in meta.source
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Rotated Codex rollout segments use `rollout-<ts>-<sessionId>_<segmentId>.jsonl`. */
+function extractRolloutSegmentId(rolloutName: string): string | null {
+  const match = rolloutName.match(/_([0-9a-f-]{8,})\.jsonl$/i);
+  return match ? match[1]! : null;
 }
 
 interface TokenUsage {
@@ -129,16 +265,55 @@ function pickDelta(
   return null;
 }
 
+function indexSessionLines(lines: Iterable<string>): {
+  sessionId: string | null;
+  forkedFromId: string | null;
+  noReplayHistory: boolean;
+  sessionProject: string;
+  tokenCountRecords: number;
+} {
+  let sessionId: string | null = null;
+  let forkedFromId: string | null = null;
+  let noReplayHistory = false;
+  let sessionProject = 'unknown';
+  let tokenCountRecords = 0;
+  let hasSessionMeta = false;
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try {
+      const obj = JSON.parse(line) as Record<string, unknown>;
+      if (obj.type === 'session_meta' && !hasSessionMeta) {
+        const meta = obj.payload as SessionMeta;
+        sessionId = meta.id ?? sessionId;
+        forkedFromId = meta.forked_from_id ?? null;
+        noReplayHistory = isNonReplayingMeta(meta);
+        sessionProject = extractProject(meta);
+        hasSessionMeta = true;
+      } else if (extractTokenCount(obj)) {
+        tokenCountRecords += 1;
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  return { sessionId, forkedFromId, noReplayHistory, sessionProject, tokenCountRecords };
+}
+
 async function indexSessionFile(filePath: string): Promise<{
   sessionId: string | null;
   forkedFromId: string | null;
+  noReplayHistory: boolean;
   sessionProject: string;
   tokenCountRecords: number;
 }> {
   let sessionId: string | null = null;
   let forkedFromId: string | null = null;
+  let noReplayHistory = false;
   let sessionProject = 'unknown';
   let tokenCountRecords = 0;
+  let hasSessionMeta = false;
 
   const rl = createInterface({
     input: createReadStream(filePath),
@@ -149,11 +324,13 @@ async function indexSessionFile(filePath: string): Promise<{
     if (!line.trim()) continue;
     try {
       const obj = JSON.parse(line) as Record<string, unknown>;
-      if (obj.type === 'session_meta') {
+      if (obj.type === 'session_meta' && !hasSessionMeta) {
         const meta = obj.payload as SessionMeta;
         sessionId = meta.id ?? sessionId;
         forkedFromId = meta.forked_from_id ?? null;
+        noReplayHistory = isNonReplayingMeta(meta);
         sessionProject = extractProject(meta);
+        hasSessionMeta = true;
       } else if (extractTokenCount(obj)) {
         tokenCountRecords += 1;
       }
@@ -162,12 +339,19 @@ async function indexSessionFile(filePath: string): Promise<{
     }
   }
 
-  return { sessionId, forkedFromId, sessionProject, tokenCountRecords };
+  return { sessionId, forkedFromId, noReplayHistory, sessionProject, tokenCountRecords };
 }
 
 export async function listCodexRolloutFiles(): Promise<string[]> {
-  const nested = await Promise.all(codexSessionsDirs().map((dir) => findJsonlFiles(dir)));
-  return [...new Set(nested.flat())].sort();
+  const nested = await Promise.all(
+    codexSessionsDirs().map((dir) => findJsonlFilesWithZst(dir)),
+  );
+  const unique = [...new Set(nested.flat())];
+  const plainSet = new Set(unique.filter((p) => !isCodexZstFile(p)));
+  // If both foo.jsonl and foo.jsonl.zst coexist mid-compression, prefer the plain file.
+  return unique
+    .filter((p) => !isCodexZstFile(p) || !plainSet.has(p.slice(0, -4)))
+    .sort();
 }
 
 export interface ParseCodexResult {
@@ -193,32 +377,68 @@ export async function parseCodexIncremental(
   const bucketState: BucketAccumulator = new Map();
   // Basenames already counted before this round. A file scanned now is not
   // "already counted" — that would seed away a same-round ledger tail.
-  const priorRolloutNames = new Set(Object.keys(codexCursor.files).map((p) => basename(p)));
+  const priorRolloutNames = new Set(
+    Object.keys(codexCursor.files).map((p) => normalizeCodexRolloutName(p)),
+  );
   const rolloutScans = new Map<string, CodexRolloutScan>();
 
   const fileMeta = new Map<string, CodexSessionFileMeta>();
   const fileStats = new Map<string, Stats>();
+  const zstDecoded = new Map<string, string>();
+  const sessionTotalsThisRound = new Map<
+    string,
+    { tokenCount: number; forkedFrom: string | null }
+  >();
+  let zstCacheBytes = 0;
 
   for (const filePath of files) {
     const st = await stat(filePath).catch(() => null);
     if (!st?.isFile()) continue;
     fileStats.set(filePath, st);
 
-    // Unchanged file (same inode, same size): reuse cached meta instead of
-    // re-reading the whole session file every poll round.
+    // Unchanged file (same inode, same size, and same mtime for `.jsonl.zst`):
+    // reuse cached meta instead of re-reading/decompressing every poll round.
+    const zst = isCodexZstFile(filePath);
     const prev = codexCursor.files[filePath];
     const cached = prev?.meta;
-    const meta: CodexSessionFileMeta =
-      cached && prev.inode === st.ino && cached.size === st.size
-        ? cached
-        : { ...(await indexSessionFile(filePath)), size: st.size };
+    const zstMtimeMatches =
+      !zst || prev?.mtimeMs === undefined || prev.mtimeMs === st.mtimeMs;
+    let meta: CodexSessionFileMeta;
+    if (
+      cached &&
+      prev.inode === st.ino &&
+      cached.size === st.size &&
+      zstMtimeMatches
+    ) {
+      meta = cached;
+    } else if (zst) {
+      await yieldEventLoop();
+      const decoded = await decodeCodexZstFile(filePath);
+      if (decoded === null) continue;
+      if (zstCacheBytes + decoded.length <= MAX_ZST_CACHE_BYTES) {
+        zstDecoded.set(filePath, decoded);
+        zstCacheBytes += decoded.length;
+      }
+      meta = { ...indexSessionLines(iterLines(decoded)), size: st.size };
+    } else {
+      meta = { ...(await indexSessionFile(filePath)), size: st.size };
+    }
 
     fileMeta.set(filePath, meta);
     if (prev && prev.inode === st.ino) prev.meta = meta;
     if (meta.sessionId) {
+      const agg = sessionTotalsThisRound.get(meta.sessionId) ?? {
+        tokenCount: 0,
+        forkedFrom: null,
+      };
+      agg.tokenCount += meta.tokenCountRecords;
+      if (!agg.forkedFrom && meta.forkedFromId) {
+        agg.forkedFrom = meta.forkedFromId;
+      }
+      sessionTotalsThisRound.set(meta.sessionId, agg);
       codexCursor.sessionIndex[meta.sessionId] = {
-        tokenCount: meta.tokenCountRecords,
-        forkedFrom: meta.forkedFromId,
+        tokenCount: agg.tokenCount,
+        forkedFrom: agg.forkedFrom,
       };
     }
   }
@@ -233,40 +453,99 @@ export async function parseCodexIncremental(
     const meta = fileMeta.get(filePath);
     if (!meta) continue;
 
+    const zst = isCodexZstFile(filePath);
     const prev = codexCursor.files[filePath];
     const inode = st.ino;
-    const sameInode = prev && prev.inode === inode;
-    const truncated = sameInode && (prev.offset ?? 0) > st.size;
-    const startOffset = sameInode && !truncated ? (prev.offset ?? 0) : 0;
-    let tokenCountSeen = sameInode && !truncated ? (prev.tokenCountSeen ?? 0) : 0;
+    const sameInode = Boolean(prev && prev.inode === inode);
+    const truncated = sameInode && (prev!.offset ?? 0) > st.size;
+    const zstRewritten =
+      zst &&
+      sameInode &&
+      prev!.mtimeMs !== undefined &&
+      prev!.mtimeMs !== st.mtimeMs;
+    const startOffset =
+      !zst && sameInode && !truncated ? (prev!.offset ?? 0) : 0;
+
+    if (
+      sameInode &&
+      !truncated &&
+      !zstRewritten &&
+      (prev!.offset ?? 0) >= st.size
+    ) {
+      zstDecoded.delete(filePath);
+      continue;
+    }
+
+    const plainPath = zst ? filePath.slice(0, -4) : null;
+    const priorPlain = plainPath ? codexCursor.files[plainPath] : undefined;
+    const sameSessionAsPrev =
+      !prev?.meta?.sessionId ||
+      !meta.sessionId ||
+      prev.meta.sessionId === meta.sessionId;
+    const prevCounted =
+      zst &&
+      sameSessionAsPrev &&
+      meta.tokenCountRecords >= (prev?.tokenCountSeen ?? 0)
+        ? (prev?.tokenCountSeen ?? 0)
+        : 0;
+    const sameSessionAsPlain =
+      !priorPlain?.meta?.sessionId ||
+      !meta.sessionId ||
+      priorPlain.meta.sessionId === meta.sessionId;
+    const plainCounted =
+      zst &&
+      sameSessionAsPlain &&
+      meta.tokenCountRecords >= (priorPlain?.tokenCountSeen ?? 0)
+        ? (priorPlain?.tokenCountSeen ?? 0)
+        : 0;
+    const alreadyEmittedToSkip = Math.max(prevCounted, plainCounted);
+
+    let tokenCountSeen =
+      !zst && sameInode && !truncated ? (prev!.tokenCountSeen ?? 0) : 0;
     const prevTotalMap = new Map<string, TokenUsage>(
-      sameInode && !truncated && prev?.prevTotal
+      !zst && sameInode && !truncated && prev?.prevTotal
         ? Object.entries(prev.prevTotal).map(([k, v]) => [k, v as TokenUsage])
         : [],
     );
 
-    if (sameInode && !truncated && startOffset >= st.size) continue;
+    let zstText: string | null = null;
+    if (zst) {
+      const cachedText = zstDecoded.get(filePath);
+      zstDecoded.delete(filePath);
+      if (cachedText !== undefined) {
+        zstText = cachedText;
+      } else {
+        await yieldEventLoop();
+        zstText = await decodeCodexZstFile(filePath);
+      }
+      if (zstText === null) continue;
+    }
 
+    const rolloutName = normalizeCodexRolloutName(filePath);
+    const segmentId = extractRolloutSegmentId(rolloutName);
     const scan: CodexRolloutScan = {
       emitted: 0,
       lifetime: null,
       observed: 0,
       sessionId: meta.sessionId,
+      forkedFromId: meta.forkedFromId,
     };
-    rolloutScans.set(basename(filePath), scan);
+    rolloutScans.set(rolloutName, scan);
 
-    const replayTokenCountToSkip = meta.forkedFromId
-      ? (codexCursor.sessionIndex[meta.forkedFromId]?.tokenCount ?? 0)
-      : 0;
+    const replayTokenCountToSkip =
+      meta.forkedFromId && !meta.noReplayHistory
+        ? (codexCursor.sessionIndex[meta.forkedFromId]?.tokenCount ?? 0)
+        : 0;
 
     let lastUsageSnapshot =
       startOffset > 0 ? prev?.lastUsageSnapshot : undefined;
 
     let turnContextModel =
-      sameInode && !truncated
+      !zst && sameInode && !truncated
         ? (readModel(prev?.lastModel) ?? 'unknown')
         : 'unknown';
     if (
+      !zst &&
       sameInode &&
       !truncated &&
       startOffset > 0 &&
@@ -280,9 +559,12 @@ export async function parseCodexIncremental(
     }
     let sessionUuid: string | null = meta.sessionId;
 
-    const reader = createJsonlLineReader(filePath, startOffset);
+    const reader = zst ? null : createJsonlLineReader(filePath, startOffset);
+    const lines: AsyncIterable<string> | Iterable<string> = zst
+      ? iterLines(zstText!)
+      : reader!;
 
-    for await (const line of reader) {
+    for await (const line of lines) {
       if (!line.trim()) continue;
       let obj: Record<string, unknown>;
       try {
@@ -291,7 +573,9 @@ export async function parseCodexIncremental(
         continue;
       }
 
-      if (obj.type === 'session_meta') {
+      // Keep the rollout's own leading session_meta; subagent/fork rollouts
+      // embed the parent's session_meta on a later line as context.
+      if (obj.type === 'session_meta' && !sessionUuid) {
         const payload = obj.payload as SessionMeta;
         sessionUuid = payload.id ?? sessionUuid;
       }
@@ -321,6 +605,7 @@ export async function parseCodexIncremental(
       }
 
       const isReplayedHistory = tokenCountSeen < replayTokenCountToSkip;
+      const isAlreadyEmitted = tokenCountSeen < alreadyEmittedToSkip;
       tokenCountSeen += 1;
 
       const snapshot = totalUsage
@@ -339,10 +624,22 @@ export async function parseCodexIncremental(
           modelKey
         : undefined;
       const repeated = snapshot !== undefined && snapshot === lastUsageSnapshot;
-      if (isReplayedHistory || !rawUsage || repeated) {
-        // Fork replay is the parent's usage. Count it as seen so the ledger
-        // does not report it again, but do not emit it.
+      if (isReplayedHistory || isAlreadyEmitted || !rawUsage || repeated) {
+        // Fork replay is the parent's usage; already-emitted events were counted
+        // before a `.jsonl` -> `.jsonl.zst` compression or zst rewrite. Count
+        // them as seen so the ledger does not report them again, without re-emitting.
         if (isReplayedHistory && rawUsage) {
+          if (totalUsage) prevTotalMap.set(modelKey, { ...totalUsage });
+          lastUsageSnapshot = snapshot;
+          const skipped = normalizeCodexUsage(rawUsage);
+          if (skipped) scan.observed += skipped.total_tokens;
+        } else if (
+          isAlreadyEmitted &&
+          rawUsage &&
+          !repeated &&
+          tokenEvent.timestamp &&
+          toUtcHalfHourStart(tokenEvent.timestamp)
+        ) {
           if (totalUsage) prevTotalMap.set(modelKey, { ...totalUsage });
           lastUsageSnapshot = snapshot;
           const skipped = normalizeCodexUsage(rawUsage);
@@ -367,7 +664,11 @@ export async function parseCodexIncremental(
       if (new Date(hourStart).getTime() < sinceMs) continue;
 
       const dedupKey =
-        sessionUuid && ts ? `${sessionUuid}:event:${tokenCountSeen}` : null;
+        sessionUuid && ts
+          ? segmentId
+            ? `${sessionUuid}:${segmentId}:event:${tokenCountSeen}`
+            : `${sessionUuid}:event:${tokenCountSeen}`
+          : null;
       if (
         dedupKey &&
         (seenHashes.has(dedupKey) ||
@@ -418,13 +719,17 @@ export async function parseCodexIncremental(
 
     codexCursor.files[filePath] = {
       inode,
-      offset: reader.nextOffset,
+      offset: zst ? st.size : reader!.nextOffset,
+      ...(zst ? { mtimeMs: st.mtimeMs } : {}),
       tokenCountSeen,
       lastUsageSnapshot,
       prevTotal: prevTotalSave,
       lastModel: turnContextModel,
       meta,
     };
+    if (plainPath && priorPlain) {
+      delete codexCursor.files[plainPath];
+    }
     filesProcessed += 1;
   }
 

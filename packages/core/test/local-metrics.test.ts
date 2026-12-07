@@ -72,6 +72,23 @@ test('missing, invalid, legacy and zero usage remain distinct', () => {
     ).cacheHitRate,
     null,
   );
+  const codexLedger = metricsFromBucket(
+    sampleBucket({
+      source: 'codex',
+      collector: 'codex-ledger',
+      input_tokens: 1_000,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      output_tokens: 0,
+      total_tokens: 1_000,
+      local_metrics: undefined,
+    }),
+  );
+  assert.equal(codexLedger.cacheReadTokens, null);
+  assert.equal(codexLedger.cacheWriteTokens, null);
+  assert.equal(codexLedger.cacheHitRate, null);
+  assert.equal(codexLedger.requestCount, null);
+  assert.equal(codexLedger.knownRequestCount, 1);
   assert.equal(
     metricsFromBucket(
       sampleBucket({

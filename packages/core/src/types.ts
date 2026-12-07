@@ -89,6 +89,8 @@ export interface CodexFileCursor {
   lastUsageSnapshot?: string;
   inode: number;
   offset: number;
+  /** File mtimeMs for compressed `.jsonl.zst` rollouts (cannot seek by byte offset). */
+  mtimeMs?: number;
   tokenCountSeen?: number;
   prevTotal?: Record<
     string,
@@ -113,6 +115,8 @@ export interface CodexFileCursor {
 export interface CodexSessionFileMeta {
   sessionId: string | null;
   forkedFromId: string | null;
+  /** True for paginated rollouts and subagent spawns, which do not replay parent token_count records. */
+  noReplayHistory?: boolean;
   sessionProject: string;
   tokenCountRecords: number;
   /** File size when this meta was indexed; stale when the file grows. */
@@ -148,6 +152,8 @@ export interface CursorsFile {
     ledgerTotals?: Record<string, { tokens: number }>;
     /** mtimeMs of each `state_*.sqlite` last read. */
     dbMtimes?: Record<string, number>;
+    /** One-shot migration marker: rescanned after `.jsonl.zst` rollout support landed. */
+    zstRollouts?: boolean;
   };
   cursor?: {
     lastRecordTimestamp?: string | null;
