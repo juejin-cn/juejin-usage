@@ -1,5 +1,6 @@
-import { access, constants, readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { access, constants, readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
 import { createConnection } from 'node:net';
 
 import {
@@ -10,6 +11,7 @@ import {
 import {
   DEFAULT_DATA_DIR,
   DEFAULT_PORT,
+  cursorsDir,
   cursorsPath,
   logsDir as resolveLogsDir,
 } from './paths.js';
@@ -407,7 +409,38 @@ export async function runDoctorDiagnostics(
   }
 
   const cursorsFile = cursorsPath(dataDir);
-  if (existsSync(cursorsFile)) {
+  const shardsDir = cursorsDir(dataDir);
+  if (existsSync(shardsDir) && statSync(shardsDir).isDirectory()) {
+    const names = await readdir(shardsDir).catch(() => [] as string[]);
+    const shards = names.filter((name) => name.endsWith('.json'));
+    let broken: string | null = null;
+    for (const name of shards) {
+      try {
+        await readFile(join(shardsDir, name), 'utf-8');
+      } catch {
+        broken = name;
+        break;
+      }
+    }
+    if (broken === null) {
+      storageItems.push({
+        id: 'storage-cursors',
+        name: '同步游标',
+        status: 'ok',
+        message: `游标记录完好 (已记录 ${shards.length} 个数据源的同步状态)`,
+      });
+    } else {
+      const item: DoctorCheckItem = {
+        id: 'storage-cursors',
+        name: '同步游标',
+        status: 'warn',
+        message: `游标分片 ${broken} 读取失败`,
+        suggestion: '该数据源的游标将重新采集，其余数据源不受影响。',
+      };
+      storageItems.push(item);
+      rememberSuggestion(suggestions, item);
+    }
+  } else if (existsSync(cursorsFile)) {
     try {
       const content = await readFile(cursorsFile, 'utf-8');
       const cursors = JSON.parse(content) as Record<string, unknown>;
