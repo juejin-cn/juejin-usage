@@ -43,6 +43,7 @@ import {
   type SyncResult,
   type TudConfig,
 } from '@juejin-opensource/jusage-core';
+import { installSubscriptionProxyTransport } from '@juejin-opensource/jusage-core/subscription/system-proxy';
 
 import {
   DEFAULT_HOST,
@@ -540,6 +541,8 @@ async function cmdService(
 
 async function main(): Promise<void> {
   const { command, serviceAction, port, host, source, force, reconcile, days } = parseArgs(process.argv);
+  // Subscription readers run in this process; let them use the system proxy.
+  installSubscriptionProxyTransport();
 
   try {
     const daysAgo = resolveDaysAgo(days);

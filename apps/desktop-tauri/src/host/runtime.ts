@@ -39,6 +39,7 @@ import {
   type TudConfig,
 } from '@juejin-opensource/jusage-core';
 import { configureCursorKeychainPasswordStore } from '@juejin-opensource/jusage-core/subscription/readers/cursor-safe-storage';
+import { installSubscriptionProxyTransport } from '@juejin-opensource/jusage-core/subscription/system-proxy';
 import { createSecurityCliCursorKeychainPasswordStore } from '@juejin-opensource/jusage-core/subscription/readers/cursor-keychain-cli-store';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -183,6 +184,9 @@ export interface BootOptions {
 }
 
 export async function boot(options: BootOptions = {}): Promise<void> {
+  // Quota requests run in this Node sidecar, not in Chromium: without this the
+  // readers would bypass a system proxy enabled in macOS Network settings.
+  installSubscriptionProxyTransport();
   const dataDirOverride = options.dataDir ?? (process.env.TUD_DATA_DIR?.trim() || undefined);
   const { dir, config, recoveredFromCorrupt } = await loadConfig(dataDirOverride);
   // Do not kill a healthy Electron/Tauri desktop. The two clients coexist on

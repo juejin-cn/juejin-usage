@@ -74,6 +74,11 @@
       "import": "./dist/subscription/transport.js",
       "default": "./dist/subscription/transport.js"
     },
+    "./subscription/system-proxy": {
+      "types": "./dist/subscription/system-proxy.d.ts",
+      "import": "./dist/subscription/system-proxy.js",
+      "default": "./dist/subscription/system-proxy.js"
+    },
     "./subscription/shared/*": {
       "types": "./dist/subscription/shared/*.d.ts",
       "import": "./dist/subscription/shared/*.js",
