@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -327,10 +327,10 @@ test(
     await syncAll(dataDir, week, 'claude');
     assert.deepEqual(await queueTotals(dataDir, week), { total: 120, conversations: 1 });
 
-    // Desktop main clears cursors.json on disk; the worker still has the file
+    // Desktop main clears the cursor shards on disk; the worker still has them
     // cached in memory, so its parsers report "nothing new" and skip the
     // backfill entirely.
-    await writeFile(join(dataDir, 'cursors.json'), '{}\n', 'utf8');
+    await rm(join(dataDir, 'cursors', 'claude.json'), { force: true });
     const stale = await syncAll(dataDir, quarter, 'claude');
     assert.equal(stale[0]?.bucketsWritten, 0);
     assert.deepEqual(await queueTotals(dataDir, quarter), { total: 120, conversations: 1 });

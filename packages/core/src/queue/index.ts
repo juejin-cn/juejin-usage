@@ -1,11 +1,11 @@
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, existsSync, statSync } from 'node:fs';
 import { readdir, readFile, writeFile, appendFile, mkdir, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import type { ManifestFile, QueueBucket } from '../types.js';
 import { bucketKey, monthFromHourStart } from './keys.js';
-import { manifestPath, queueDir } from '../paths.js';
+import { cursorsDir, cursorsPath, manifestPath, queueDir } from '../paths.js';
 import { matchesCursorJson } from './cursor-json.js';
 
 async function visitJsonlFile(
@@ -94,8 +94,17 @@ export async function clearQueueBuckets(dataDir: string): Promise<void> {
 }
 
 export async function clearCursors(dataDir: string): Promise<void> {
-  await writeFile(join(dataDir, 'cursors.json'), '{}\n', 'utf8');
-  cursorsCache.set(dataDir, { value: {}, serialized: '{}' });
+  const dir = cursorsDir(dataDir);
+  if (isDirectory(dir)) {
+    const names = await readdir(dir).catch(() => [] as string[]);
+    for (const name of names) {
+      await unlink(join(dir, name)).catch(() => undefined);
+    }
+  }
+  await mkdir(dir, { recursive: true }).catch(() => undefined);
+  // Keep an empty legacy file so a downgrade does not re-read stale offsets.
+  await writeFile(cursorsPath(dataDir), '{}\n', 'utf8');
+  cursorsCache.set(dataDir, { value: {}, serialized: new Map() });
 }
 
 /** Reset incremental cursors + local queue so the next sync can re-collect. */
@@ -207,7 +216,8 @@ async function updateManifest(
 
 interface CursorsCacheEntry {
   value: import('../types.js').CursorsFile;
-  serialized: string;
+  /** Last serialised payload per source, kept to skip unchanged shards. */
+  serialized: Map<string, string>;
 }
 
 const cursorsCache = new Map<string, CursorsCacheEntry>();
@@ -218,41 +228,131 @@ export function resetCursorsCache(dataDir?: string): void {
   else cursorsCache.clear();
 }
 
-export async function loadCursors(dataDir: string): Promise<import('../types.js').CursorsFile> {
-  const hit = cursorsCache.get(dataDir);
-  if (hit) return hit.value;
+/** Shard file name for one parser source. Source ids are static, filesystem-safe keys. */
+export function cursorsShardPath(dataDir: string, source: string): string {
+  return join(cursorsDir(dataDir), `${source}.json`);
+}
 
-  const path = join(dataDir, 'cursors.json');
-  if (!existsSync(path)) {
-    const empty = {};
-    cursorsCache.set(dataDir, { value: empty, serialized: '{}' });
-    return empty;
-  }
+type CursorsFile = import('../types.js').CursorsFile;
+
+function isStateObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** A squatting file must not be mistaken for the shard directory. */
+function isDirectory(path: string): boolean {
   try {
-    const raw = await readFile(path, 'utf8');
-    const value = JSON.parse(raw) as import('../types.js').CursorsFile;
-    cursorsCache.set(dataDir, { value, serialized: raw.trim() });
-    return value;
+    return statSync(path).isDirectory();
   } catch {
-    const empty = {};
-    cursorsCache.set(dataDir, { value: empty, serialized: '{}' });
-    return empty;
+    return false;
   }
 }
 
-export async function saveCursors(dataDir: string, cursors: import('../types.js').CursorsFile): Promise<void> {
+export async function loadCursors(dataDir: string): Promise<CursorsFile> {
   const hit = cursorsCache.get(dataDir);
-  // Compare bounded chunks before allocating a full string. A no-op poll may
-  // still process files, while offsets/deletions may change without new rows.
-  if (hit && matchesCursorJson(cursors, hit.serialized)) {
+  if (hit) return hit.value;
+
+  const value: CursorsFile = {};
+  const serialized = new Map<string, string>();
+  const dir = cursorsDir(dataDir);
+
+  if (isDirectory(dir)) {
+    const names = await readdir(dir).catch(() => [] as string[]);
+    for (const name of names) {
+      if (!name.endsWith('.json') || name.endsWith('.tmp')) continue;
+      const source = name.slice(0, -'.json'.length);
+      try {
+        const raw = await readFile(join(dir, name), 'utf8');
+        const parsed = JSON.parse(raw) as unknown;
+        if (!isStateObject(parsed)) continue;
+        (value as Record<string, unknown>)[source] = parsed;
+        serialized.set(source, raw.trim());
+      } catch {
+        // One damaged shard only costs that source's dedup state; the other
+        // sources keep theirs and the next sync rewrites this one.
+      }
+    }
+    cursorsCache.set(dataDir, { value, serialized });
+    return value;
+  }
+
+  const legacy = cursorsPath(dataDir);
+  if (existsSync(legacy)) {
+    let parsed: CursorsFile | null = null;
+    try {
+      const raw = await readFile(legacy, 'utf8');
+      const json = JSON.parse(raw) as unknown;
+      parsed = isStateObject(json) ? json as CursorsFile : null;
+    } catch {
+      parsed = null;
+    }
+    if (parsed) {
+      Object.assign(value, parsed);
+      for (const [source, state] of Object.entries(parsed)) {
+        serialized.set(source, JSON.stringify(state));
+      }
+      cursorsCache.set(dataDir, { value, serialized });
+      // Keep the legacy file until every shard is on disk: a failed migration
+      // falls back to the old file on the next boot instead of re-scanning.
+      await migrateLegacyCursors(dataDir, legacy, parsed);
+      return value;
+    }
+  }
+
+  cursorsCache.set(dataDir, { value, serialized });
+  return value;
+}
+
+async function migrateLegacyCursors(dataDir: string, legacy: string, cursors: CursorsFile): Promise<void> {
+  const dir = cursorsDir(dataDir);
+  try {
+    await mkdir(dir, { recursive: true });
+    for (const [source, state] of Object.entries(cursors)) {
+      await writeFileAtomic(cursorsShardPath(dataDir, source), `${JSON.stringify(state)}\n`);
+    }
+    // Shards now win over the legacy file; keep it as a rollback copy.
+    await rename(legacy, `${legacy}.bak`).catch(() => undefined);
+  } catch (error) {
+    console.warn('cursors.json 迁移失败，保留旧文件:', error instanceof Error ? error.message : error);
+  }
+}
+
+export async function saveCursors(dataDir: string, cursors: CursorsFile): Promise<void> {
+  const hit = cursorsCache.get(dataDir);
+  const next = new Map<string, string>();
+  const changed: Array<[string, string]> = [];
+  // Per-source diff: unchanged sources keep their shard untouched, and
+  // `matchesCursorJson` avoids allocating a fresh multi-MB string for them.
+  for (const [source, state] of Object.entries(cursors)) {
+    const cached = hit?.serialized.get(source);
+    if (cached !== undefined && matchesCursorJson(state, cached)) {
+      next.set(source, cached);
+      continue;
+    }
+    const payload = JSON.stringify(state);
+    next.set(source, payload);
+    changed.push([source, payload]);
+  }
+  if (hit && changed.length === 0 && hit.serialized.size === next.size) {
     hit.value = cursors;
     return;
   }
-  // Compact form: this file is rewritten after every sync and can be large
-  // (dedup hashes); pretty-printing roughly doubles the serialize/write cost.
-  const json = JSON.stringify(cursors);
-  await writeFileAtomic(join(dataDir, 'cursors.json'), `${json}\n`);
-  cursorsCache.set(dataDir, { value: cursors, serialized: json });
+
+  if (changed.length > 0) await mkdir(cursorsDir(dataDir), { recursive: true });
+  for (const [source, payload] of changed) {
+    await writeFileAtomic(cursorsShardPath(dataDir, source), `${payload}\n`);
+  }
+
+  // Sources dropped from the cursor object (renamed/removed parsers) must not
+  // leave a shard behind that loadCursors would resurrect.
+  if (hit) {
+    for (const source of hit.serialized.keys()) {
+      if (next.has(source)) continue;
+      await unlink(cursorsShardPath(dataDir, source)).catch(() => undefined);
+    }
+  }
+
+  cursorsCache.set(dataDir, { value: cursors, serialized: next });
 }
 
 /**
