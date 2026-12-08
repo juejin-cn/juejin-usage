@@ -49,6 +49,34 @@ export function mapCodexUsage(value: unknown) {
 function unavailable(status: CodexSubscriptionSnapshot['status'], message: string, hasAccount = false, planLabel: string | null = null): CodexSubscriptionSnapshot {
   return { status, message, hasAccount, planLabel, fiveHour: null, weekly: null, fetchedAt: null, stale: false };
 }
+function withErrorCode(snapshot: CodexSubscriptionSnapshot, code: string): CodexSubscriptionSnapshot {
+  return { ...snapshot, errorCode: code };
+}
+/**
+ * Keep the failure type after the reader swallows the exception, so timeouts,
+ * DNS/connect failures, proxy failures and decode errors stay distinguishable.
+ * Only error codes survive: no URLs, headers or credentials.
+ */
+export function networkErrorCode(error: unknown): string {
+  const record = (value: unknown): Record<string, unknown> =>
+    value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+  for (const candidate of [record(error).code, record(record(error).cause).code]) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim().toUpperCase();
+  }
+  const name = record(error).name;
+  if (name === 'TimeoutError') return 'ETIMEDOUT';
+  if (name === 'AbortError') return 'ABORTED';
+  return 'NETWORK_ERROR';
+}
+function networkErrorMessage(code: string): string {
+  const suffix = `（${code}）`;
+  if (code === 'ETIMEDOUT') return `读取 Codex 额度超时，请检查网络或代理${suffix}`;
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `无法解析 Codex 额度接口域名${suffix}`;
+  if (code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return `连接 Codex 额度接口失败${suffix}`;
+  if (code.startsWith('PROXY_')) return `代理连接失败，暂时无法读取 Codex 额度${suffix}`;
+  if (code === 'EPROTO' || code.startsWith('CERT_') || code.startsWith('DEPTH_') || code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' || code === 'ERR_TLS_CERT_ALTNAME_INVALID') return `HTTPS 证书校验失败${suffix}`;
+  return `网络异常或读取超时，暂时无法读取 Codex 额度${suffix}`;
+}
 export function createCodexSubscriptionReader(deps: {
   readAuth: () => Promise<string>; fetch: typeof fetch; now?: () => number;
 }) {
@@ -80,10 +108,16 @@ export function createCodexSubscriptionReader(deps: {
         if (response.status === 403) return fail('access-denied', 'Codex 额度访问受限，请检查账号权限');
         if (response.status === 429) return fail('unavailable', 'Codex 额度请求过于频繁，请稍后重试');
         if (!response.ok) return fail('unavailable', '暂时无法读取 Codex 额度');
-        const windows = mapCodexUsage(await response.json());
+        let payload: unknown;
+        try { payload = await response.json(); }
+        catch { return withErrorCode(fail('unavailable', 'Codex 额度响应解析失败，请稍后重试'), 'INVALID_RESPONSE'); }
+        const windows = mapCodexUsage(payload);
         if (!windows.fiveHour && !windows.weekly && !windows.monthly && !windows.extraWindows?.length && !windows.credits && !windows.resetCredits) return fail('unavailable', 'Codex 暂未返回可用额度');
         return { status: 'ready', hasAccount: true, ...windows, planLabel: windows.planLabel ?? credentials.planLabel, fetchedAt: Math.floor(now() / 1000), stale: false, message: null };
-      } catch { return fail('unavailable', '网络异常或读取超时，暂时无法读取 Codex 额度'); }
+      } catch (error) {
+        const code = networkErrorCode(error);
+        return withErrorCode(fail('unavailable', networkErrorMessage(code)), code);
+      }
     }, options.forceRefresh);
   };
 }

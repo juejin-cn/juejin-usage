@@ -33,6 +33,11 @@ export interface CodexSubscriptionSnapshot {
   monthly?: CodexRateLimitWindow | null;
   extraWindows?: CodexLabeledWindow[];
   message: string | null;
+  /**
+   * Sanitised failure code (ETIMEDOUT / ENOTFOUND / PROXY_CONNECT_FAILED /
+   * INVALID_RESPONSE …). Never carries the request URL or credentials.
+   */
+  errorCode?: string | null;
 }
 
 interface RawRateLimitWindow {
