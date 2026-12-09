@@ -446,10 +446,13 @@ export function computeRowCost(row: QueueBucket): number {
   }
 
   const pricing = getModelPricing(row.model, { source: row.source });
-  const reasoningIncludedInOutput = row.source === 'codex' || row.source === 'every-code';
-  const reasoningCost = reasoningIncludedInOutput
-    ? 0
-    : (row.reasoning_output_tokens || 0) * pricing.output;
+  // Parsers that report reasoning separately (codex / every-code split
+  // `output_tokens` into output + reasoning, same as workbuddy / omp /
+  // qwenwork / antigravity) store the two fields as disjoint buckets. Every
+  // row therefore bills reasoning at the output rate; an earlier codex /
+  // every-code exemption billed those buckets at $0 and undercounted cost
+  // (issue #351).
+  const reasoningCost = (row.reasoning_output_tokens || 0) * pricing.output;
 
   return (
     ((row.input_tokens || 0) * pricing.input +

@@ -471,21 +471,35 @@ test('auto does not globally resolve to MiniMax', () => {
   assert.notEqual(p.output, 1.2);
 });
 
-test('codex row folds reasoning into output cost only', () => {
+test('codex row bills reasoning at the output rate', () => {
+  // codex.ts splits output_tokens into output + reasoning, so both buckets are
+  // disjoint and each must be billed at the output rate (issue #351).
   const row = makeRow({
     source: 'codex',
     model: 'gpt-5.4',
     input_tokens: 1_000_000,
-    output_tokens: 1_000_000,
+    output_tokens: 500_000,
     reasoning_output_tokens: 500_000,
-    total_tokens: 2_500_000,
+    total_tokens: 2_000_000,
   });
-  const withReasoning = computeRowCost(row);
-  const withoutReasoning = computeRowCost({
-    ...row,
-    reasoning_output_tokens: 0,
+  // gpt-5.4: input $2.5 / output $15 per 1M.
+  assert.equal(roundCostUsd(computeRowCost(row)), 17.5);
+  assert.equal(
+    roundCostUsd(computeRowCost({ ...row, reasoning_output_tokens: 0 })),
+    10,
+  );
+});
+
+test('every-code row bills reasoning at the output rate', () => {
+  const row = makeRow({
+    source: 'every-code',
+    model: 'gpt-5.4',
+    input_tokens: 1_000_000,
+    output_tokens: 500_000,
+    reasoning_output_tokens: 500_000,
+    total_tokens: 2_000_000,
   });
-  assert.equal(withReasoning, withoutReasoning);
+  assert.equal(roundCostUsd(computeRowCost(row)), 17.5);
 });
 
 test('cursor row prefers reported_cost_usd over pricing table', () => {
