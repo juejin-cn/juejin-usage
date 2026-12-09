@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Token 用量明细追踪工具，本地记录、云端同步，<br>还能看订阅剩余额度，以及线上排行榜看谁用得多。
+  Token 用量明细追踪工具，本地记录、云端同步，<br>看订阅额度、导出小票，用本地网关接管模型调用，也能在排行榜看谁用得多。
 </p>
 
 <p align="center">
@@ -50,10 +50,28 @@ Juejin Usage 提供 macOS / Windows 桌面客户端，安装即用，无需额�
 
 1. 打开 **Juejin Usage** 应用
 2. 首次运行会采集本机已经产生的 AI 编码工具用量
-3. 面板展示费用、Token、请求数和用量趋势；已登录且支持的渠道还会显示订阅剩余额度
+3. 面板展示费用、Token、请求数、全年活动热力图和用量趋势；已登录且支持的渠道还会显示订阅剩余额度
 4. macOS 可从菜单栏查看额度和今日用量，Windows 从托盘进入
 
 如面板没有用量，请确认对应工具已安装并实际使用过至少一次。
+
+### 会话小票
+
+在面板右上角点击「打印小票」，把当前时间范围的用量整理成一张可分享的小票。
+
+- 小票按工具列出 Token 与费用，并汇总总用量、预估费用和输入 / 输出 / 缓存 Token。
+- 提供经典热敏、模拟纸、牛皮纸、掘金蓝、暗夜碳黑五种纸张风格。
+- 打开「展示打印机」可播放打印动画，支持重播、下载图片和复制到剪贴板。
+- 小票只包含用量统计，不包含对话内容。
+
+### AI 模型网关（桌面客户端）
+
+在面板「网关」中开启本地模型网关，让 Claude Code、Codex、Gemini CLI、OpenCode、Qoder CLI、VS Code Chat 等工具共用同一组模型供应商，不必逐个工具单独配置。
+
+- 支持 Claude、Codex、Qoder、WorkBuddy、Antigravity、Grok、Trae、GLM、DeepSeek 等供应商，登录订阅账号或填写 API Key 即可接入。
+- 「运行工具」可一键接入或恢复本机工具配置，并显示「已接入 / 配置已变更 / 未接入」状态。
+- 网关地址和密钥可直接复制；需要时也能开放局域网访问。
+- 「请求日志」仅保存在本机，可随时查看和导出；认证信息与 Key 会脱敏。
 
 ### 桌面宠物（可选）
 
@@ -104,7 +122,7 @@ jusage service start
 # 面板: http://127.0.0.1:8452
 ```
 
-国内网络较慢可用 `npm i -g @juejin-opensource/jusage --registry=https://registry.npmmirror.com/`。完整命令、选项与数据说明见 [CLI 使用说明](./CLI.md)。
+国内网络较慢可用 `npm i -g @juejin-opensource/jusage --registry=https://registry.npmmirror.com/`。本地面板提供与桌面端一致的用量视图和会话小票；AI 模型网关仅在桌面客户端提供。完整命令、选项与数据说明见 [CLI 使用说明](./CLI.md)。
 
 ## 🏆 排行榜
 
@@ -115,12 +133,13 @@ jusage service start
 本产品采用本地优先架构，数据默认仅存储于您的设备。
 
 - 📊 **本地采集**：Token 用量、模型名称、来源渠道（仅本机存储）
-- 🚫 **绝不收集**：对话内容、Prompt 文本、主机名、项目名、API Key
+- 🚫 **绝不上传**：对话内容、Prompt 文本、主机名、项目名、API Key
+- 🧾 **请求日志**：桌面网关的详细请求日志（含提示词正文）仅保存在本机，可在网关页查看或导出，删除本地数据目录即可清除
 - ☁️ **云端同步**：需您主动开启，仅上报脱敏的 Token 计数与匿名设备标识
 - 🔐 **存储安全**：本地数据存储在 `~/.ai-usage/`，云端鉴权采用加密 Token
 - 🎛️ **您的控制**：随时可开关云端同步，或删除本地数据目录清除全部记录
 
-> 除了上报您使用的用量总数外，不会采集您任何信息。
+> 除了上报您使用的用量总数外，不会上传您任何信息。
 
 具体内容前往点击查看用户隐私协议: 《[稀土掘金用户隐私协议](#)》
 
@@ -154,7 +173,7 @@ pnpm install
 
 源码按 Desktop / CLI / Web 三端贡献。分支规范与本地启动见 [Contributing Guide](./CONTRIBUTING.md)。
 
-- [Desktop](./CONTRIBUTING.md#desktop) — Electron 桌面端
+- [Desktop](./CONTRIBUTING.md#desktop) — 桌面客户端（Tauri 为默认入口，Electron 旧版保留）
 - [CLI](./CONTRIBUTING.md#cli) — 命令行与本地面板
 - [Web](./CONTRIBUTING.md#web) — 线上看板
 
