@@ -471,21 +471,37 @@ test('auto does not globally resolve to MiniMax', () => {
   assert.notEqual(p.output, 1.2);
 });
 
-test('codex row folds reasoning into output cost only', () => {
+test('codex row bills reasoning at the output rate instead of folding it to zero', () => {
+  // Parser shape: output_tokens already excludes reasoning_output_tokens
+  // (normalizeCodexUsage does `output = max(0, output - reasoning)`).
   const row = makeRow({
     source: 'codex',
     model: 'gpt-5.4',
     input_tokens: 1_000_000,
-    output_tokens: 1_000_000,
+    output_tokens: 500_000,
     reasoning_output_tokens: 500_000,
-    total_tokens: 2_500_000,
+    total_tokens: 2_000_000,
   });
-  const withReasoning = computeRowCost(row);
-  const withoutReasoning = computeRowCost({
-    ...row,
-    reasoning_output_tokens: 0,
+  // gpt-5.4: $2.5 in / $15 out → 2.5 + 7.5 (output) + 7.5 (reasoning) = 17.5
+  assert.equal(roundCostUsd(computeRowCost(row)), 17.5);
+  // Dropping the reasoning tokens must lower the bill by exactly 0.5M × $15.
+  const withoutReasoning = computeRowCost({ ...row, reasoning_output_tokens: 0 });
+  assert.equal(roundCostUsd(withoutReasoning), 10);
+  assert.equal(roundCostUsd(computeRowCost(row) - withoutReasoning), 7.5);
+});
+
+test('every-code row bills reasoning at the output rate', () => {
+  const row = makeRow({
+    source: 'every-code',
+    model: 'gpt-5.4',
+    input_tokens: 1_000_000,
+    output_tokens: 500_000,
+    reasoning_output_tokens: 500_000,
+    total_tokens: 2_000_000,
   });
-  assert.equal(withReasoning, withoutReasoning);
+  assert.equal(roundCostUsd(computeRowCost(row)), 17.5);
+  const withoutReasoning = computeRowCost({ ...row, reasoning_output_tokens: 0 });
+  assert.equal(roundCostUsd(computeRowCost(row) - withoutReasoning), 7.5);
 });
 
 test('cursor row prefers reported_cost_usd over pricing table', () => {
