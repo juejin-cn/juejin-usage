@@ -575,6 +575,177 @@ test('parseCodebuddyIncremental subtracts cached tokens from prompt', async () =
   }
 });
 
+test('parseCodebuddyIncremental counts per-step usage on function_call records', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-cb-steps-'));
+  const prev = process.env.CODEBUDDY_HOME;
+  process.env.CODEBUDDY_HOME = home;
+  try {
+    const projects = join(home, 'projects', 'p1');
+    await mkdir(projects, { recursive: true });
+    const filePath = join(projects, 'sess-steps.jsonl');
+    const ts = Date.parse('2026-12-09T07:30:00.000Z');
+    const line = (
+      seq: number,
+      type: string,
+      role: string | undefined,
+      prompt: number,
+      completion: number,
+      cached: number,
+    ): string =>
+      JSON.stringify({
+        id: `rec-${seq}`,
+        type,
+        role,
+        timestamp: ts + seq * 1_000,
+        sessionId: 'sess-steps',
+        cwd: 'D:\\Project\\alpha',
+        providerData: {
+          conversationRequestId: 'req-1',
+          messageId: `msg-${seq}`,
+          stepSeq: seq,
+          model: 'cb-model',
+          rawUsage: {
+            prompt_tokens: prompt,
+            completion_tokens: completion,
+            prompt_tokens_details: { cached_tokens: cached },
+          },
+        },
+      });
+
+    await writeFile(
+      filePath,
+      [
+        line(1, 'function_call', undefined, 1000, 10, 200),
+        line(2, 'function_call', undefined, 1100, 20, 300),
+        line(3, 'message', 'assistant', 1200, 30, 400),
+      ].join('\n') + '\n',
+    );
+
+    const { result } = await parseCodebuddyIncremental({}, SINCE, {
+      projectFiles: [filePath],
+      defaultModel: 'codebuddy-unknown',
+    });
+
+    // Every step is its own billed call, including the ones without a message.
+    assert.equal(result.eventsParsed, 3);
+    assert.equal(result.buckets.length, 1);
+    const bucket = result.buckets[0]!;
+    // Project comes from the record's own cwd instead of a hardcoded 'unknown'.
+    assert.equal(bucket.project, 'alpha');
+    assert.equal(bucket.model, 'cb-model');
+    assert.equal(bucket.input_tokens, 800 * 3);
+    assert.equal(bucket.cached_input_tokens, 900);
+    assert.equal(bucket.output_tokens, 60);
+    // Three steps, one turn.
+    assert.equal(bucket.conversation_count, 1);
+  } finally {
+    if (prev === undefined) delete process.env.CODEBUDDY_HOME;
+    else process.env.CODEBUDDY_HOME = prev;
+  }
+});
+
+test('parseCodebuddyIncremental dedupes one call written as message and reasoning', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-cb-dedupe-'));
+  const prev = process.env.CODEBUDDY_HOME;
+  process.env.CODEBUDDY_HOME = home;
+  try {
+    const projects = join(home, 'projects', 'p1');
+    await mkdir(projects, { recursive: true });
+    const filePath = join(projects, 'sess-dedupe.jsonl');
+    const ts = Date.parse('2026-12-09T08:00:00.000Z');
+    const line = (id: string, type: string, stepSeq: number, prompt: number): string =>
+      JSON.stringify({
+        id,
+        type,
+        role: type === 'message' ? 'assistant' : undefined,
+        timestamp: ts + stepSeq * 1_000,
+        sessionId: 'sess-dedupe',
+        providerData: {
+          conversationRequestId: 'req-2',
+          messageId: `msg-${id}`,
+          stepSeq,
+          model: 'cb-model',
+          rawUsage: {
+            prompt_tokens: prompt,
+            completion_tokens: 5,
+            prompt_tokens_details: { cached_tokens: 50 },
+          },
+        },
+      });
+
+    await writeFile(
+      filePath,
+      [
+        // Same request, same step, same numbers: one call, three records.
+        line('a', 'reasoning', 5, 500),
+        line('b', 'message', 5, 500),
+        line('c', 'function_call_result', 5, 500),
+        // A different step is a different call.
+        line('d', 'function_call', 6, 600),
+      ].join('\n') + '\n',
+    );
+
+    const { result } = await parseCodebuddyIncremental({}, SINCE, {
+      projectFiles: [filePath],
+      defaultModel: 'codebuddy-unknown',
+    });
+
+    assert.equal(result.eventsParsed, 2);
+    assert.equal(result.buckets.length, 1);
+    const bucket = result.buckets[0]!;
+    assert.equal(bucket.input_tokens, 450 + 550);
+    assert.equal(bucket.cached_input_tokens, 100);
+    assert.equal(bucket.output_tokens, 10);
+  } finally {
+    if (prev === undefined) delete process.env.CODEBUDDY_HOME;
+    else process.env.CODEBUDDY_HOME = prev;
+  }
+});
+
+test('parseCodebuddyIncremental counts separate turns as separate conversations', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-cb-turns-'));
+  const prev = process.env.CODEBUDDY_HOME;
+  process.env.CODEBUDDY_HOME = home;
+  try {
+    const projects = join(home, 'projects', 'p1');
+    await mkdir(projects, { recursive: true });
+    const filePath = join(projects, 'sess-turns.jsonl');
+    const ts = Date.parse('2026-12-09T09:00:00.000Z');
+    const line = (id: string, requestId: string, stepSeq: number): string =>
+      JSON.stringify({
+        id,
+        type: 'function_call',
+        timestamp: ts + stepSeq * 1_000,
+        sessionId: 'sess-turns',
+        providerData: {
+          conversationRequestId: requestId,
+          messageId: `msg-${id}`,
+          stepSeq,
+          model: 'cb-model',
+          rawUsage: { prompt_tokens: 100, completion_tokens: 1 },
+        },
+      });
+
+    await writeFile(
+      filePath,
+      [line('a', 'req-a', 1), line('b', 'req-a', 2), line('c', 'req-b', 3)].join('\n') + '\n',
+    );
+
+    const { result } = await parseCodebuddyIncremental({}, SINCE, {
+      projectFiles: [filePath],
+      defaultModel: 'codebuddy-unknown',
+    });
+
+    const bucket = result.buckets[0]!;
+    assert.equal(result.eventsParsed, 3);
+    assert.equal(bucket.input_tokens, 300);
+    assert.equal(bucket.conversation_count, 2);
+  } finally {
+    if (prev === undefined) delete process.env.CODEBUDDY_HOME;
+    else process.env.CODEBUDDY_HOME = prev;
+  }
+});
+
 test('parseCodebuddyIncremental reads App / extension history messages', async () => {
   const root = await mkdtemp(join(tmpdir(), 'tud-cb-ext-'));
   const messagesDir = join(
