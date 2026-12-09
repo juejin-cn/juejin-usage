@@ -2,8 +2,10 @@
  * CodeBuddy passive reader (source `codebuddy`, collector `codebuddy`).
  *
  * Two channels feed the same source:
- *  1. CLI JSONL — ~/.codebuddy/projects/ (recursive .jsonl), assistant
- *     messages with providerData.rawUsage.
+ *  1. CLI JSONL — ~/.codebuddy/projects/ (recursive .jsonl), records carrying
+ *     providerData.rawUsage. One assistant turn is a chain of steps and every
+ *     step is its own billed call, so usage shows up on `function_call` /
+ *     `reasoning` / `model-usage` records as well as on the final `message`.
  *  2. App / editor extension history — <CodeBuddyExtension>/Data/<userId>/
  *     <host>/<userId>/history/<workspace>/<session>/messages/*.json, assistant
  *     messages carrying extra.lastStep*Tokens. This is what the CodeBuddy
@@ -551,6 +553,25 @@ function normalizeCodebuddyUsage(
   return { ...body, total_tokens: computeTotalTokens(body) };
 }
 
+/**
+ * Record types that carry exactly one model call in the CLI transcript.
+ *
+ * A single assistant turn is a chain of steps and each step is its own billed
+ * call — every tool result re-sends the whole context. Newer CodeBuddy builds
+ * write `providerData.rawUsage` on the step records (`function_call`,
+ * `reasoning`, `model-usage`) and leave the final `message` without it, so
+ * gating on `type === 'message'` silently dropped almost every call.
+ * `function_call_result` is a tool output, not a model call.
+ */
+const CLI_USAGE_TYPES = new Set(['message', 'function_call', 'reasoning', 'model-usage']);
+
+function isCliUsageEntry(entry: Record<string, unknown>): boolean {
+  const type = typeof entry.type === 'string' ? entry.type : '';
+  if (!CLI_USAGE_TYPES.has(type)) return false;
+  // User-role messages never bill; guard against usage on echoed prompts.
+  return type !== 'message' || entry.role === 'assistant';
+}
+
 export interface ParseCodebuddyResult {
   buckets: QueueBucket[];
   eventsParsed: number;
@@ -586,6 +607,8 @@ export async function parseCodebuddyIncremental(
   const bucketState: BucketAccumulator = new Map();
   const fallbackModel = opts?.defaultModel ?? resolveCodebuddyDefaultModel(env);
   const files = opts?.projectFiles ?? resolveCodebuddyProjectFiles(env);
+  /** `session:request` already counted — one conversation per turn, not per step. */
+  const countedTurns = new Set<string>();
 
   let eventsParsed = 0;
   let filesProcessed = 0;
@@ -611,7 +634,7 @@ export async function parseCodebuddyIncremental(
         continue;
       }
 
-      if (entry.type !== 'message' || entry.role !== 'assistant') continue;
+      if (!isCliUsageEntry(entry)) continue;
 
       const provider =
         entry.providerData && typeof entry.providerData === 'object'
@@ -623,37 +646,46 @@ export async function parseCodebuddyIncremental(
           : null;
       if (!rawUsage) continue;
 
+      const delta = normalizeCodebuddyUsage(rawUsage);
+      if (!delta) continue;
+
       const sessionId =
         typeof entry.sessionId === 'string' && entry.sessionId
           ? entry.sessionId
           : basename(filePath, '.jsonl');
-      const tsMs =
-        Number.isFinite(Number(entry.timestamp)) && Number(entry.timestamp) > 0
-          ? Number(entry.timestamp)
+      const requestId =
+        typeof provider?.conversationRequestId === 'string' && provider.conversationRequestId
+          ? provider.conversationRequestId
           : null;
-      const messageId =
+      const stepSeq = typeof provider?.stepSeq === 'number' ? provider.stepSeq : null;
+
+      // One model call can be written more than once — the `message` plus its
+      // `reasoning`, or two `function_call` records of one response — always
+      // with the same request and step. Collapse those, but keep every distinct
+      // step: each one re-sends the context and is billed separately.
+      const dedupeKey =
+        requestId && stepSeq != null ? `${sessionId}:${requestId}:${stepSeq}` : null;
+      const entryKey =
         typeof entry.uuid === 'string' && entry.uuid
           ? entry.uuid
           : typeof entry.id === 'string' && entry.id
             ? entry.id
-            : tsMs != null
-              ? `${sessionId}:${tsMs}`
-              : null;
-      if (!messageId || seenIds.has(messageId)) continue;
+            : null;
+      const seenKey = dedupeKey ?? entryKey;
+      if (!seenKey || seenIds.has(seenKey)) continue;
 
-      const delta = normalizeCodebuddyUsage(rawUsage);
-      if (!delta) {
-        seenIds.add(messageId);
-        continue;
-      }
+      const tsMs =
+        Number.isFinite(Number(entry.timestamp)) && Number(entry.timestamp) > 0
+          ? Number(entry.timestamp)
+          : null;
       if (tsMs == null) {
-        seenIds.add(messageId);
+        seenIds.add(seenKey);
         continue;
       }
 
       const hourStart = toUtcHalfHourStart(new Date(tsMs).toISOString());
       if (!hourStart || new Date(hourStart).getTime() < sinceMs) {
-        seenIds.add(messageId);
+        seenIds.add(seenKey);
         continue;
       }
 
@@ -662,16 +694,22 @@ export async function parseCodebuddyIncremental(
         normalizeModel(entry.model) ??
         fallbackModel;
 
+      // `conversation_count` counts turns: every step of one request is the
+      // same conversation.
+      const turnKey = requestId ? `${sessionId}:${requestId}` : seenKey;
+      const firstStepOfTurn = !countedTurns.has(turnKey);
+      countedTurns.add(turnKey);
+
       accumulateBucket(
         bucketState,
         'codebuddy',
         model,
-        'unknown',
+        projectFromCwd(entry.cwd),
         hourStart,
-        { ...delta, conversation_count: 1 },
+        { ...delta, conversation_count: firstStepOfTurn ? 1 : 0 },
         CODEBUDDY_COLLECTOR,
       );
-      seenIds.add(messageId);
+      seenIds.add(seenKey);
       eventsParsed += 1;
     }
 
