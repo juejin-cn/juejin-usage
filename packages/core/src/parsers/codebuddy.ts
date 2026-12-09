@@ -572,27 +572,6 @@ function isCliUsageEntry(entry: Record<string, unknown>): boolean {
   return type !== 'message' || entry.role === 'assistant';
 }
 
-function stringOrNull(value: unknown): string | null {
-  return typeof value === 'string' && value ? value : null;
-}
-
-function numberOrNull(value: unknown): number | null {
-  if (value == null) return null;
-  const n = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(n) ? n : null;
-}
-
-/** Token signature of one model call, used to detect duplicated records. */
-function usageSignature(t: Omit<TokenTotals, 'conversation_count'>): string {
-  return [
-    t.input_tokens,
-    t.output_tokens,
-    t.cached_input_tokens,
-    t.cache_creation_input_tokens,
-    t.reasoning_output_tokens,
-  ].join('/');
-}
-
 export interface ParseCodebuddyResult {
   buckets: QueueBucket[];
   eventsParsed: number;
@@ -674,17 +653,18 @@ export async function parseCodebuddyIncremental(
         typeof entry.sessionId === 'string' && entry.sessionId
           ? entry.sessionId
           : basename(filePath, '.jsonl');
-      const requestId = stringOrNull(provider?.conversationRequestId);
-      const stepSeq = numberOrNull(provider?.stepSeq);
+      const requestId =
+        typeof provider?.conversationRequestId === 'string' && provider.conversationRequestId
+          ? provider.conversationRequestId
+          : null;
+      const stepSeq = typeof provider?.stepSeq === 'number' ? provider.stepSeq : null;
 
       // One model call can be written more than once — the `message` plus its
       // `reasoning`, or two `function_call` records of one response — always
-      // with the same request, step and numbers. Collapse those, but keep every
-      // distinct step: each one re-sends the context and is billed separately.
+      // with the same request and step. Collapse those, but keep every distinct
+      // step: each one re-sends the context and is billed separately.
       const dedupeKey =
-        requestId && stepSeq != null
-          ? `${sessionId}:${requestId}:${stepSeq}:${usageSignature(delta)}`
-          : null;
+        requestId && stepSeq != null ? `${sessionId}:${requestId}:${stepSeq}` : null;
       const entryKey =
         typeof entry.uuid === 'string' && entry.uuid
           ? entry.uuid
