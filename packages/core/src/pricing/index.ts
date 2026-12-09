@@ -446,10 +446,10 @@ export function computeRowCost(row: QueueBucket): number {
   }
 
   const pricing = getModelPricing(row.model, { source: row.source });
-  const reasoningIncludedInOutput = row.source === 'codex' || row.source === 'every-code';
-  const reasoningCost = reasoningIncludedInOutput
-    ? 0
-    : (row.reasoning_output_tokens || 0) * pricing.output;
+  // `output_tokens` and `reasoning_output_tokens` are mutually exclusive in every
+  // parser bucket (codex / every-code already subtract reasoning from output), so
+  // reasoning is billed separately at the output rate, matching OpenAI.
+  const reasoningCost = (row.reasoning_output_tokens || 0) * pricing.output;
 
   return (
     ((row.input_tokens || 0) * pricing.input +
