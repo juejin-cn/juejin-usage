@@ -458,6 +458,8 @@ export interface CursorsFile {
     extSeenIds?: string[];
     /** mtimeMs per extension history message file, so unchanged files are skipped. Capped at 20k entries, oldest-modified dropped first. */
     extFileMtimes?: Record<string, number>;
+    /** One-shot marker: per-step CLI billing has been applied (and history rescanned). */
+    stepUsage?: boolean;
   };
   workbuddy?: {
     seenIds?: string[];

@@ -2,8 +2,10 @@
  * CodeBuddy passive reader (source `codebuddy`, collector `codebuddy`).
  *
  * Two channels feed the same source:
- *  1. CLI JSONL — ~/.codebuddy/projects/ (recursive .jsonl), assistant
- *     messages with providerData.rawUsage.
+ *  1. CLI JSONL — ~/.codebuddy/projects/ (recursive .jsonl), records carrying
+ *     providerData.rawUsage. One assistant turn is a chain of steps and every
+ *     step re-sends the whole context, so usage also lands on `function_call` /
+ *     `reasoning` / `model-usage` records, not only on the final `message`.
  *  2. App / editor extension history — <CodeBuddyExtension>/Data/<userId>/
  *     <host>/<userId>/history/<workspace>/<session>/messages/*.json, assistant
  *     messages carrying extra.lastStep*Tokens. This is what the CodeBuddy
@@ -41,6 +43,7 @@ type CodebuddyExtCursors = CursorsFile & {
     fileOffsets?: Record<string, { size: number; mtimeMs: number; ino: number }>;
     extSeenIds?: string[];
     extFileMtimes?: Record<string, number>;
+    stepUsage?: boolean;
   };
 };
 
@@ -551,12 +554,40 @@ function normalizeCodebuddyUsage(
   return { ...body, total_tokens: computeTotalTokens(body) };
 }
 
+/**
+ * CLI record types that each carry one model call.
+ *
+ * Before 11-27 CodeBuddy wrote the whole turn's cumulative usage on the final
+ * assistant `message`. Newer builds bill every step separately and attach
+ * `providerData.rawUsage` to the step records (`function_call`, `reasoning`,
+ * `model-usage`) as well, leaving `message` with only the last step — gating on
+ * `type === 'message'` therefore under-reported a turn by roughly 7x.
+ * `function_call_result` is tool output, not a model call.
+ */
+const CLI_USAGE_TYPES = new Set(['message', 'function_call', 'reasoning', 'model-usage']);
+
+function isCliUsageEntry(entry: Record<string, unknown>): boolean {
+  const type = typeof entry.type === 'string' ? entry.type : '';
+  if (!CLI_USAGE_TYPES.has(type)) return false;
+  // User-role messages never bill; guard against usage echoed onto prompts.
+  return type !== 'message' || entry.role === 'assistant';
+}
+
+/** Number (or numeric string) field; anything else is `null`. */
+function toFiniteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 export interface ParseCodebuddyResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
   skipped?: boolean;
   error?: string;
+  /** Both channels were re-read from scratch; `buckets` is a full snapshot. */
+  fullRescan?: boolean;
 }
 
 export async function parseCodebuddyIncremental(
@@ -572,6 +603,12 @@ export async function parseCodebuddyIncremental(
     sessionCwds?: Map<string, string>;
     /** Seam for tests: workspace md5 → cwd (plugin history folder name). */
     workspaceCwds?: Map<string, string>;
+    /**
+     * Set by sync for the one-shot step-usage migration: drop every dedup and
+     * offset slot so both channels re-read the whole collect window and the
+     * returned buckets are a complete snapshot of it.
+     */
+    fullRescan?: boolean;
   },
 ): Promise<{ result: ParseCodebuddyResult; cursors: CursorsFile }> {
   const env = opts?.env ?? process.env;
@@ -581,11 +618,27 @@ export async function parseCodebuddyIncremental(
   if (!ext.codebuddy.fileOffsets) ext.codebuddy.fileOffsets = {};
   if (!ext.codebuddy.extSeenIds) ext.codebuddy.extSeenIds = [];
   if (!ext.codebuddy.extFileMtimes) ext.codebuddy.extFileMtimes = {};
+
+  const fullRescan = opts?.fullRescan === true;
+  if (fullRescan) {
+    // Both channels must replay: sync zeroes every stale row after a full
+    // rescan, so a channel left on its old offsets would have its history
+    // dropped instead of refreshed.
+    ext.codebuddy.seenIds = [];
+    ext.codebuddy.fileOffsets = {};
+    ext.codebuddy.extSeenIds = [];
+    ext.codebuddy.extFileMtimes = {};
+  }
+
   const seenIds = new Set(ext.codebuddy.seenIds ?? []);
   const fileOffsets = ext.codebuddy.fileOffsets;
   const bucketState: BucketAccumulator = new Map();
   const fallbackModel = opts?.defaultModel ?? resolveCodebuddyDefaultModel(env);
   const files = opts?.projectFiles ?? resolveCodebuddyProjectFiles(env);
+  /** `session:request` already counted — one conversation per turn, not per step. */
+  const countedTurns = new Set<string>();
+  /** Last cwd seen per session, for step records that omit it. */
+  const sessionCwds = new Map<string, string>();
 
   let eventsParsed = 0;
   let filesProcessed = 0;
@@ -611,7 +664,7 @@ export async function parseCodebuddyIncremental(
         continue;
       }
 
-      if (entry.type !== 'message' || entry.role !== 'assistant') continue;
+      if (!isCliUsageEntry(entry)) continue;
 
       const provider =
         entry.providerData && typeof entry.providerData === 'object'
@@ -623,37 +676,41 @@ export async function parseCodebuddyIncremental(
           : null;
       if (!rawUsage) continue;
 
-      const sessionId =
-        typeof entry.sessionId === 'string' && entry.sessionId
-          ? entry.sessionId
-          : basename(filePath, '.jsonl');
-      const tsMs =
-        Number.isFinite(Number(entry.timestamp)) && Number(entry.timestamp) > 0
-          ? Number(entry.timestamp)
-          : null;
-      const messageId =
-        typeof entry.uuid === 'string' && entry.uuid
-          ? entry.uuid
-          : typeof entry.id === 'string' && entry.id
-            ? entry.id
-            : tsMs != null
-              ? `${sessionId}:${tsMs}`
-              : null;
-      if (!messageId || seenIds.has(messageId)) continue;
-
       const delta = normalizeCodebuddyUsage(rawUsage);
-      if (!delta) {
-        seenIds.add(messageId);
-        continue;
-      }
-      if (tsMs == null) {
-        seenIds.add(messageId);
-        continue;
-      }
+      if (!delta) continue;
+
+      const sessionId =
+        (typeof entry.sessionId === 'string' && entry.sessionId) ||
+        (typeof provider?.sessionId === 'string' && provider.sessionId) ||
+        basename(filePath, '.jsonl');
+      const tsMs =
+        toFiniteNumber(entry.timestamp) ??
+        toFiniteNumber(provider?.timestamp) ??
+        null;
+      if (tsMs == null || tsMs <= 0) continue;
+
+      const requestId =
+        (typeof provider?.conversationRequestId === 'string' && provider.conversationRequestId) ||
+        (typeof entry.conversationRequestId === 'string' && entry.conversationRequestId) ||
+        null;
+      const stepSeq = toFiniteNumber(provider?.stepSeq ?? entry.stepSeq);
+
+      // One model call is written several times — the `message` plus its
+      // `reasoning`, or two `function_call` records of one response — always
+      // with the same request and step. Collapse those, but keep each distinct
+      // step: every step re-sends the context and is billed separately.
+      const dedupeKey =
+        requestId && stepSeq != null ? `${sessionId}:${requestId}:${stepSeq}` : null;
+      const entryKey =
+        (typeof entry.uuid === 'string' && entry.uuid) ||
+        (typeof entry.id === 'string' && entry.id) ||
+        `${sessionId}:${tsMs}`;
+      const seenKey = dedupeKey ?? entryKey;
+      if (seenIds.has(seenKey)) continue;
 
       const hourStart = toUtcHalfHourStart(new Date(tsMs).toISOString());
       if (!hourStart || new Date(hourStart).getTime() < sinceMs) {
-        seenIds.add(messageId);
+        seenIds.add(seenKey);
         continue;
       }
 
@@ -662,16 +719,28 @@ export async function parseCodebuddyIncremental(
         normalizeModel(entry.model) ??
         fallbackModel;
 
+      // Step records do not always repeat `cwd`; keep the session's last one
+      // so a turn does not split across projects.
+      if (typeof entry.cwd === 'string' && entry.cwd.trim()) {
+        sessionCwds.set(sessionId, entry.cwd.trim());
+      }
+
+      // `conversation_count` counts turns: every step of one request is the
+      // same conversation.
+      const turnKey = requestId ? `${sessionId}:${requestId}` : seenKey;
+      const firstStepOfTurn = !countedTurns.has(turnKey);
+      countedTurns.add(turnKey);
+
       accumulateBucket(
         bucketState,
         'codebuddy',
         model,
-        'unknown',
+        projectFromCwd(sessionCwds.get(sessionId)),
         hourStart,
-        { ...delta, conversation_count: 1 },
+        { ...delta, conversation_count: firstStepOfTurn ? 1 : 0 },
         CODEBUDDY_COLLECTOR,
       );
-      seenIds.add(messageId);
+      seenIds.add(seenKey);
       eventsParsed += 1;
     }
 
@@ -684,7 +753,9 @@ export async function parseCodebuddyIncremental(
     filesProcessed += 1;
   }
 
-  ext.codebuddy.seenIds = Array.from(seenIds).slice(-10_000);
+  // Step-level billing put ~8x more records in these files than one-per-turn
+  // did, so the dedup window matches the other parsers instead of 10k.
+  ext.codebuddy.seenIds = Array.from(seenIds).slice(-50_000);
 
   // Channel 2 — App / editor extension history. Where the desktop app and the
   // VSCode / Cursor plugin actually record usage.
@@ -790,6 +861,7 @@ export async function parseCodebuddyIncremental(
       buckets: bucketsFromState(bucketState, 'codebuddy'),
       eventsParsed: eventsParsed + extEventsParsed,
       filesProcessed: filesProcessed + extFilesProcessed,
+      ...(fullRescan ? { fullRescan: true } : {}),
     },
     cursors,
   };
