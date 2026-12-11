@@ -62,7 +62,8 @@ export function DashboardOverviewCard({
   showLocalMetrics = false,
   belowMetrics,
 }: DashboardOverviewCardProps) {
-  const tauriDesktop = Boolean(getTauriDesktopBridge());
+  const desktopBridge = getTauriDesktopBridge();
+  const isWindowsDesktop = desktopBridge?.platform === 'win32';
   const metricTrendValues = useMemo(
     () => buildUsageMetricTrendValues(metricTrendRows),
     [metricTrendRows],
@@ -162,7 +163,8 @@ export function DashboardOverviewCard({
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)_3.25rem] items-end gap-1.5 lg:grid-cols-[minmax(0,1fr)_4.5rem] lg:gap-2">
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <NestedAnimatedValue
+                  <OverviewMetricValue
+                    animated={!isWindowsDesktop}
                     currency={metric.id === 'cost'}
                     exactFormat={metric.exactFormat}
                     label={metric.label}
@@ -196,7 +198,7 @@ export function DashboardOverviewCard({
       <Card className="mt-4 rounded-2xl [contain:layout_style]">
         <Card.Content>
           <MemoHeatmapSection days={heatmapDays} modelRows={modelRows}
-            onSelectDate={onSelectDate} selectedDate={selectedDate} hidePlatformFilter={tauriDesktop} />
+            onSelectDate={onSelectDate} selectedDate={selectedDate} hidePlatformFilter={Boolean(desktopBridge)} />
         </Card.Content>
       </Card>
     </section>
@@ -332,12 +334,14 @@ function HeatmapSection({
   );
 }
 
-function NestedAnimatedValue({
+function OverviewMetricValue({
+  animated,
   currency,
   exactFormat,
   label,
   value,
 }: {
+  animated: boolean;
   currency: boolean;
   exactFormat: (value: number) => string;
   label: string;
@@ -347,22 +351,35 @@ function NestedAnimatedValue({
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    if (!animated) return;
     const frame = requestAnimationFrame(() => setReady(true));
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [animated]);
+
+  const exactValue = exactFormat(value);
+  const displayProps = {
+    'aria-label': `${label} ${exactValue}`,
+    'data-slot': 'metric-value',
+    className: 'block min-w-0 truncate font-[family-name:var(--font-dashboard-din)] text-[20px]/5 font-bold tracking-tight text-foreground tabular-nums',
+    title: exactValue,
+  };
+  const finiteValue = Number.isFinite(value) ? value : 0;
+
+  // Windows WebView2 can show overlapping glyphs in the digit animation.
+  if (!animated) {
+    const formatter = currency ? currencyFormatter : tokenFormatter;
+    return <span {...displayProps}>{formatter.format(finiteValue)}</span>;
+  }
 
   return (
     <NumberFlow
-      aria-label={`${label} ${exactFormat(value)}`}
-      data-slot="metric-value"
-      className="block min-w-0 truncate font-[family-name:var(--font-dashboard-din)] text-[20px]/5 font-bold tracking-tight text-foreground tabular-nums"
+      {...displayProps}
       format={currency ? CURRENCY_FORMAT : TOKEN_FORMAT}
       locales="en-US"
-      title={exactFormat(value)}
       transformTiming={METRIC_TIMING}
       spinTiming={METRIC_TIMING}
       willChange
-      value={Number.isFinite(value) && (ready || !canAnimate) ? value : 0}
+      value={ready || !canAnimate ? finiteValue : 0}
     />
   );
 }
@@ -376,6 +393,8 @@ const TOKEN_FORMAT: Format = {
   maximumFractionDigits: 1,
   notation: 'compact',
 };
+const currencyFormatter = new Intl.NumberFormat('en-US', CURRENCY_FORMAT);
+const tokenFormatter = new Intl.NumberFormat('en-US', TOKEN_FORMAT);
 const METRIC_TIMING = { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
 
 function MetricTrend({
