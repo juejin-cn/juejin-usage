@@ -1,9 +1,14 @@
 import { execFile } from 'node:child_process';
 import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import {
+  CHROMIUM_OSCRYPT_WIN_KEY_LENGTH,
+  ChromiumOsCryptError,
+  decryptChromiumWindowsV10Aes256Gcm,
+  loadWindowsOsCryptKeyFromLocalState as loadChromiumOsCryptKey,
+} from './chromium-os-crypt.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -20,10 +25,8 @@ const V10_PREFIX = 'v10';
 const V11_PREFIX = 'v11';
 const LINUX_BASIC_PASSWORD = 'peanuts';
 const LINUX_OSCRYPT_V2_SCHEMA = 'chrome_libsecret_os_crypt_password_v2';
-const WIN_KEY_LENGTH = 32;
+const WIN_KEY_LENGTH = CHROMIUM_OSCRYPT_WIN_KEY_LENGTH;
 const WIN_NONCE_LENGTH = 12;
-const WIN_TAG_LENGTH = 16;
-const DPAPI_PREFIX = 'DPAPI';
 
 export type CursorSafeStorageErrorKind =
   | 'unsupported-platform'
@@ -254,32 +257,13 @@ export function decryptCursorV10Ciphertext(ciphertext: Buffer, keychainPassword:
 
 /** Chromium Windows OSCrypt: `v10` + AES-256-GCM (nonce 12 + ciphertext + tag 16). */
 export function decryptCursorWindowsAes256Gcm(ciphertext: Buffer, key32: Buffer): string {
-  if (cipherPrefix(ciphertext) !== 'v10') {
-    throw new CursorSafeStorageError('malformed', 'Unsupported Cursor Windows storage format');
-  }
-  if (key32.length !== WIN_KEY_LENGTH) {
-    throw new CursorSafeStorageError('malformed', 'Windows OSCrypt key must be 32 bytes');
-  }
-  if (ciphertext.length < V10_PREFIX.length + WIN_NONCE_LENGTH + WIN_TAG_LENGTH) {
-    throw new CursorSafeStorageError('malformed', 'Cursor Windows ciphertext is truncated');
-  }
-  const nonce = ciphertext.subarray(V10_PREFIX.length, V10_PREFIX.length + WIN_NONCE_LENGTH);
-  const tag = ciphertext.subarray(ciphertext.length - WIN_TAG_LENGTH);
-  const body = ciphertext.subarray(
-    V10_PREFIX.length + WIN_NONCE_LENGTH,
-    ciphertext.length - WIN_TAG_LENGTH,
-  );
   try {
-    const decipher = createDecipheriv('aes-256-gcm', key32, nonce);
-    decipher.setAuthTag(tag);
-    const plain = Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
-    if (!plain.trim()) throw new Error('empty plaintext');
-    return plain;
+    return decryptChromiumWindowsV10Aes256Gcm(ciphertext, key32, 'Cursor');
   } catch (error) {
-    throw new CursorSafeStorageError(
-      'decrypt-failed',
-      error instanceof Error ? error.message : 'Unable to decrypt Cursor Windows access token',
-    );
+    if (error instanceof ChromiumOsCryptError) {
+      throw new CursorSafeStorageError(error.kind, error.message);
+    }
+    throw error;
   }
 }
 
@@ -343,65 +327,18 @@ async function readMacKeychainPassword(): Promise<string> {
   return password;
 }
 
-async function dpapiUnprotectBuffer(blob: Buffer): Promise<Buffer> {
-  const b64 = blob.toString('base64');
-  // Embed only base64 so the PowerShell snippet stays free of binary injection.
-  const script = [
-    "$ErrorActionPreference='Stop'",
-    'Add-Type -AssemblyName System.Security',
-    `$bytes=[Convert]::FromBase64String('${b64}')`,
-    '$dec=[System.Security.Cryptography.ProtectedData]::Unprotect($bytes,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser)',
-    '[Convert]::ToBase64String($dec)',
-  ].join(';');
-  const { stdout } = await execFileAsync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', script],
-    { encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024, windowsHide: true },
-  );
-  const out = stdout.replace(/\r?\n/g, '').trim();
-  if (!out) throw new Error('DPAPI returned empty key');
-  return Buffer.from(out, 'base64');
-}
-
 export async function loadWindowsOsCryptKeyFromLocalState(
   localStatePath: string,
-  unprotect: (blob: Buffer) => Promise<Buffer> = dpapiUnprotectBuffer,
+  unprotect?: (blob: Buffer) => Promise<Buffer>,
 ): Promise<Buffer> {
-  let raw: string;
   try {
-    raw = await readFile(localStatePath, 'utf8');
-  } catch {
-    throw new CursorSafeStorageError(
-      'decrypt-failed',
-      '找不到 Cursor Local State，请先打开一次 Cursor',
-    );
+    return await loadChromiumOsCryptKey(localStatePath, { appLabel: 'Cursor', unprotect });
+  } catch (error) {
+    if (error instanceof ChromiumOsCryptError) {
+      throw new CursorSafeStorageError(error.kind, error.message);
+    }
+    throw error;
   }
-  let parsed: { os_crypt?: { encrypted_key?: unknown } };
-  try {
-    parsed = JSON.parse(raw) as { os_crypt?: { encrypted_key?: unknown } };
-  } catch {
-    throw new CursorSafeStorageError('malformed', 'Cursor Local State 不是有效 JSON');
-  }
-  const encKeyB64 = parsed.os_crypt?.encrypted_key;
-  if (typeof encKeyB64 !== 'string' || !encKeyB64) {
-    throw new CursorSafeStorageError(
-      'decrypt-failed',
-      'Cursor Local State 缺少加密密钥，请打开一次 Cursor 后重试',
-    );
-  }
-  const encKey = Buffer.from(encKeyB64, 'base64');
-  if (encKey.subarray(0, DPAPI_PREFIX.length).toString('latin1') !== DPAPI_PREFIX) {
-    throw new CursorSafeStorageError(
-      'unsupported-platform',
-      'Cursor 启用了无法在本机解密的 App-Bound 加密',
-    );
-  }
-  const key = await unprotect(encKey.subarray(DPAPI_PREFIX.length));
-  if (key.length !== WIN_KEY_LENGTH) {
-    key.fill(0);
-    throw new CursorSafeStorageError('decrypt-failed', WINDOWS_DECRYPT_FAILED);
-  }
-  return key;
 }
 
 async function secretToolLookup(attrs: string[]): Promise<string> {
