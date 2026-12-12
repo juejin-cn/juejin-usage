@@ -112,3 +112,75 @@ test('mapAntigravityModels keeps only Gemini models and deduplicates reasoning e
   );
   assert.equal(Math.round(limits[1]!.usedPercent), 55);
 });
+
+test('mapAntigravityModels parses RetrieveUserQuotaSummary groups and buckets in order', () => {
+  const payload = {
+    response: {
+      groups: [
+        {
+          displayName: 'Gemini Models',
+          buckets: [
+            {
+              bucketId: 'gemini-weekly',
+              displayName: 'Weekly Limit Remaining',
+              window: 'weekly',
+              remainingFraction: 0.063796185,
+              resetTime: '2026-12-13T02:56:46Z',
+            },
+            {
+              bucketId: 'gemini-5h',
+              displayName: 'Five Hour Limit Remaining',
+              window: '5h',
+              remainingFraction: 1,
+              resetTime: '2026-12-10T06:14:33Z',
+            },
+          ],
+        },
+        {
+          displayName: 'Claude and GPT models',
+          buckets: [
+            {
+              bucketId: '3p-weekly',
+              displayName: 'Weekly Limit Remaining',
+              window: 'weekly',
+              remainingFraction: 1,
+            },
+            {
+              bucketId: '3p-5h',
+              displayName: 'Five Hour Limit Remaining',
+              window: '5h',
+              // Omitted remainingFraction represents 0% left in protobuf3 JSON.
+              resetTime: '2026-12-10T07:00:00Z',
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  const limits = mapAntigravityModels(payload);
+  assert.deepEqual(
+    limits.map((l) => ({
+      id: l.id,
+      label: l.label,
+      remaining: Math.round(100 - l.usedPercent),
+      hasReset: l.resetsAt !== null,
+    })),
+    [
+      { id: 'gemini-weekly', label: 'Gemini · 7d', remaining: 6, hasReset: true },
+      { id: 'gemini-5h', label: 'Gemini · 5h', remaining: 100, hasReset: true },
+      { id: '3p-weekly', label: 'Claude/GPT · 7d', remaining: 100, hasReset: false },
+      { id: '3p-5h', label: 'Claude/GPT · 5h', remaining: 0, hasReset: true },
+    ],
+  );
+});
+
+test('mapAntigravityModels does not scale percentage fields <= 1 as fractions', () => {
+  const limits = mapAntigravityModels({
+    quotaGroups: [
+      { id: 'gemini', displayName: 'Gemini', remainingPercentage: 1, resetTime: '2026-12-13T02:56:46Z' },
+    ],
+  });
+  assert.equal(limits.length, 1);
+  assert.equal(limits[0]?.usedPercent, 99);
+});

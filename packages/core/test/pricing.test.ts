@@ -124,10 +124,10 @@ test('deepseek-v4.1-flash-1017 resolves the official Flash price instead of the 
 
 test('qwen3.8-flash resolves current global and China-region prices', () => {
   const global = getModelPricing('alibaba/qwen3.8-flash');
-  assert.equal(global.input, 0.15);
-  assert.equal(global.output, 0.47);
-  assert.equal(global.cache_read, 0.016);
-  assert.equal(global.cache_write, 0.2);
+  assert.equal(global.input, 0.113);
+  assert.equal(global.output, 0.382);
+  assert.equal(global.cache_read, 0.014);
+  assert.equal(global.cache_write, 0.177);
 
   const china = getModelPricing('alibaba-cn/qwen3.8-flash');
   assert.equal(china.input, 0.11875);
@@ -326,7 +326,7 @@ test('November models resolve short and provider-prefixed names with their cache
 
 test('December sync models resolve their official bundled prices', () => {
   const added = [
-    { model: 'alibaba/qwen4-max', input: 1.5, output: 4.5, cache_read: 0.075, cache_write: 1.875 },
+    { model: 'alibaba/qwen4-max', input: 1.413, output: 4.24, cache_read: 0.071, cache_write: 1.767 },
     { model: 'openai/gpt-6.2-sol-healthcare', input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
     { model: 'stepfun/step-5', input: 1.05043, output: 3.00124, cache_read: 0.10504 },
     { model: 'volcengine/doubao-seed-2-1-pro-260915', input: 0.8983, output: 4.49149, cache_read: 0.17966 },
@@ -350,6 +350,26 @@ test('December sync models resolve their official bundled prices', () => {
   assert.equal(pro.input, 0.75);
   assert.equal(pro.output, 3.75);
   assert.equal(pro.cache_read, 0.075);
+});
+
+test('December 7 sync adds Qwen4 35B A3B global and China-region prices', () => {
+  const added = [
+    { model: 'alibaba/qwen4-35b-a3b', input: 0.06, output: 0.36, cache_read: 0.003, cache_write: 0.075 },
+    {
+      model: 'alibaba-cn/qwen4-35b-a3b',
+      input: 0.059939,
+      output: 0.359633,
+      cache_read: 0.002997,
+      cache_write: 0.074923,
+    },
+  ];
+  for (const entry of added) {
+    const rates = getModelPricing(entry.model);
+    assert.equal(rates.input, entry.input, entry.model);
+    assert.equal(rates.output, entry.output, entry.model);
+    assert.equal(rates.cache_read, entry.cache_read, entry.model);
+    assert.equal(rates.cache_write, entry.cache_write, entry.model);
+  }
 });
 
 test('free 0.00 entries are the known-free set, and cost computes as zero', () => {
