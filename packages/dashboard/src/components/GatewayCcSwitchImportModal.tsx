@@ -124,19 +124,21 @@ export function GatewayCcSwitchImportModal({ onClose, onImported }: {
                 {list.found ? '未找到可导入的 API 密钥供应商。' : '未找到本机 CC Switch 配置。'}
               </p>
             ) : list ? (
-              <ul className="grid gap-1" aria-label="CC Switch 供应商">
+              <ul className="-mx-3 grid gap-1" aria-label="CC Switch 供应商">
                 {list.providers.map(provider => (
                   <li key={provider.id} className="min-w-0">
                     <Checkbox className="w-full" isSelected={provider.imported || selected.has(provider.id)} isDisabled={importing || provider.imported || (allSelected && !selected.has(provider.id))} onChange={checked => setChecked(provider.id, checked)}>
-                      <Checkbox.Content className="flex min-h-14 w-full items-center gap-3 rounded-lg py-2 pe-3 hover:bg-default">
-                        <Checkbox.Control className="shrink-0"><Checkbox.Indicator /></Checkbox.Control>
-                        <span className="grid min-w-0 flex-1 gap-0.5">
-                          <span className="truncate text-sm font-medium">{provider.name}</span>
-                          <span className="truncate text-xs text-muted">{APP_LABELS[provider.appType] ?? provider.appType} · {provider.baseUrl}</span>
-                          {rowErrors.has(provider.id) ? <span role="alert" className="text-xs text-danger">{routerErrorMessage(rowErrors.get(provider.id)!)}</span> : null}
-                        </span>
-                        {provider.imported ? <span className="shrink-0 text-xs text-muted">已导入</span> : null}
-                      </Checkbox.Content>
+                      <span className="block w-full rounded-lg transition-colors hover:bg-default has-[:focus-visible]:bg-default">
+                        <Checkbox.Content className="flex min-h-14 w-full items-start gap-3 rounded-lg px-3 py-2">
+                          <Checkbox.Control className="mt-0.5 shrink-0"><Checkbox.Indicator /></Checkbox.Control>
+                          <span className="grid min-w-0 flex-1 gap-0.5">
+                            <span className="truncate text-sm font-medium">{provider.name}</span>
+                            <span className="truncate text-xs text-muted">{APP_LABELS[provider.appType] ?? provider.appType} · {provider.baseUrl}</span>
+                            {rowErrors.has(provider.id) ? <span role="alert" className="text-xs text-danger">{routerErrorMessage(rowErrors.get(provider.id)!)}</span> : null}
+                          </span>
+                          {provider.imported ? <span className="shrink-0 self-center text-xs text-muted">已导入</span> : null}
+                        </Checkbox.Content>
+                      </span>
                     </Checkbox>
                   </li>
                 ))}
