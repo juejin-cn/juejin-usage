@@ -535,8 +535,161 @@ export async function syncQwen(dataDir: string, config: TudConfig, opts?: SyncSo
   return syncSourceBuckets(dataDir, config, 'qwen', parseQwenIncremental, { sharedCursors: opts?.sharedCursors });
 }
 
+function codebuddyRowsNeedStepMigration(rows: QueueBucket[], collectSince: string): boolean {
+  const sinceMs = new Date(collectSince).getTime();
+  return rows.some(
+    (row) =>
+      row.source === 'codebuddy' &&
+      // The pre-fix CLI channel hardcoded `unknown`; extension-channel rows
+      // already had real project names and do not need a replay.
+      row.project === 'unknown' &&
+      (row.total_tokens > 0 || row.conversation_count > 0) &&
+      new Date(row.hour_start).getTime() >= sinceMs,
+  );
+}
+
+/**
+ * CodeBuddy sync carries a one-shot migration for the per-step usage format.
+ *
+ * Before the fix the CLI channel only read the final assistant `message`, so
+ * every turn recorded a fraction of its steps and already-advanced file
+ * offsets would keep the history under-counted forever. On the first round
+ * after upgrading, legacy CLI rows (`unknown` project) in the collect window
+ * trigger a full rescan: both channels replay from byte 0, the queue is
+ * replaced by that snapshot, and stale rows are zeroed so nothing is counted
+ * twice.
+ */
 export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
-  return syncSourceBuckets(dataDir, config, 'codebuddy', parseCodebuddyIncremental, { sharedCursors: opts?.sharedCursors });
+  const collectSince = resolveLocalCollectSince(config);
+  const shared = opts?.sharedCursors;
+  let cursors = shared ?? (await loadCursors(dataDir));
+  const statefulBefore = statefulCursorSlots(cursors);
+  const cbExt = cursors as CursorsFile & {
+    codebuddy?: { stepUsage?: boolean };
+  };
+  let cursorMarkerJustSet = false;
+  let fullRescan = false;
+  if (cbExt.codebuddy?.stepUsage !== true) {
+    const existingRows = await loadRecentBuckets(dataDir, collectSince);
+    fullRescan = codebuddyRowsNeedStepMigration(existingRows, collectSince);
+    if (!fullRescan) {
+      if (!cbExt.codebuddy) cbExt.codebuddy = { seenIds: [], fileOffsets: {} };
+      cbExt.codebuddy.stepUsage = true;
+      cursorMarkerJustSet = true;
+    }
+  }
+
+  const { result, cursors: nextCursors } = await parseCodebuddyIncremental(cursors, collectSince, {
+    fullRescan,
+  });
+  cursors = nextCursors;
+
+  if (result.skipped) {
+    if (!shared) await saveCursors(dataDir, cursors);
+    return {
+      source: 'codebuddy',
+      eventsParsed: result.eventsParsed,
+      filesProcessed: result.filesProcessed,
+      bucketsWritten: 0,
+      writtenBuckets: [],
+      skipped: true,
+      error: result.error,
+    };
+  }
+
+  if (result.buckets.length === 0) {
+    // Nothing to replay: mark the migration done so later rounds stay
+    // incremental instead of rescanning the same empty window every time.
+    if (cbExt.codebuddy) cbExt.codebuddy.stepUsage = true;
+    if (!shared) await saveCursors(dataDir, cursors);
+    await setLastSyncAt(dataDir, config);
+    return {
+      source: 'codebuddy',
+      eventsParsed: result.eventsParsed,
+      filesProcessed: result.filesProcessed,
+      bucketsWritten: 0,
+      writtenBuckets: [],
+    };
+  }
+
+  const touchedMonths = Array.from(
+    new Set(result.buckets.map((bucket) => monthFromHourStart(bucket.hour_start))),
+  );
+  const existing = await loadBucketsForRange(dataDir, collectSince, touchedMonths);
+  const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
+
+  const snapshot = result.fullRescan === true || parsedFullRescan(statefulBefore, cursors);
+
+  const toAppend: QueueBucket[] = [];
+  const working = new Map(existingMap);
+  for (const delta of result.buckets) {
+    const key = bucketKey(delta);
+    const prev = working.get(key);
+    working.set(key, snapshot ? delta : prev ? mergeBuckets(prev, delta) : delta);
+  }
+  const touched = new Set(result.buckets.map((bucket) => unknownAlignGroupKey(bucket)));
+  const candidates = Array.from(working.values()).filter(
+    (row) => row.source === 'codebuddy' && touched.has(unknownAlignGroupKey(row)),
+  );
+  const aligned = alignUnknownIntoDominant(candidates, {
+    retractUnknown: true,
+    contextBuckets: Array.from(working.values()),
+  });
+  for (const bucket of aligned) {
+    const key = bucketKey(bucket);
+    const prev = existingMap.get(key);
+    if (!prev || bucketChanged(prev, bucket)) {
+      toAppend.push(bucket);
+      existingMap.set(key, bucket);
+    }
+  }
+
+  // Retract pre-migration rows: the full rescan re-derives every event from
+  // both channels, so keys it no longer emits (old `unknown` projects,
+  // single-step turn totals) must not keep counting.
+  if (result.fullRescan === true) {
+    const freshKeys = new Set(result.buckets.map((bucket) => bucketKey(bucket)));
+    for (const row of existing) {
+      if (row.source !== 'codebuddy') continue;
+      const key = bucketKey(row);
+      if (freshKeys.has(key)) continue;
+      const zeroed: QueueBucket = {
+        ...row,
+        input_tokens: 0,
+        output_tokens: 0,
+        cached_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+        reasoning_output_tokens: 0,
+        total_tokens: 0,
+        conversation_count: 0,
+      };
+      const prev = existingMap.get(key);
+      if (!prev || bucketChanged(prev, zeroed)) {
+        toAppend.push(zeroed);
+        existingMap.set(key, zeroed);
+      }
+    }
+  }
+
+  if (toAppend.length > 0) {
+    await appendBuckets(dataDir, toAppend);
+  }
+  // Mark the one-shot migration complete only after the snapshot is on disk,
+  // so the marker and the fresh offsets persist together: a crash before the
+  // append retries the rescan instead of freezing the old totals.
+  if (cbExt.codebuddy) cbExt.codebuddy.stepUsage = true;
+  if (toAppend.length > 0 || cursorMarkerJustSet || !shared) {
+    await saveCursors(dataDir, cursors);
+  }
+  await setLastSyncAt(dataDir, config);
+
+  return {
+    source: 'codebuddy',
+    eventsParsed: result.eventsParsed,
+    filesProcessed: result.filesProcessed,
+    bucketsWritten: toAppend.length,
+    writtenBuckets: toAppend,
+  };
 }
 
 function workbuddyUnknownRowsNeedMigration(
