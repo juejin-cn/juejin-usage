@@ -15,6 +15,8 @@ export interface QoderAccount extends QoderCredentials {
   source: 'app' | 'cli';
   identity: string;
   expiresAt: number | null;
+  /** App build's subscription API root (intl vs CN); defaults to the intl endpoint. */
+  apiBase?: string;
   validateIdentity?: () => Promise<boolean>;
 }
 interface ReadOptions { forceRefresh?: boolean; }
@@ -153,7 +155,7 @@ export function createQoderSubscriptionReader(
       let snapshot: QoderSubscriptionSnapshot;
       try {
         const request = async (pathname: string) => {
-          const response = await fetchImpl(`${QODER_API_URL}${pathname}`, {
+          const response = await fetchImpl(`${selected.apiBase ?? QODER_API_URL}${pathname}`, {
             headers: { Accept: 'application/json', Authorization: `Bearer ${selected.token}`,
               ...(selected.source === 'app' ? { 'Cosy-ClientType': '10', 'User-Agent': 'Qoder' } : {}) },
             redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

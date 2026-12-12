@@ -32,7 +32,7 @@ test('a signed-in App takes precedence over leftover CLI credentials, including 
   t.after(() => rm(home, { recursive: true, force: true }));
   await mkdir(path.join(home, '.auth'));
   await writeFile(path.join(home, '.auth', 'user'), JSON.stringify({ token: 'outdated-cli-account-session-token' }));
-  const appAccount = { kind: 'account' as const, ...account, userId: 'app-user', expiresAt: Date.now() + 60_000, validateIdentity: async () => true };
+  const appAccount = { kind: 'account' as const, apiBase: 'https://openapi.qoder.sh', ...account, userId: 'app-user', expiresAt: Date.now() + 60_000, validateIdentity: async () => true };
   const selected = await loadQoderAccount({ home, readAppAuth: async () => appAccount });
   assert.ok('token' in selected && selected.token === account.token && selected.source === 'app');
   const denied = await loadQoderAccount({ home, readAppAuth: async () => ({ kind: 'unavailable', message: 'permission required' }) });
