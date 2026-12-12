@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { shouldRollMetricDigits } from './metric-digit-motion.ts';
 
-test('Windows desktop keeps metric values static: WebView2 stacks the DIN digit glyphs', () => {
+test('Windows desktop keeps metric values static to avoid overlapping digits in WebView2', () => {
   assert.equal(shouldRollMetricDigits('win32'), false);
 });
 

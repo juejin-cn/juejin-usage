@@ -27,9 +27,9 @@ function MyUsagePage() {
   );
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
-  const days = DASHBOARD_RANGE_DAYS[range];
-  const { data, error, loading, refreshing, reload, source } = useDashboardData(days);
-  const receiptDisabled = loading || refreshing || Boolean(error && source === 'api');
+  const requestedDays = DASHBOARD_RANGE_DAYS[range];
+  const { data, dataRangeDays: days, error, loading, refreshing, reload, source } = useDashboardData(requestedDays);
+  const receiptDisabled = loading || refreshing || days !== requestedDays || Boolean(error && source === 'api');
 
   useEffect(() => {
     const availableTools = new Set(
