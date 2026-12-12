@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { IconTrendingDown3, IconTrendingUp3 } from '@tabler/icons-react';
 import NumberFlow, { useCanAnimate, type Format } from '@number-flow/react';
 import type { DashboardMetricTrend, DashboardMockData } from '@/lib/dashboard-mock-data';
@@ -10,6 +10,7 @@ import { useShareSnapshot } from '@/hooks/ShareSnapshotContext';
 import { ActivityHeatmap } from '@/components/ActivityHeatmap';
 import { UsageDistribution } from './UsageDistribution';
 import { UsageTrendCharts } from './UsageTrendCharts';
+import { detectOsFamily } from '@/lib/downloads';
 import { formatTokensExact } from '@/lib/format';
 import { localDateNow } from '@/lib/stats-timezone';
 import { sourceLabel } from '@/lib/tokens';
@@ -53,26 +54,39 @@ const placeholder = 'rounded bg-surface-secondary';
 
 const currencyFormat: Format = { style: 'currency', currency: 'USD', useGrouping: false };
 const tokenFormat: Format = { notation: 'compact', maximumFractionDigits: 1 };
+const currencyFormatter = new Intl.NumberFormat('en-US', currencyFormat);
+const tokenFormatter = new Intl.NumberFormat('en-US', tokenFormat);
+const metricNumberClass = 'shrink-0 whitespace-nowrap font-din text-xl/none font-bold tabular-nums sm:text-2xl/none';
 
 const metricTiming = { duration: 320, easing: 'ease-out' };
 
 function MetricNumber({ value, currency = false, exact }: { value: number; currency?: boolean; exact?: string }) {
   const canAnimate = useCanAnimate();
+  const isWindows = typeof navigator !== 'undefined' &&
+    detectOsFamily(navigator.userAgent, navigator.platform) === 'windows';
+  const canRoll = canAnimate && !isWindows;
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    if (!canRoll) return;
     const frame = requestAnimationFrame(() => setReady(true));
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [canRoll]);
+
+  const finiteValue = Number.isFinite(value) ? value : 0;
+  if (!canRoll) {
+    const formatter = currency ? currencyFormatter : tokenFormatter;
+    return <span className={metricNumberClass} title={exact}>{formatter.format(finiteValue)}</span>;
+  }
 
   return (
     <NumberFlow
-      className="shrink-0 whitespace-nowrap font-din text-xl/none font-bold tabular-nums [--number-flow-mask-height:0px] sm:text-2xl/none"
+      className={`${metricNumberClass} [--number-flow-mask-height:0px]`}
       title={exact}
       transformTiming={metricTiming}
       spinTiming={metricTiming}
       locales="en-US"
       format={currency ? currencyFormat : tokenFormat}
-      value={Number.isFinite(value) && (ready || !canAnimate) ? value : 0}
+      value={ready ? finiteValue : 0}
     />
   );
 }
@@ -135,6 +149,8 @@ export function UsageSkeleton() {
     </div>
   );
 }
+
+const MemoUsageTrendCharts = memo(UsageTrendCharts);
 
 export function UsageOverview({
   days,
@@ -271,7 +287,7 @@ export function UsageOverview({
     });
   }, [days, loading, publishSnapshot, refreshing, shareToolLabel, visibleSummary, visibleToolRows]);
 
-  if (loading || refreshing) {
+  if (loading) {
     return <UsageSkeleton />;
   }
   if (error && source === 'api') {
@@ -292,7 +308,7 @@ export function UsageOverview({
   ];
 
   return (
-    <div className="@container divide-y divide-black/6 dark:divide-white/6">
+    <div aria-busy={refreshing} className="@container divide-y divide-black/6 dark:divide-white/6">
       <dl className="grid grid-cols-1 @xs:grid-cols-2 @3xl:grid-cols-4">
         {metrics.map(({ label, value, currency, exact, details, trend, values }) => (
           <div key={label} className={metricCell}>
@@ -333,7 +349,7 @@ export function UsageOverview({
       </section>
 
       <div className={chartGrid}>
-        <UsageTrendCharts days={days} hourlyRows={visibleTrendRows.hourlyRows} dailyRows={visibleTrendRows.dailyRows} />
+        <MemoUsageTrendCharts days={days} hourlyRows={visibleTrendRows.hourlyRows} dailyRows={visibleTrendRows.dailyRows} />
       </div>
       <div className={chartGrid}>
         <UsageDistribution category="工具" rows={visibleDistributions.tools} />

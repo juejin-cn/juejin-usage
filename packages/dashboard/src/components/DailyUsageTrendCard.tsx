@@ -183,39 +183,31 @@ export function DailyUsageTrendCard({
               {metric === 'tokens' ? (
                 <>
                   <Bar
-                    animationDuration={260}
-                    animationEasing="ease-out"
                     dataKey="inputTokens"
                     fill="var(--color-inputTokens)"
-                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
+                    isAnimationActive={false}
                     maxBarSize={hourly ? 20 : 32}
                     stackId="tokens"
                   />
                   <Bar
-                    animationDuration={260}
-                    animationEasing="ease-out"
                     dataKey="cachedInputTokens"
                     fill="var(--color-cachedInputTokens)"
-                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
+                    isAnimationActive={false}
                     maxBarSize={hourly ? 20 : 32}
                     stackId="tokens"
                   />
                   <Bar
-                    animationDuration={260}
-                    animationEasing="ease-out"
                     dataKey="outputTokens"
                     fill="var(--color-outputTokens)"
-                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
+                    isAnimationActive={false}
                     maxBarSize={hourly ? 20 : 32}
                     radius={[4, 4, 0, 0]}
                     stackId="tokens"
                   />
                   <Bar
-                    animationDuration={260}
-                    animationEasing="ease-out"
                     dataKey="otherTokens"
                     fill="var(--color-otherTokens)"
-                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
+                    isAnimationActive={false}
                     maxBarSize={hourly ? 20 : 32}
                     radius={[4, 4, 0, 0]}
                     stackId="tokens"
@@ -224,21 +216,17 @@ export function DailyUsageTrendCard({
               ) : (
                 <>
                   <Area
-                    animationDuration={260}
-                    animationEasing="ease-out"
                     dataKey="costUsd"
                     fill={`url(#${gradientId}-cost)`}
                     fillOpacity={1}
-                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
+                    isAnimationActive={false}
                     stroke="none"
                     type="monotone"
                   />
                   <Line
-                    animationDuration={260}
-                    animationEasing="ease-out"
                     dataKey="costUsd"
                     dot={false}
-                    isAnimationActive={rangeDays <= 31 ? 'auto' : false}
+                    isAnimationActive={false}
                     stroke="var(--color-costUsd)"
                     strokeLinecap="round"
                     strokeWidth={2}

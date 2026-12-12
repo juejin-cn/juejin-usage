@@ -199,23 +199,19 @@ function TrendSeries({
   return (
     <>
       <Area
-        animationDuration={260}
-        animationEasing="ease-out"
         dataKey={seriesKey}
         fill={`url(#${gradientId}-${seriesKey})`}
         fillOpacity={1}
-        isAnimationActive="auto"
+        isAnimationActive={false}
         legendType="none"
         stroke="none"
         type="monotone"
       />
       <Line
         activeDot={{ r: 4, stroke: 'var(--surface)', strokeWidth: 1.5 }}
-        animationDuration={260}
-        animationEasing="ease-out"
         dataKey={seriesKey}
         dot={false}
-        isAnimationActive="auto"
+        isAnimationActive={false}
         stroke={`var(--color-${seriesKey})`}
         strokeLinecap="round"
         strokeWidth={2.25}
