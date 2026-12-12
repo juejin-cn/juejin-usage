@@ -11,7 +11,12 @@ import { measureCpuPhase } from '../debug-log.js';
 import { isSyncSourcePresent } from './source-presence.js';
 import { parseClaudeIncremental } from '../parsers/claude.js';
 import { parseCommandCodeIncremental } from '../parsers/command-code.js';
-import { parseCodexIncremental } from '../parsers/codex.js';
+import {
+  isCodexZstFile,
+  listCodexRolloutFiles,
+  parseCodexIncremental,
+} from '../parsers/codex.js';
+import { CODEX_LEDGER_COLLECTOR } from '../parsers/codex-ledger.js';
 import { parseCursorIncremental } from '../parsers/cursor.js';
 import { parseQoderIncremental } from '../parsers/qoder.js';
 import { syncTraeApi } from './trae-api.js';
@@ -308,8 +313,204 @@ export async function syncClaude(
   });
 }
 
-export async function syncCodex(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
-  return syncSourceBuckets(dataDir, config, 'codex', parseCodexIncremental, { sharedCursors: opts?.sharedCursors });
+function codexLedgerRowsNeedZstMigration(
+  rows: readonly QueueBucket[],
+  collectSince: string,
+): boolean {
+  const sinceMs = new Date(collectSince).getTime();
+  return rows.some(
+    (row) =>
+      row.source === 'codex' &&
+      row.collector === CODEX_LEDGER_COLLECTOR &&
+      row.total_tokens > 0 &&
+      new Date(row.hour_start).getTime() >= sinceMs,
+  );
+}
+
+function isCodexManagedBucket(row: QueueBucket): boolean {
+  return (
+    row.source === 'codex' &&
+    (!row.collector || row.collector === CODEX_LEDGER_COLLECTOR)
+  );
+}
+
+/**
+ * Sync Codex sessions (`.jsonl` and `.jsonl.zst`) plus `state_*.sqlite` ledger.
+ *
+ * One-shot self-healing migration (`zstRollouts`): older versions ignored
+ * `.jsonl.zst` rollouts, causing `codex-ledger` to record uncached lifetime
+ * totals for them. When `.jsonl.zst` files and `codex-ledger` rows are both
+ * present on an unmigrated cursor, rescan cleanly and retract stale buckets.
+ */
+export async function syncCodex(
+  dataDir: string,
+  config: TudConfig,
+  opts?: SyncSourceOptions,
+): Promise<SyncResult> {
+  const collectSince = resolveLocalCollectSince(config);
+  const shared = opts?.sharedCursors;
+  let cursors = shared ?? (await loadCursors(dataDir));
+  const statefulBefore = statefulCursorSlots(cursors);
+
+  let zstMigration = false;
+  let migrationExisting: QueueBucket[] | null = null;
+  let cursorMarkerJustSet = false;
+
+  const needsZstMigrationCheck =
+    cursors.codex?.zstRollouts !== true ||
+    (cursors.codex?.ledgerTotals != null &&
+      cursors.codex?.ledgerDbTokens == null);
+
+  if (needsZstMigrationCheck) {
+    const hasZst = (await listCodexRolloutFiles()).some(isCodexZstFile);
+    if (hasZst) {
+      const recent = await loadRecentBuckets(dataDir, collectSince);
+      if (codexLedgerRowsNeedZstMigration(recent, collectSince)) {
+        zstMigration = true;
+        migrationExisting = recent;
+        delete cursors.codex;
+      }
+    }
+  }
+
+  const { result, cursors: nextCursors } = await parseCodexIncremental(
+    cursors,
+    collectSince,
+  );
+  cursors = nextCursors;
+
+  if (
+    cursors.codex &&
+    ((cursors.codex.zstRollouts !== true &&
+      (zstMigration || hasCursorState(cursors.codex))) ||
+      (needsZstMigrationCheck && cursors.codex.ledgerDbTokens != null))
+  ) {
+    cursors.codex.zstRollouts = true;
+    cursorMarkerJustSet = true;
+  }
+
+  if (!zstMigration && result.buckets.length === 0) {
+    if (!shared || cursorMarkerJustSet) await saveCursors(dataDir, cursors);
+    await setLastSyncAt(dataDir, config);
+    return {
+      source: 'codex',
+      eventsParsed: result.eventsParsed,
+      filesProcessed: result.filesProcessed,
+      bucketsWritten: 0,
+      writtenBuckets: [],
+    };
+  }
+
+  const existing =
+    zstMigration && migrationExisting
+      ? migrationExisting
+      : await loadBucketsForRange(
+          dataDir,
+          collectSince,
+          Array.from(
+            new Set(
+              result.buckets.map((bucket) =>
+                monthFromHourStart(bucket.hour_start),
+              ),
+            ),
+          ),
+        );
+  const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
+
+  const snapshot = zstMigration || parsedFullRescan(statefulBefore, cursors);
+
+  const toAppend: QueueBucket[] = [];
+  const working = new Map(existingMap);
+  const freshKeys = new Set<string>();
+  for (const delta of result.buckets) {
+    const key = bucketKey(delta);
+    freshKeys.add(key);
+    const prev = working.get(key);
+    working.set(
+      key,
+      snapshot ? delta : prev ? mergeBuckets(prev, delta) : delta,
+    );
+  }
+
+  // Retract stale pre-migration `codex` / `codex-ledger` buckets before unknown
+  // alignment so retired ledger rows cannot influence dominant-model context.
+  const retractedRows: QueueBucket[] = [];
+  if (zstMigration) {
+    for (const row of existing) {
+      if (!isCodexManagedBucket(row)) continue;
+      const key = bucketKey(row);
+      if (freshKeys.has(key)) continue;
+      const { local_metrics: _removed, ...rest } = row;
+      const zeroed: QueueBucket = {
+        ...rest,
+        input_tokens: 0,
+        output_tokens: 0,
+        cached_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+        reasoning_output_tokens: 0,
+        total_tokens: 0,
+        conversation_count: 0,
+      };
+      working.set(key, zeroed);
+      retractedRows.push(zeroed);
+    }
+  }
+
+  const touched = new Set(
+    result.buckets.map((bucket) => unknownAlignGroupKey(bucket)),
+  );
+  const everyCodeUnknownGroups = new Set<string>();
+  for (const row of working.values()) {
+    if (
+      row.source === 'every-code' &&
+      row.model === UNKNOWN_MODEL &&
+      (row.total_tokens > 0 || row.conversation_count > 0)
+    ) {
+      everyCodeUnknownGroups.add(unknownAlignGroupKey(row));
+    }
+  }
+  const candidates = Array.from(working.values()).filter((row) => {
+    if (row.source === 'codex' && touched.has(unknownAlignGroupKey(row))) {
+      return true;
+    }
+    return everyCodeUnknownGroups.has(unknownAlignGroupKey(row));
+  });
+  const aligned = alignUnknownIntoDominant(candidates, {
+    retractUnknown: true,
+    contextBuckets: Array.from(working.values()),
+  });
+  for (const bucket of aligned) {
+    const key = bucketKey(bucket);
+    const prev = existingMap.get(key);
+    if (!prev || bucketChanged(prev, bucket)) {
+      toAppend.push(bucket);
+      existingMap.set(key, bucket);
+    }
+  }
+  for (const zeroed of retractedRows) {
+    const key = bucketKey(zeroed);
+    const prev = existingMap.get(key);
+    if (!prev || bucketChanged(prev, zeroed)) {
+      toAppend.push(zeroed);
+      existingMap.set(key, zeroed);
+    }
+  }
+
+  if (toAppend.length > 0) {
+    await appendBuckets(dataDir, toAppend);
+    await saveCursors(dataDir, cursors);
+  } else if (!shared || cursorMarkerJustSet) {
+    await saveCursors(dataDir, cursors);
+  }
+  await setLastSyncAt(dataDir, config);
+
+  return {
+    source: 'codex',
+    eventsParsed: result.eventsParsed,
+    filesProcessed: result.filesProcessed,
+    bucketsWritten: toAppend.length,
+    writtenBuckets: toAppend,
+  };
 }
 
 export async function syncQoder(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
