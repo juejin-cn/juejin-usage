@@ -29,6 +29,7 @@ import {
   formatUsd,
 } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { shouldRollMetricDigits } from '@/lib/metric-digit-motion';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
 
 const MemoHeatmapSection = memo(HeatmapSection);
@@ -62,7 +63,9 @@ export function DashboardOverviewCard({
   showLocalMetrics = false,
   belowMetrics,
 }: DashboardOverviewCardProps) {
-  const tauriDesktop = Boolean(getTauriDesktopBridge());
+  const desktopBridge = getTauriDesktopBridge();
+  const tauriDesktop = Boolean(desktopBridge);
+  const rollDigits = shouldRollMetricDigits(desktopBridge?.platform);
   const metricTrendValues = useMemo(
     () => buildUsageMetricTrendValues(metricTrendRows),
     [metricTrendRows],
@@ -162,7 +165,8 @@ export function DashboardOverviewCard({
               </div>
               <div className="grid grid-cols-[minmax(0,1fr)_3.25rem] items-end gap-1.5 lg:grid-cols-[minmax(0,1fr)_4.5rem] lg:gap-2">
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <NestedAnimatedValue
+                  <MetricValue
+                    animated={rollDigits}
                     currency={metric.id === 'cost'}
                     exactFormat={metric.exactFormat}
                     label={metric.label}
@@ -332,12 +336,15 @@ function HeatmapSection({
   );
 }
 
-function NestedAnimatedValue({
+/** Metric value: rolling digits where the host renders them correctly, static text otherwise. */
+function MetricValue({
+  animated,
   currency,
   exactFormat,
   label,
   value,
 }: {
+  animated: boolean;
   currency: boolean;
   exactFormat: (value: number) => string;
   label: string;
@@ -347,22 +354,35 @@ function NestedAnimatedValue({
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    if (!animated) return;
     const frame = requestAnimationFrame(() => setReady(true));
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [animated]);
+
+  const finiteValue = Number.isFinite(value) ? value : 0;
+  const exactValue = exactFormat(finiteValue);
+  const shared = {
+    'aria-label': `${label} ${exactValue}`,
+    'data-slot': 'metric-value',
+    className:
+      'block min-w-0 truncate font-[family-name:var(--font-dashboard-din)] text-[20px]/5 font-bold tracking-tight text-foreground tabular-nums',
+    title: exactValue,
+  };
+
+  if (!animated) {
+    const formatter = currency ? CURRENCY_VALUE_FORMAT : TOKEN_VALUE_FORMAT;
+    return <span {...shared}>{formatter.format(finiteValue)}</span>;
+  }
 
   return (
     <NumberFlow
-      aria-label={`${label} ${exactFormat(value)}`}
-      data-slot="metric-value"
-      className="block min-w-0 truncate font-[family-name:var(--font-dashboard-din)] text-[20px]/5 font-bold tracking-tight text-foreground tabular-nums"
+      {...shared}
       format={currency ? CURRENCY_FORMAT : TOKEN_FORMAT}
       locales="en-US"
-      title={exactFormat(value)}
       transformTiming={METRIC_TIMING}
       spinTiming={METRIC_TIMING}
       willChange
-      value={Number.isFinite(value) && (ready || !canAnimate) ? value : 0}
+      value={ready || !canAnimate ? finiteValue : 0}
     />
   );
 }
@@ -376,6 +396,9 @@ const TOKEN_FORMAT: Format = {
   maximumFractionDigits: 1,
   notation: 'compact',
 };
+/** Same rules as the NumberFlow formats above, for hosts that render static text. */
+const CURRENCY_VALUE_FORMAT = new Intl.NumberFormat('en-US', CURRENCY_FORMAT);
+const TOKEN_VALUE_FORMAT = new Intl.NumberFormat('en-US', TOKEN_FORMAT);
 const METRIC_TIMING = { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
 
 function MetricTrend({
