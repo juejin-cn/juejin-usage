@@ -47,11 +47,41 @@ const SUFFIX_STRIP_PATTERNS = [
   /-fast$/,
 ];
 
+/**
+ * Tiers the pricing bundle ships as their own rows (`openai/gpt-5.5-fast`,
+ * `openai/gpt-5.5-flex`). A priority / fast request bills at the `-fast` row,
+ * not at the base model — so resolve the full name before stripping it.
+ */
+const TIER_SUFFIX_RE = /-(?:fast|flex)$/i;
+
 function stripReasoningSuffix(model: string): string {
   for (const re of SUFFIX_STRIP_PATTERNS) {
     if (re.test(model)) return model.replace(re, '');
   }
   return model;
+}
+
+/**
+ * Key in `exact` whose `provider/` prefix ends with `/lower`, preferring
+ * canonical two-segment names over nested hosts, then lexicographic order.
+ */
+function findProviderPrefixedKey(
+  exact: Record<string, ModelPricingRates>,
+  lower: string,
+): string | null {
+  const suffix = `/${lower}`;
+  let best: string | null = null;
+  let bestSegments = Infinity;
+  for (const key of Object.keys(exact)) {
+    if (key.length > suffix.length && key.toLowerCase().endsWith(suffix)) {
+      const segments = key.split('/').length;
+      if (segments < bestSegments || (segments === bestSegments && (best === null || key < best))) {
+        best = key;
+        bestSegments = segments;
+      }
+    }
+  }
+  return best;
 }
 
 function normalizeClaudeModel(model: string): string {
@@ -179,32 +209,40 @@ export function lookupPricing(
     if (aliased) return { ...aliased, source: 'alias' };
   }
 
-  // 4. suffix strip (reasoning-effort suffixes: -high / -low / -fast …)
-  const stripped = stripReasoningSuffix(lookupModel);
-  if (stripped !== lookupModel && exact[stripped]) {
-    return { hit: true, source: 'suffix-strip', value: exact[stripped]! };
+  // 4. tier-priced variants: a `-fast` / `-flex` request has its own row
+  // (e.g. `openai/gpt-5.5-fast`). Resolve the full name first — the reasoning
+  // suffix strip below would otherwise collapse it back to the base model and
+  // bill priority requests at the ordinary rate.
+  if (TIER_SUFFIX_RE.test(lookupModel)) {
+    const tierExact = lookupExactCaseInsensitive(exact, lookupModel);
+    if (tierExact) return { hit: true, source: 'tier-exact', value: tierExact };
+    const tierKey = findProviderPrefixedKey(exact, lower);
+    if (tierKey) return { hit: true, source: 'tier-prefix-strip', value: exact[tierKey]! };
   }
 
-  // 5. provider-prefix strip — exact table is the source of truth, so an
+  // 5. suffix strip (reasoning-effort suffixes: -high / -low / -fast …).
+  // A model with no tier-priced row above still bills at its base price, so
+  // the stripped name goes through both exact and provider-prefix lookup.
+  const stripped = stripReasoningSuffix(lookupModel);
+  if (stripped !== lookupModel) {
+    if (exact[stripped]) {
+      return { hit: true, source: 'suffix-strip', value: exact[stripped]! };
+    }
+    const strippedKey = findProviderPrefixedKey(exact, stripped.toLowerCase());
+    if (strippedKey) {
+      return { hit: true, source: 'suffix-strip', value: exact[strippedKey]! };
+    }
+  }
+
+  // 6. provider-prefix strip — exact table is the source of truth, so an
   // exact-derived hit (e.g. `anthropic/claude-fable-5` for `claude-fable-5`)
   // must win over a fuzzy guess that could shadow it. Prefer canonical
   // two-segment keys (`provider/model`) over nested hosts, then
   // lexicographically smallest.
-  const suffix = `/${lower}`;
-  let best: string | null = null;
-  let bestSegments = Infinity;
-  for (const key of Object.keys(exact)) {
-    if (key.length > suffix.length && key.toLowerCase().endsWith(suffix)) {
-      const segments = key.split('/').length;
-      if (segments < bestSegments || (segments === bestSegments && (best === null || key < best))) {
-        best = key;
-        bestSegments = segments;
-      }
-    }
-  }
+  const best = findProviderPrefixedKey(exact, lower);
   if (best) return { hit: true, source: 'prefix-strip', value: exact[best]! };
 
-  // 6. fuzzy
+  // 7. fuzzy
   if (Array.isArray(data.fuzzy)) {
     for (const { match, ref } of data.fuzzy) {
       if (!match || !ref) continue;
@@ -217,7 +255,7 @@ export function lookupPricing(
     }
   }
 
-  // 7. reverse substring
+  // 8. reverse substring
   for (const key of getSortedKeys(exact)) {
     const keyLower = key.toLowerCase();
     if (lower.includes(keyLower) || (dotForm && dotForm.includes(keyLower))) {

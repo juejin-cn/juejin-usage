@@ -106,6 +106,12 @@ export interface CodexFileCursor {
    * `token_count` events that omit `info.model` are not filed as `unknown`.
    */
   lastModel?: string;
+  /**
+   * Service tier in effect at `offset` (`default` / `priority` / `flex`).
+   * Priority (fast) requests bill at their own `-fast` price row. Optional:
+   * cursors written before tier tracking have no value.
+   */
+  lastServiceTier?: string | null;
   /** Session meta cached at index time so unchanged files skip a full re-read. */
   meta?: CodexSessionFileMeta;
 }

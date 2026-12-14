@@ -1217,6 +1217,45 @@ test('parseEveryCodeIncremental emits cumulative token_count deltas', async () =
   }
 });
 
+test('parseEveryCodeIncremental bills fast (priority) turns at the fast price tier', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-ec-'));
+  const prev = process.env.AI_USAGE_EVERY_CODE_HOME;
+  process.env.AI_USAGE_EVERY_CODE_HOME = home;
+  try {
+    const sessions = join(home, 'sessions');
+    await mkdir(sessions, { recursive: true });
+    const rolloutPath = join(sessions, '2026_fast_sess.jsonl');
+    const lines = [
+      JSON.stringify({
+        type: 'session_meta',
+        payload: { id: 'sess-ec-fast', cwd: '/tmp/every-code' },
+      }),
+      JSON.stringify({
+        type: 'thread_settings_applied',
+        payload: { thread_settings: { model: 'gpt-5.5', service_tier: 'priority' } },
+      }),
+      JSON.stringify({
+        type: 'event_msg',
+        timestamp: '2026-07-24T14:00:00.000Z',
+        payload: {
+          type: 'token_count',
+          info: {
+            last_token_usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150 },
+          },
+        },
+      }),
+    ];
+    await writeFile(rolloutPath, lines.join('\n') + '\n');
+
+    const { result } = await parseEveryCodeIncremental({}, SINCE);
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets[0]!.model, 'gpt-5.5-fast');
+  } finally {
+    if (prev === undefined) delete process.env.AI_USAGE_EVERY_CODE_HOME;
+    else process.env.AI_USAGE_EVERY_CODE_HOME = prev;
+  }
+});
+
 test('parseEveryCodeIncremental waits for a timestamp before advancing cumulative totals', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-ec-'));
   const previousHome = process.env.AI_USAGE_EVERY_CODE_HOME;
