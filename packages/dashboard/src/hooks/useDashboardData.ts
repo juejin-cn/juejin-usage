@@ -25,6 +25,8 @@ export type DashboardDataSource = 'api' | 'sample';
 
 interface DashboardDataState {
   data: DashboardMockData;
+  /** Range used to build the displayed snapshot, including during revalidation. */
+  dataRangeDays: number;
   source: DashboardDataSource;
   loading: boolean;
   refreshing: boolean;
@@ -74,6 +76,7 @@ export function useDashboardData(
     data: mockEnabled
       ? withClippedTodayHourly(dashboardMockData)
       : emptyDashboardData,
+    dataRangeDays: rangeDays,
     source: mockEnabled ? 'sample' : 'api',
     loading: true,
     refreshing: false,
@@ -107,6 +110,7 @@ export function useDashboardData(
       if (authStatus === 'unauthenticated') {
         setState({
           data: emptyDashboardData,
+          dataRangeDays: rangeDays,
           source: 'api',
           loading: false,
           refreshing: false,
@@ -168,7 +172,7 @@ export function useDashboardData(
       // then silently revalidate in the background without flipping `refreshing`.
       lastFingerprintRef.current = cachedRangeView.fingerprint;
       dataRef.current = cachedRangeView.state.data;
-      setState(cachedRangeView.state);
+      startTransition(() => setState(cachedRangeView.state));
     } else {
       setState((current) => {
         if (isEmpty(current.data)) {
@@ -193,9 +197,10 @@ export function useDashboardData(
       });
     }
 
-    const applyResult = (next: DashboardDataState) => {
+    const applyResult = (result: Omit<DashboardDataState, 'dataRangeDays'>) => {
       startTransition(() => {
         if (cancelled) return;
+        const next = { ...result, dataRangeDays: rangeDays };
         lastFetchedRangeDaysRef.current = rangeDays;
         rangeFetchInFlightRef.current = false;
         dataRef.current = next.data;
@@ -262,6 +267,7 @@ export function useDashboardData(
               rangeFetchInFlightRef.current = false;
               const next: DashboardDataState = {
                 data: prior,
+                dataRangeDays: rangeDays,
                 source: 'api',
                 loading: false,
                 refreshing: false,
@@ -275,6 +281,7 @@ export function useDashboardData(
                   !current.refreshing &&
                   !current.syncingRange &&
                   current.data === prior &&
+                  current.dataRangeDays === rangeDays &&
                   current.error == null
                 ) {
                   return current;

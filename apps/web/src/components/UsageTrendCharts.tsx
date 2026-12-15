@@ -103,7 +103,7 @@ export function UsageTrendCharts({ days, hourlyRows, dailyRows }: {
               {(tokenView === 'all' ? ['totalTokens'] as const : breakdown).map(key => (
                 <Area key={key} dataKey={key} type="monotone" stroke={config[key].color}
                   fill={config[key].color} fillOpacity={0.12} strokeWidth={2}
-                  dot={rows.length === 1} isAnimationActive="auto" animationDuration={260} animationEasing="ease-out" />
+                  dot={rows.length === 1} isAnimationActive={false} />
               ))}
             </AreaChart>
           </ChartContainer>
@@ -119,7 +119,7 @@ export function UsageTrendCharts({ days, hourlyRows, dailyRows }: {
             <BarChart accessibilityLayer data={rows} maxBarSize={32} margin={{ top: 8, right: 10 }}>
               {chartAxes(trendView === 'cost')}
               {(trendView === 'cost' ? ['costUsd'] as const : breakdown).map(key => (
-                <Bar key={key} dataKey={key} stackId="usage" fill={config[key].color} isAnimationActive="auto" animationDuration={260} animationEasing="ease-out" />
+                <Bar key={key} dataKey={key} stackId="usage" fill={config[key].color} isAnimationActive={false} />
               ))}
             </BarChart>
           </ChartContainer>

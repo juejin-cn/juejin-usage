@@ -18,7 +18,8 @@ for (const file of [
     const listeners = new Map<string, () => void>();
     const timers = new Map<number, () => void>();
     let timerId = 0;
-    const desktopPush = warmB && file.pathname.includes('/packages/dashboard/');
+    const isDashboard = file.pathname.includes('/packages/dashboard/');
+    const desktopPush = warmB && isDashboard;
     let pollInterval = 0;
     const empty = {};
     let revision = 0;
@@ -70,7 +71,7 @@ for (const file of [
       '@/lib/env': { isMockDataEnabled: () => false },
       '@/lib/usage-dataset-fingerprint': { fingerprintUsageDataset: (_: unknown, range: number) => String(range) },
     };
-    const exports: Record<string, (range: number) => { refreshing: boolean; loading: boolean; data: { range?: number } }> = {};
+    const exports: Record<string, (range: number) => { refreshing: boolean; loading: boolean; data: { range?: number }; dataRangeDays?: number }> = {};
     runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText, {
@@ -114,11 +115,17 @@ for (const file of [
     }
     pending = true;
     render(7); await runTimers();
-    assert.equal(render(7, false).refreshing, !warmB);
+    const pendingView = render(7, false);
+    assert.equal(pendingView.refreshing, !warmB);
+    if (isDashboard) {
+      assert.equal(pendingView.dataRangeDays, warmB ? 7 : 90);
+      assert.equal(pendingView.dataRangeDays, pendingView.data.range);
+    }
     render(90); await flush();
     assert.equal(render(90, false).refreshing, false);
     resolvePending(dataset); await flush();
     assert.equal(render(90, false).data.range, 90);
+    if (isDashboard) assert.equal(render(90, false).dataRangeDays, 90);
     assert.equal(render(90, false).loading, false);
     for (const event of ['poll', 'focus', 'visibilitychange']) {
       const before = revision;

@@ -48,7 +48,7 @@
 @theme {
   --shadow-web-card: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 1px -1px rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.05);
   --shadow-web-popover: 0 12px 32px -8px rgba(0, 0, 0, 0.14), 0 4px 10px -3px rgba(0, 0, 0, 0.06);
-  --font-din: "DIN Alternate", "Arial Narrow", Arial, sans-serif;
+  --font-din: var(--font-dashboard-din);
   --font-code: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
 }
 

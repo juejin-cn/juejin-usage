@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -60,6 +61,7 @@ const native = () => getTauriDesktopBridge()!;
 
 const POPOVER_MAX_HEIGHT = 700;
 const POPOVER_MIN_HEIGHT = 200;
+const MemoDailyUsageTrendCard = memo(DailyUsageTrendCard);
 
 /** Tabs update immediately; data fetch waits until after paint. */
 function useDeferredDashboardRange(range: DashboardRange): DashboardRange {
@@ -86,8 +88,9 @@ export function TrayPopoverView() {
   const UsagePanel = gatewayAvailable ? Tabs.Panel : 'div';
   const [range, setRange] = useLocalStorage<DashboardRange>('tud.dashboardRange', DEFAULT_DASHBOARD_RANGE, (value): value is DashboardRange => typeof value === 'string' && Object.hasOwn(DASHBOARD_RANGE_DAYS,value));
   const dataRange = useDeferredDashboardRange(range);
-  const rangeDays = DASHBOARD_RANGE_DAYS[dataRange];
-  const { data, error, loading, reload } = useDashboardData(rangeDays);
+  const { data, dataRangeDays: rangeDays, error, loading, reload } =
+    useDashboardData(DASHBOARD_RANGE_DAYS[dataRange]);
+  const isHourly = rangeDays === 1;
   const {
     distributions,
     rangeDailyUsage,
@@ -186,7 +189,7 @@ export function TrayPopoverView() {
         dailyRows: rangeDailyUsage,
         hourlyRows: todayHourlyUsage,
         hourlyApiRows: data.hourlyApiRows,
-        hourlyDate: range === 'today' ? localDateNow() : undefined,
+        hourlyDate: isHourly ? localDateNow() : undefined,
         heatmapDays: data.heatmapDays,
         modelRows: data.modelRows,
         toolRows: toolModelUsage,
@@ -196,7 +199,7 @@ export function TrayPopoverView() {
       data.heatmapDays,
       data.hourlyApiRows,
       data.modelRows,
-      range,
+      isHourly,
       rangeDailyUsage,
       selectedTools,
       todayHourlyUsage,
@@ -208,9 +211,9 @@ export function TrayPopoverView() {
       summarizeTrendRows({
         dailyRows: visibleTrendRows.dailyRows,
         hourlyRows: visibleTrendRows.hourlyRows,
-        hourly: range === 'today',
+        hourly: isHourly,
       }),
-    [range, visibleTrendRows],
+    [isHourly, visibleTrendRows],
   );
   const visibleMetricTrends = useMemo(
     () =>
@@ -224,14 +227,14 @@ export function TrayPopoverView() {
         toolRows: toolModelUsage,
         selectedSources: selectedTools,
         rangeDays,
-        hourly: range === 'today',
+        hourly: isHourly,
       }),
     [
       data.heatmapDailyUsage,
       data.heatmapDays,
       data.hourlyApiRows,
       data.modelRows,
-      range,
+      isHourly,
       rangeDays,
       selectedTools,
       toolModelUsage,
@@ -283,12 +286,12 @@ export function TrayPopoverView() {
 
   const metrics = useMemo(
     () => {
-      const trendRows = range === 'today'
+      const trendRows = isHourly
         ? visibleTrendRows.hourlyRows
         : visibleTrendRows.dailyRows;
       const trendValues = buildUsageMetricTrendValues(trendRows);
       const trendPeriodLabel =
-        range === 'today' ? '今日小时' : `近 ${rangeDays} 日`;
+        isHourly ? '今日小时' : `近 ${rangeDays} 日`;
       const requestCount =
         visibleSummary.requestCount ?? visibleSummary.knownRequestCount;
       const requestCaption =
@@ -356,7 +359,7 @@ export function TrayPopoverView() {
       ] as const;
     },
     [
-      range,
+      isHourly,
       rangeDays,
       visibleMetricTrends,
       visibleSummary,
@@ -675,9 +678,9 @@ export function TrayPopoverView() {
                 })()}
 
                 {visibility.trend && (
-                  <DailyUsageTrendCard
+                  <MemoDailyUsageTrendCard
                     compact
-                    hourly={range === 'today'}
+                    hourly={isHourly}
                     hourlyRows={visibleTrendRows.hourlyRows}
                     rangeDays={rangeDays}
                     rows={visibleTrendRows.dailyRows}
@@ -880,7 +883,7 @@ function AnimatedMetricValue({
   label: string;
   value: number;
 }) {
-  const animatedValue = useAnimatedNumber(value, 1_200, value);
+  const animatedValue = useAnimatedNumber(value, 420, value);
 
   return (
     <span
