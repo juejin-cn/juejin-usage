@@ -5,7 +5,7 @@ import { DownloadCommunityBar, DownloadContributorsWall } from '../DownloadCommu
 import { useGithubCommunity } from '../useGithubCommunity';
 import { useState } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
-import { IconBrandAppleFilled, IconChevronDown, IconBrandWindowsFilled } from '@tabler/icons-react';
+import { IconBrandAppleFilled, IconChevronDown, IconBrandWindowsFilled, IconLoader2 } from '@tabler/icons-react';
 import juejinLogo from '@/assets/juejin-qr-logo.svg';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, DropdownMenuLinkItem } from '@web/components/ui/dropdown-menu';
 import { SUPPORTED_TOOLS } from '@/lib/about';
@@ -29,6 +29,8 @@ function DownloadPage() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const version = target.os === 'windows' ? 'Windows（x64）' : target.menuLabel;
+  const downloadUrl = assetUrls[target.id];
+  const downloadLabel = downloadUrl || loadingAssets ? `下载 ${version}` : `前往发布页 · ${version}`;
 
   return (
     <article className="pt-[clamp(32px,4.5vw,72px)] text-foreground">
@@ -42,11 +44,21 @@ function DownloadPage() {
             <div className="mt-6 flex flex-wrap gap-2.5">
               {targetConfirmed ? (
                 loadingAssets ? (
-                  <span role="status" aria-label="正在加载下载版本" className="h-11 w-56 max-w-full rounded-full bg-surface-secondary motion-safe:animate-pulse" />
+                  <Button className={primaryAction} disabled aria-busy="true" aria-label={`正在准备${downloadLabel}`}>
+                    <IconLoader2 size={18} className="motion-safe:animate-spin" aria-hidden="true" />
+                    {downloadLabel}
+                  </Button>
                 ) : (
-                  <a className={cn(buttonVariants(), primaryAction)}
-                    href={assetUrls[target.id] ?? releasesFallback} download={assetUrls[target.id] ? '' : undefined}
-                    target="_blank" rel="noopener noreferrer"><PlatformIcon size={18} aria-hidden="true" />{assetUrls[target.id] ? `下载 ${version}` : `前往发布页 · ${version}`}</a>
+                  <a
+                    className={cn(buttonVariants(), primaryAction)}
+                    href={downloadUrl ?? releasesFallback}
+                    download={downloadUrl ? '' : undefined}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <PlatformIcon size={18} aria-hidden="true" />
+                    {downloadLabel}
+                  </a>
                 )
               ) : (
                 <Button className={primaryAction} aria-haspopup="menu" aria-expanded={menuOpen}
