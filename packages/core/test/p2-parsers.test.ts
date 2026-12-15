@@ -575,6 +575,283 @@ test('parseCodebuddyIncremental subtracts cached tokens from prompt', async () =
   }
 });
 
+test('parseCodebuddyIncremental counts every CLI step of a turn', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-cb-steps-'));
+  const prev = process.env.CODEBUDDY_HOME;
+  process.env.CODEBUDDY_HOME = home;
+  try {
+    const projects = join(home, 'projects', 'p1');
+    await mkdir(projects, { recursive: true });
+    const filePath = join(projects, 'sess-steps.jsonl');
+    const ts = Date.parse('2026-12-09T07:30:00.000Z');
+    const line = (
+      seq: number,
+      type: string,
+      role: string | undefined,
+      prompt: number,
+      completion: number,
+      cached: number,
+      cwd?: string,
+    ): string =>
+      JSON.stringify({
+        id: `rec-${seq}`,
+        type,
+        role,
+        timestamp: ts + seq * 1_000,
+        sessionId: 'sess-steps',
+        // Only the first step carries cwd; the rest inherit the session's.
+        ...(cwd ? { cwd } : {}),
+        providerData: {
+          conversationRequestId: 'req-1',
+          messageId: `msg-${seq}`,
+          stepSeq: seq,
+          model: 'cb-model',
+          rawUsage: {
+            prompt_tokens: prompt,
+            completion_tokens: completion,
+            prompt_tokens_details: { cached_tokens: cached },
+          },
+        },
+      });
+
+    await writeFile(
+      filePath,
+      [
+        // Steps 1..2 are tool calls: no assistant `message`, but each is billed.
+        line(1, 'function_call', undefined, 1000, 10, 200, 'D:\\Project\\alpha'),
+        line(2, 'reasoning', undefined, 1100, 20, 300),
+        line(3, 'message', 'assistant', 1200, 30, 400),
+      ].join('\n') + '\n',
+    );
+
+    const { result } = await parseCodebuddyIncremental({}, SINCE, {
+      projectFiles: [filePath],
+      defaultModel: 'codebuddy-unknown',
+    });
+
+    assert.equal(result.eventsParsed, 3);
+    assert.equal(result.buckets.length, 1);
+    const bucket = result.buckets[0]!;
+    // The record's own cwd names the project instead of a hardcoded 'unknown'.
+    assert.equal(bucket.project, 'alpha');
+    assert.equal(bucket.model, 'cb-model');
+    assert.equal(bucket.input_tokens, 800 * 3);
+    assert.equal(bucket.cached_input_tokens, 900);
+    assert.equal(bucket.output_tokens, 60);
+    // Three steps, one turn.
+    assert.equal(bucket.conversation_count, 1);
+  } finally {
+    if (prev === undefined) delete process.env.CODEBUDDY_HOME;
+    else process.env.CODEBUDDY_HOME = prev;
+  }
+});
+
+test('parseCodebuddyIncremental dedupes records written for the same step', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-cb-dedupe-'));
+  const prev = process.env.CODEBUDDY_HOME;
+  process.env.CODEBUDDY_HOME = home;
+  try {
+    const projects = join(home, 'projects', 'p1');
+    await mkdir(projects, { recursive: true });
+    const filePath = join(projects, 'sess-dedupe.jsonl');
+    const ts = Date.parse('2026-12-09T08:00:00.000Z');
+    const line = (id: string, type: string, stepSeq: number | string, prompt: number): string =>
+      JSON.stringify({
+        id,
+        type,
+        role: type === 'message' ? 'assistant' : undefined,
+        timestamp: ts + Number(stepSeq) * 1_000,
+        sessionId: 'sess-dedupe',
+        providerData: {
+          conversationRequestId: 'req-2',
+          messageId: `msg-${id}`,
+          stepSeq,
+          model: 'cb-model',
+          rawUsage: {
+            prompt_tokens: prompt,
+            completion_tokens: 5,
+            prompt_tokens_details: { cached_tokens: 50 },
+          },
+        },
+      });
+
+    await writeFile(
+      filePath,
+      [
+        // Same request, same step, same numbers: one call written four
+        // times, including a numeric-string stepSeq and a tool result.
+        line('a', 'reasoning', 5, 500),
+        line('b', 'message', 5, 500),
+        line('c', 'function_call', '5', 500),
+        line('d', 'function_call_result', 5, 500),
+        // A different step is a different call.
+        line('e', 'function_call', 6, 600),
+      ].join('\n') + '\n',
+    );
+
+    const { result } = await parseCodebuddyIncremental({}, SINCE, {
+      projectFiles: [filePath],
+      defaultModel: 'codebuddy-unknown',
+    });
+
+    assert.equal(result.eventsParsed, 2);
+    assert.equal(result.buckets.length, 1);
+    const bucket = result.buckets[0]!;
+    assert.equal(bucket.input_tokens, 450 + 550);
+    assert.equal(bucket.cached_input_tokens, 100);
+    assert.equal(bucket.output_tokens, 10);
+    assert.equal(bucket.conversation_count, 1);
+  } finally {
+    if (prev === undefined) delete process.env.CODEBUDDY_HOME;
+    else process.env.CODEBUDDY_HOME = prev;
+  }
+});
+
+test('parseCodebuddyIncremental counts separate CLI turns as separate conversations', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-cb-turns-'));
+  const prev = process.env.CODEBUDDY_HOME;
+  process.env.CODEBUDDY_HOME = home;
+  try {
+    const projects = join(home, 'projects', 'p1');
+    await mkdir(projects, { recursive: true });
+    const filePath = join(projects, 'sess-turns.jsonl');
+    const ts = Date.parse('2026-12-09T09:00:00.000Z');
+    const line = (id: string, requestId: string, stepSeq: number): string =>
+      JSON.stringify({
+        id,
+        type: 'function_call',
+        timestamp: ts + stepSeq * 1_000,
+        sessionId: 'sess-turns',
+        providerData: {
+          conversationRequestId: requestId,
+          messageId: `msg-${id}`,
+          stepSeq,
+          model: 'cb-model',
+          rawUsage: { prompt_tokens: 100, completion_tokens: 1 },
+        },
+      });
+
+    await writeFile(
+      filePath,
+      [line('a', 'req-a', 1), line('b', 'req-a', 2), line('c', 'req-b', 3)].join('\n') + '\n',
+    );
+
+    const { result } = await parseCodebuddyIncremental({}, SINCE, {
+      projectFiles: [filePath],
+      defaultModel: 'codebuddy-unknown',
+    });
+
+    assert.equal(result.eventsParsed, 3);
+    const bucket = result.buckets[0]!;
+    assert.equal(bucket.input_tokens, 300);
+    assert.equal(bucket.conversation_count, 2);
+  } finally {
+    if (prev === undefined) delete process.env.CODEBUDDY_HOME;
+    else process.env.CODEBUDDY_HOME = prev;
+  }
+});
+
+test('parseCodebuddyIncremental still reads pre-step-format assistant messages', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-cb-legacy-'));
+  const prev = process.env.CODEBUDDY_HOME;
+  process.env.CODEBUDDY_HOME = home;
+  try {
+    const projects = join(home, 'projects', 'p1');
+    await mkdir(projects, { recursive: true });
+    const filePath = join(projects, 'sess-legacy.jsonl');
+    const ts = Date.parse('2026-12-09T10:00:00.000Z');
+    const line = (id: string, role: string, completion: number): string =>
+      JSON.stringify({
+        id,
+        type: 'message',
+        role,
+        timestamp: ts,
+        sessionId: 'sess-legacy',
+        providerData: {
+          model: 'cb-model',
+          rawUsage: { prompt_tokens: 100, completion_tokens: completion },
+        },
+      });
+
+    await writeFile(
+      filePath,
+      [
+        // Old format: cumulative usage on the assistant message, no stepSeq.
+        line('m1', 'assistant', 40),
+        // Echoed prompt: never billed.
+        line('u1', 'user', 999),
+      ].join('\n') + '\n',
+    );
+
+    const { result } = await parseCodebuddyIncremental({}, SINCE, {
+      projectFiles: [filePath],
+      defaultModel: 'codebuddy-unknown',
+    });
+
+    assert.equal(result.eventsParsed, 1);
+    const bucket = result.buckets[0]!;
+    assert.equal(bucket.input_tokens, 100);
+    assert.equal(bucket.output_tokens, 40);
+    assert.equal(bucket.conversation_count, 1);
+  } finally {
+    if (prev === undefined) delete process.env.CODEBUDDY_HOME;
+    else process.env.CODEBUDDY_HOME = prev;
+  }
+});
+
+test('parseCodebuddyIncremental fullRescan replays consumed files', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-cb-rescan-'));
+  const prev = process.env.CODEBUDDY_HOME;
+  process.env.CODEBUDDY_HOME = home;
+  try {
+    const projects = join(home, 'projects', 'p1');
+    await mkdir(projects, { recursive: true });
+    const filePath = join(projects, 'sess-rescan.jsonl');
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        id: 'r1',
+        type: 'function_call',
+        timestamp: Date.parse('2026-12-09T11:00:00.000Z'),
+        sessionId: 'sess-rescan',
+        providerData: {
+          conversationRequestId: 'req-r',
+          stepSeq: 1,
+          model: 'cb-model',
+          rawUsage: { prompt_tokens: 100, completion_tokens: 5 },
+        },
+      }) + '\n',
+    );
+    const st = statSync(filePath);
+    const cursors: CursorsFile = {
+      codebuddy: {
+        seenIds: ['sess-rescan:req-r:1'],
+        fileOffsets: {
+          [filePath]: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino },
+        },
+      },
+    } as CursorsFile;
+
+    const incremental = await parseCodebuddyIncremental(cursors, SINCE, {
+      projectFiles: [filePath],
+      defaultModel: 'codebuddy-unknown',
+    });
+    assert.equal(incremental.result.eventsParsed, 0);
+
+    const rescanned = await parseCodebuddyIncremental(cursors, SINCE, {
+      projectFiles: [filePath],
+      defaultModel: 'codebuddy-unknown',
+      fullRescan: true,
+    });
+    assert.equal(rescanned.result.fullRescan, true);
+    assert.equal(rescanned.result.eventsParsed, 1);
+    assert.equal(rescanned.result.buckets[0]!.input_tokens, 100);
+  } finally {
+    if (prev === undefined) delete process.env.CODEBUDDY_HOME;
+    else process.env.CODEBUDDY_HOME = prev;
+  }
+});
+
 test('parseCodebuddyIncremental reads App / extension history messages', async () => {
   const root = await mkdtemp(join(tmpdir(), 'tud-cb-ext-'));
   const messagesDir = join(
