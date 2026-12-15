@@ -96,11 +96,19 @@ export function GatewayCcSwitchImportModal({ onClose, onImported }: {
 
   return (
     <Modal.Backdrop isOpen onOpenChange={open => { if (!open && !importing) onClose(); }} variant="opaque" isDismissable={!importing} isKeyboardDismissDisabled={importing}>
-      <Modal.Container size="sm" scroll="inside">
-        <Modal.Dialog aria-label="CC Switch 导入" className="w-full max-w-[33.6rem] p-4 sm:p-5">
-          <Modal.CloseTrigger aria-label="关闭 CC Switch 导入" isDisabled={importing} />
-          <Modal.Header><Modal.Heading>CC Switch 导入</Modal.Heading></Modal.Header>
-          <Modal.Body className="grid content-start gap-2" aria-busy={loading}>
+      <Modal.Container size="sm" className="p-4 sm:p-5">
+        <Modal.Dialog
+          aria-label="CC Switch 导入"
+          className="flex max-h-[min(82vh,36rem)] w-full max-w-[33.6rem] flex-col overflow-hidden p-0!"
+        >
+          <Modal.CloseTrigger aria-label="关闭 CC Switch 导入" isDisabled={importing} className="end-4 top-4" />
+          <Modal.Header className="shrink-0 border-b border-border/60 px-4 py-4 pe-12 sm:px-5">
+            <Modal.Heading>CC Switch 导入</Modal.Heading>
+          </Modal.Header>
+          <Modal.Body
+            className="m-0! grid min-h-0 flex-1 content-start gap-2 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 [scrollbar-gutter:stable] [scrollbar-width:thin] [scrollbar-color:rgb(0_0_0/12%)_transparent] dark:[scrollbar-color:rgb(255_255_255/14%)_transparent] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-black/10 dark:[&::-webkit-scrollbar-thumb]:bg-white/15 [&::-webkit-scrollbar-track]:bg-transparent"
+            aria-busy={loading}
+          >
             {error ? <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-soft-foreground">{error}</p> : null}
             {result?.imported.length ? <p role="status" className="text-sm text-success">已导入 {result.imported.length} 个供应商</p> : null}
             {result?.startError ? <p role="alert" className="text-sm text-warning">{routerErrorMessage(result.startError)}</p> : null}
@@ -109,9 +117,9 @@ export function GatewayCcSwitchImportModal({ onClose, onImported }: {
                 <span role="status" className="sr-only">正在读取本机配置</span>
                 <ul aria-hidden="true" className="grid gap-1">
                   {Array.from({ length: 4 }, (_, index) => (
-                    <li key={index} className="flex min-h-14 items-center gap-3 py-2 pe-3">
+                    <li key={index} className="flex min-h-14 min-w-0 items-center gap-3 py-2">
                       <Skeleton className="size-4 shrink-0 rounded" />
-                      <div className="grid flex-1 gap-2">
+                      <div className="grid min-w-0 flex-1 gap-2">
                         <Skeleton className="h-3 w-28 max-w-full rounded" />
                         <Skeleton className="h-2.5 w-48 max-w-full rounded" />
                       </div>
@@ -124,17 +132,17 @@ export function GatewayCcSwitchImportModal({ onClose, onImported }: {
                 {list.found ? '未找到可导入的 API 密钥供应商。' : '未找到本机 CC Switch 配置。'}
               </p>
             ) : list ? (
-              <ul className="-mx-3 grid gap-1" aria-label="CC Switch 供应商">
+              <ul className="grid min-w-0 gap-1" aria-label="CC Switch 供应商">
                 {list.providers.map(provider => (
                   <li key={provider.id} className="min-w-0">
-                    <Checkbox className="w-full" isSelected={provider.imported || selected.has(provider.id)} isDisabled={importing || provider.imported || (allSelected && !selected.has(provider.id))} onChange={checked => setChecked(provider.id, checked)}>
-                      <span className="block w-full rounded-lg transition-colors hover:bg-default has-[:focus-visible]:bg-default">
-                        <Checkbox.Content className="flex min-h-14 w-full items-start gap-3 rounded-lg px-3 py-2">
+                    <Checkbox className="w-full min-w-0" isSelected={provider.imported || selected.has(provider.id)} isDisabled={importing || provider.imported || (allSelected && !selected.has(provider.id))} onChange={checked => setChecked(provider.id, checked)}>
+                      <span className="block min-w-0 w-full rounded-lg transition-colors hover:bg-default has-[:focus-visible]:bg-default">
+                        <Checkbox.Content className="flex min-h-14 w-full min-w-0 items-start gap-3 rounded-lg px-2 py-2 sm:px-3">
                           <Checkbox.Control className="mt-0.5 shrink-0"><Checkbox.Indicator /></Checkbox.Control>
-                          <span className="grid min-w-0 flex-1 gap-0.5">
+                          <span className="grid min-w-0 flex-1 gap-0.5 overflow-hidden">
                             <span className="truncate text-sm font-medium">{provider.name}</span>
                             <span className="truncate text-xs text-muted">{APP_LABELS[provider.appType] ?? provider.appType} · {provider.baseUrl}</span>
-                            {rowErrors.has(provider.id) ? <span role="alert" className="text-xs text-danger">{routerErrorMessage(rowErrors.get(provider.id)!)}</span> : null}
+                            {rowErrors.has(provider.id) ? <span role="alert" className="break-words text-xs text-danger">{routerErrorMessage(rowErrors.get(provider.id)!)}</span> : null}
                           </span>
                           {provider.imported ? <span className="shrink-0 self-center text-xs text-muted">已导入</span> : null}
                         </Checkbox.Content>
@@ -145,7 +153,7 @@ export function GatewayCcSwitchImportModal({ onClose, onImported }: {
               </ul>
             ) : null}
           </Modal.Body>
-          <Modal.Footer className="flex-row flex-wrap items-center gap-2">
+          <Modal.Footer className="shrink-0 flex-row flex-wrap items-center gap-2 border-t border-border/60 px-4 py-3 sm:px-5">
             {selectionLimit > 0 ? (
               <Checkbox
                 isSelected={allSelected}
