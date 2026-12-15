@@ -25,6 +25,14 @@ import { queryDbJson, readSqliteWithSnapshot, sqliteTableExists } from './sqlite
 
 export const CODEX_LEDGER_COLLECTOR = 'codex-ledger';
 
+/**
+ * Normalize rollout basename so in-place compressed `.jsonl.zst` matches
+ * `state_*.sqlite` `rollout_path` entries that still end in `.jsonl`.
+ */
+export function normalizeCodexRolloutName(rolloutPath: string): string {
+  return basename(rolloutPath).replace(/\.zst$/i, '');
+}
+
 /** Codex names its ledger `state_<schema-version>.sqlite`. */
 const LEDGER_FILE_NAME = /^state(?:_(\d+))?\.sqlite$/;
 
@@ -69,6 +77,8 @@ export interface CodexRolloutScan {
   /** Parsed deltas this round, including `statsSince` skips and fork replay. */
   observed: number;
   sessionId: string | null;
+  /** Parent session id when the rollout itself is a fork. */
+  forkedFromId?: string | null;
 }
 
 /** Ledger databases under every Codex home (may not exist). */
@@ -215,6 +225,12 @@ export function loadCodexLedgerThreads(opts: LoadCodexLedgerOptions): LoadCodexL
 
 export interface ReconcileCodexLedgerOptions {
   ledgerTotals: Record<string, { tokens: number }>;
+  /**
+   * Last observed `state_*.sqlite` `tokens_used` for this thread, when known.
+   * Prevents a JSONL lead (`ledgerTotals > tokens_used`) from being mistaken
+   * for a `tokens_used` shrink/reset on a later ledger poll.
+   */
+  previousDbTokens?: number;
   jsonlEmitted: number;
   jsonlLifetime: number | null;
   jsonlObserved: number;
@@ -235,16 +251,41 @@ function scanForThread(
   thread: CodexLedgerThread,
   scans: ReadonlyMap<string, CodexRolloutScan>,
 ): CodexRolloutScan {
+  const matchedKeys = new Set<string>();
+  const matched: CodexRolloutScan[] = [];
   if (thread.rolloutPath) {
-    const byPath = scans.get(basename(thread.rolloutPath));
-    if (byPath) return byPath;
-  }
-  if (thread.id) {
-    for (const scan of scans.values()) {
-      if (scan.sessionId === thread.id) return scan;
+    const key = normalizeCodexRolloutName(thread.rolloutPath);
+    const byPath = scans.get(key);
+    if (byPath) {
+      matchedKeys.add(key);
+      matched.push(byPath);
     }
   }
-  return emptyScan();
+  if (thread.id) {
+    for (const [key, scan] of scans.entries()) {
+      if (scan.sessionId === thread.id && !matchedKeys.has(key)) {
+        matchedKeys.add(key);
+        matched.push(scan);
+      }
+    }
+  }
+  if (matched.length === 0) return emptyScan();
+  if (matched.length === 1) return matched[0]!;
+  let emitted = 0;
+  let observed = 0;
+  let lifetime: number | null = null;
+  let sessionId: string | null = null;
+  let forkedFromId: string | null | undefined;
+  for (const scan of matched) {
+    emitted += scan.emitted;
+    observed += scan.observed;
+    if (scan.lifetime != null) {
+      lifetime = lifetime == null ? scan.lifetime : Math.max(lifetime, scan.lifetime);
+    }
+    if (!sessionId && scan.sessionId) sessionId = scan.sessionId;
+    if (!forkedFromId && scan.forkedFromId) forkedFromId = scan.forkedFromId;
+  }
+  return { emitted, lifetime, observed, sessionId, forkedFromId };
 }
 
 /**
@@ -272,7 +313,8 @@ export function reconcileCodexLedgerThread(
     return false;
   }
 
-  const isReset = thread.tokensUsed > 0 && thread.tokensUsed < previous;
+  const prevDbTokens = opts.previousDbTokens ?? previous;
+  const isReset = thread.tokensUsed > 0 && thread.tokensUsed < prevDbTokens;
   const budget = isReset ? thread.tokensUsed : Math.max(0, thread.tokensUsed - previous);
   let gap: number;
   if (isReset) {
@@ -328,6 +370,8 @@ export function reconcileCodexLedgerThread(
 export interface ApplyCodexLedgerOptions {
   dbMtimes: Record<string, number>;
   ledgerTotals: Record<string, { tokens: number }>;
+  /** Last observed `state_*.sqlite` `tokens_used` per thread id. */
+  ledgerDbTokens?: Record<string, number>;
   /** Rollout basenames present in the file cursor before this round. */
   priorRolloutNames: ReadonlySet<string>;
   /** Keyed by rollout basename. */
@@ -361,14 +405,41 @@ export function applyCodexLedger(opts: ApplyCodexLedgerOptions): ApplyCodexLedge
   let eventsParsed = 0;
   const reconciled = new Set<string>();
   if (!loaded.error) {
+    const threadTokensById = new Map<string, number>();
+    for (const t of loaded.threads) {
+      threadTokensById.set(t.id, Math.max(threadTokensById.get(t.id) ?? 0, t.tokensUsed));
+    }
     for (const thread of loaded.threads) {
       const scan = scanForThread(thread, opts.scans);
-      const rolloutName = thread.rolloutPath ? basename(thread.rolloutPath) : '';
+      const rolloutName = thread.rolloutPath
+        ? normalizeCodexRolloutName(thread.rolloutPath)
+        : '';
+      // An untouched fork inherits its parent's `tokens_used` in `state_*.sqlite`
+      // while having 0 token_count events of its own; do not re-bill the parent.
+      const parentTokens = scan.forkedFromId
+        ? Math.max(
+            threadTokensById.get(scan.forkedFromId) ?? 0,
+            opts.ledgerTotals[scan.forkedFromId]?.tokens ?? 0,
+          )
+        : 0;
+      const inheritedForkLifetime =
+        scan.lifetime == null &&
+        scan.emitted === 0 &&
+        scan.observed === 0 &&
+        scan.forkedFromId &&
+        parentTokens >= thread.tokensUsed &&
+        thread.tokensUsed > 0
+          ? thread.tokensUsed
+          : scan.lifetime;
       if (
         reconcileCodexLedgerThread(thread, {
           ledgerTotals: opts.ledgerTotals,
+          ...(opts.ledgerDbTokens &&
+          Object.prototype.hasOwnProperty.call(opts.ledgerDbTokens, thread.id)
+            ? { previousDbTokens: opts.ledgerDbTokens[thread.id] }
+            : {}),
           jsonlEmitted: scan.emitted,
-          jsonlLifetime: scan.lifetime,
+          jsonlLifetime: inheritedForkLifetime,
           jsonlObserved: scan.observed,
           alreadyCounted: rolloutName !== '' && opts.priorRolloutNames.has(rolloutName),
           sinceMs: opts.sinceMs,
@@ -376,6 +447,9 @@ export function applyCodexLedger(opts: ApplyCodexLedgerOptions): ApplyCodexLedge
         })
       ) {
         eventsParsed += 1;
+      }
+      if (opts.ledgerDbTokens) {
+        opts.ledgerDbTokens[thread.id] = thread.tokensUsed;
       }
       reconciled.add(thread.id);
     }

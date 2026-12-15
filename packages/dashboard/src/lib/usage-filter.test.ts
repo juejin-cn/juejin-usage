@@ -15,6 +15,7 @@ import {
   filterProjectRowsBySources,
   filterToolRows,
   filterTrendRowsBySources,
+  formatRequestCaption,
   summarizeTrendRows,
 } from './usage-filter.ts';
 
@@ -555,5 +556,140 @@ describe('tool and model filtering', () => {
     const filteredModels = filterModelRowsBySources(modelRows, ['claude'], ['sonnet']);
     assert.equal(filteredModels.length, 1);
     assert.equal(filteredModels[0]?.tokens, 500);
+  });
+
+  it('uses per-source daily metrics when filtering by source only', () => {
+    const dayWithSources: DailyUsageRow = {
+      date: '2026-07-28',
+      tokens: 1_100_000,
+      costUsd: 1.5,
+      inputTokens: 60_000,
+      outputTokens: 20_000,
+      cachedInputTokens: 1_020_000,
+      cacheCreationInputTokens: 0,
+      models: {
+        [dailyModelKey('codex', 'gpt-5.4')]: 1_000_000,
+        [dailyModelKey('claude', 'sonnet')]: 100_000,
+      },
+      sources: [
+        {
+          source: 'codex',
+          tokens: 1_000_000,
+          costUsd: 0.25,
+          localMetrics: {
+            version: 1,
+            uncachedInputTokens: 20_000,
+            cacheReadTokens: 970_000,
+            cacheWriteTokens: 0,
+            outputTokens: 10_000,
+            reasoningOutputTokens: 0,
+            requestCount: 42,
+            knownRequestCount: 42,
+            cacheHitRate: 970_000 / 990_000,
+            missingReasons: [],
+          },
+        },
+        {
+          source: 'claude',
+          tokens: 100_000,
+          costUsd: 1.25,
+          localMetrics: {
+            version: 1,
+            uncachedInputTokens: 40_000,
+            cacheReadTokens: 50_000,
+            cacheWriteTokens: 0,
+            outputTokens: 10_000,
+            reasoningOutputTokens: 0,
+            requestCount: 8,
+            knownRequestCount: 8,
+            cacheHitRate: 50_000 / 90_000,
+            missingReasons: [],
+          },
+        },
+      ],
+    };
+
+    const { dailyRows } = filterTrendRowsBySources({
+      dailyRows: [
+        {
+          ...dailyRow('2026-07-28', 1_100_000),
+          inputTokens: 60_000,
+          uncachedInputTokens: 60_000,
+          cachedInputTokens: 1_020_000,
+          outputTokens: 20_000,
+          costUsd: 1.5,
+          requestCount: 50,
+          knownRequestCount: 50,
+        },
+        {
+          ...dailyRow('2026-07-29', 0),
+          inputTokens: 0,
+          uncachedInputTokens: 0,
+          cachedInputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+          requestCount: 0,
+          knownRequestCount: 0,
+        },
+      ],
+      hourlyRows: [],
+      hourlyApiRows: [],
+      heatmapDays: [dayWithSources],
+      modelRows: [
+        { source: 'codex', model: 'gpt-5.4', tokens: 1_000_000, costUsd: 0.25, pct: 90.9 },
+        { source: 'claude', model: 'sonnet', tokens: 100_000, costUsd: 1.25, pct: 9.1 },
+      ],
+      toolRows: [
+        {
+          source: 'codex',
+          tokens: 1_000_000,
+          costUsd: 0.25,
+          pct: 90.9,
+          models: [{ model: 'gpt-5.4', tokens: 1_000_000, costUsd: 0.25, pct: 100 }],
+        },
+        {
+          source: 'claude',
+          tokens: 100_000,
+          costUsd: 1.25,
+          pct: 9.1,
+          models: [{ model: 'sonnet', tokens: 100_000, costUsd: 1.25, pct: 100 }],
+        },
+      ],
+      selectedSources: ['codex'],
+    });
+
+    const summary = summarizeTrendRows({ dailyRows, hourlyRows: [], hourly: false });
+    assert.equal(summary.totalTokens, 1_000_000);
+    assert.equal(summary.totalCostUsd, 0.25);
+    assert.equal(summary.inputTokens, 20_000);
+    assert.equal(summary.cachedInputTokens, 970_000);
+    assert.equal(summary.outputTokens, 10_000);
+    assert.equal(summary.requestCount, 42);
+    assert.equal(summary.knownRequestCount, 42);
+  });
+});
+
+describe('formatRequestCaption', () => {
+  it('hides misleading zero requests when tokens exist without request evidence', () => {
+    assert.equal(
+      formatRequestCaption({ requestCount: null, knownRequestCount: 0, totalTokens: 2_200_000 }),
+      null,
+    );
+    assert.equal(
+      formatRequestCaption({ requestCount: null, knownRequestCount: 0, totalTokens: 0 }),
+      '0 次请求',
+    );
+    assert.equal(
+      formatRequestCaption({ requestCount: null, knownRequestCount: 15, totalTokens: 2_200_000 }),
+      '15 次请求',
+    );
+    assert.equal(
+      formatRequestCaption({ requestCount: 8364, knownRequestCount: 8364, totalTokens: 1_310_000 }),
+      '8,364 次请求',
+    );
+    assert.equal(
+      formatRequestCaption({ totalTokens: 1_000 }),
+      null,
+    );
   });
 });

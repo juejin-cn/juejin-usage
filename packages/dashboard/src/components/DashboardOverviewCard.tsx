@@ -32,6 +32,7 @@ import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 import { shouldRollMetricDigits } from '@/lib/metric-digit-motion';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
+import { formatRequestCaption } from '@/lib/usage-filter';
 
 const MemoHeatmapSection = memo(HeatmapSection);
 
@@ -213,13 +214,6 @@ export function DashboardOverviewCard({
       </Card>
     </section>
   );
-}
-
-/** Prefer complete count; fall back to known evidence without "至少" wording. */
-function formatRequestCaption(summary: DashboardUsageSummary): string | null {
-  const count = summary.requestCount ?? summary.knownRequestCount;
-  if (count == null) return null;
-  return `${count.toLocaleString('zh-CN')} 次请求`;
 }
 
 /** OpenUsage / Anthropic-style: cache_read / (input + cache_read + cache_write). */
