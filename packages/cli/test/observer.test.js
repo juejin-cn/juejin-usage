@@ -42,6 +42,14 @@ test('observer rejects writes and follows desktop sync without modifying shared 
     await stop();
     await rm(home, { recursive: true, force: true });
   });
+  if (process.platform === 'win32') {
+    // Windows can initialize Roaming on first use. Include it in the baseline
+    // and keep child processes inside the temporary profile.
+    env.APPDATA = join(home, 'AppData', 'Roaming');
+    env.LOCALAPPDATA = join(home, 'AppData', 'Local');
+    await mkdir(env.APPDATA, { recursive: true });
+    await mkdir(env.LOCALAPPDATA, { recursive: true });
+  }
   await mkdir(dir);
   await writeRuntimeOwner({ pid: process.pid, kind: 'desktop' }, dir);
   const config = {
