@@ -28,6 +28,14 @@ export const CLAUDE_COLLECTOR_DESKTOP = 'claude-desktop';
 /** Max lines to scan from file start for cwd (incremental sync may start mid-file). */
 const CWD_PEEK_MAX_LINES = 80;
 
+/**
+ * Cap on remembered per-message usage snapshots (one entry per assistant
+ * message, forever otherwise). Matches `MAX_SEEN_HASHES` in the codex parser and
+ * `MAX_SEEN_USAGE` in command-code: dropping the oldest entries can only cost a
+ * recount when a log is later truncated and replayed from the start.
+ */
+const MAX_SEEN_USAGE = 50_000;
+
 interface ClaudeCacheCreation {
   ephemeral_5m_input_tokens?: number;
   ephemeral_1h_input_tokens?: number;
@@ -196,6 +204,19 @@ interface PendingClaudeRow {
   totals: TokenTotals;
 }
 
+/** Keep the newest `MAX_SEEN_USAGE` snapshots; JSON key order is insertion order. */
+function capSeenUsage(
+  seenUsage: Record<string, TokenTotals>,
+): Record<string, TokenTotals> {
+  const keys = Object.keys(seenUsage);
+  if (keys.length <= MAX_SEEN_USAGE) return seenUsage;
+  const next: Record<string, TokenTotals> = {};
+  for (const key of keys.slice(keys.length - MAX_SEEN_USAGE)) {
+    next[key] = seenUsage[key]!;
+  }
+  return next;
+}
+
 function underAnyRoot(filePath: string, roots: string[]): string | null {
   for (const root of roots) {
     const prefix = root.endsWith(sep) ? root : root + sep;
@@ -251,6 +272,13 @@ export async function parseClaudeIncremental(
   const seenUsage = claudeCursor.seenUsage;
   const legacyHashes = new Set(claudeCursor.seenHashes ?? []);
   const bucketState: BucketAccumulator = new Map();
+
+  // Session logs are deleted/rotated; their offsets are dead weight once the
+  // file is gone (a recreated path starts from 0 and re-syncs by itself).
+  const presentFiles = new Set(files);
+  for (const filePath of Object.keys(claudeCursor.files)) {
+    if (!presentFiles.has(filePath)) delete claudeCursor.files[filePath];
+  }
 
   let eventsParsed = 0;
   let filesProcessed = 0;
@@ -392,15 +420,12 @@ export async function parseClaudeIncremental(
     filesProcessed += 1;
   }
 
-  // Retain identities for as long as logs can be replayed (truncation/range changes).
-  claudeCursor.seenUsage = seenUsage;
-  const remainingLegacy = Array.from(legacyHashes).filter(
+  // Keep the newest snapshots only, and drop legacy first-wins keys that the
+  // last-wins map now covers — mirroring every seen key here doubled the state.
+  claudeCursor.seenUsage = capSeenUsage(seenUsage);
+  claudeCursor.seenHashes = Array.from(legacyHashes).filter(
     (k) => !claudeCursor.seenUsage![k],
   );
-  claudeCursor.seenHashes = [
-    ...remainingLegacy,
-    ...Object.keys(claudeCursor.seenUsage),
-  ];
 
   return {
     result: {
