@@ -6,6 +6,8 @@ import { TokenDetails } from './TokenDetails';
 import { HeatmapTooltip } from './HeatmapTooltip';
 import { Button } from '@web/components/ui/button';
 import type { DashboardDataSource } from '@/hooks/useDashboardData';
+import { displayCostAmount, formatCost, formatCostCaption } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { useShareSnapshot } from '@/hooks/ShareSnapshotContext';
 import { ActivityHeatmap } from '@/components/ActivityHeatmap';
 import { UsageDistribution } from './UsageDistribution';
@@ -52,15 +54,32 @@ const metricValueRow = 'mt-2.5 flex gap-2 sm:mt-3';
 const chartGrid = 'grid min-w-0 md:grid-cols-2 [&>:last-child]:border-black/6 dark:[&>:last-child]:border-white/6 max-md:[&>:last-child]:border-t md:[&>:last-child]:border-l';
 const placeholder = 'rounded bg-surface-secondary';
 
-const currencyFormat: Format = { style: 'currency', currency: 'USD', useGrouping: false };
+function costFormat(currency: string): Format {
+  return {
+    style: 'currency',
+    currency,
+    // en-US + CNY defaults to "CN¥…"; narrowSymbol keeps a plain "¥".
+    currencyDisplay: currency === 'CNY' ? 'narrowSymbol' : 'symbol',
+    useGrouping: false,
+  };
+}
 const tokenFormat: Format = { notation: 'compact', maximumFractionDigits: 1 };
-const currencyFormatter = new Intl.NumberFormat('en-US', currencyFormat);
 const tokenFormatter = new Intl.NumberFormat('en-US', tokenFormat);
 const metricNumberClass = 'shrink-0 whitespace-nowrap font-din text-xl/none font-bold tabular-nums sm:text-2xl/none';
 
 const metricTiming = { duration: 320, easing: 'ease-out' };
 
-function MetricNumber({ value, currency = false, exact }: { value: number; currency?: boolean; exact?: string }) {
+function MetricNumber({
+  value,
+  currency = false,
+  currencyCode = 'USD',
+  exact,
+}: {
+  value: number;
+  currency?: boolean;
+  currencyCode?: string;
+  exact?: string;
+}) {
   const canAnimate = useCanAnimate();
   const isWindows = typeof navigator !== 'undefined' &&
     detectOsFamily(navigator.userAgent, navigator.platform) === 'windows';
@@ -74,7 +93,9 @@ function MetricNumber({ value, currency = false, exact }: { value: number; curre
 
   const finiteValue = Number.isFinite(value) ? value : 0;
   if (!canRoll) {
-    const formatter = currency ? currencyFormatter : tokenFormatter;
+    const formatter = currency
+      ? new Intl.NumberFormat('en-US', costFormat(currencyCode))
+      : tokenFormatter;
     return <span className={metricNumberClass} title={exact}>{formatter.format(finiteValue)}</span>;
   }
 
@@ -85,7 +106,7 @@ function MetricNumber({ value, currency = false, exact }: { value: number; curre
       transformTiming={metricTiming}
       spinTiming={metricTiming}
       locales="en-US"
-      format={currency ? currencyFormat : tokenFormat}
+      format={currency ? costFormat(currencyCode) : tokenFormat}
       value={ready ? finiteValue : 0}
     />
   );
@@ -173,6 +194,7 @@ export function UsageOverview({
   selectedTools?: string[];
   selectedModels?: string[];
 }) {
+  const currency = useCurrency();
   const { publishSnapshot } = useShareSnapshot();
   const isHourly = days === 1;
   const hasFilters = selectedTools.length > 0 || selectedModels.length > 0;
@@ -300,8 +322,10 @@ export function UsageOverview({
   }
 
   const rows = isHourly ? visibleTrendRows.hourlyRows : visibleTrendRows.dailyRows;
+  const isCny = currency.display === 'cny';
+  const costCaption = formatCostCaption(visibleSummary.totalCostUsd);
   const metrics = [
-    { label: '预估费用', trend: visibleMetricTrends.totalCostUsd, values: rows.map(row => row.costUsd), value: visibleSummary.totalCostUsd, currency: true },
+    { label: '预估费用', trend: visibleMetricTrends.totalCostUsd, values: rows.map(row => row.costUsd), value: displayCostAmount(visibleSummary.totalCostUsd), currency: true, currencyCode: isCny ? 'CNY' : 'USD', caption: costCaption, exact: formatCost(visibleSummary.totalCostUsd) },
     { label: '总 Token', trend: visibleMetricTrends.totalTokens, values: rows.map(row => row.totalTokens), details: <TokenDetails summary={visibleSummary} />, value: visibleSummary.totalTokens, exact: formatTokensExact(visibleSummary.totalTokens) },
     { label: '输入 Token', trend: visibleMetricTrends.inputTokens, values: rows.map(row => row.inputTokens), value: visibleSummary.inputTokens, exact: formatTokensExact(visibleSummary.inputTokens) },
     { label: '输出 Token', trend: visibleMetricTrends.outputTokens, values: rows.map(row => row.outputTokens), value: visibleSummary.outputTokens, exact: formatTokensExact(visibleSummary.outputTokens) },
@@ -310,7 +334,7 @@ export function UsageOverview({
   return (
     <div aria-busy={refreshing} className="@container divide-y divide-black/6 dark:divide-white/6">
       <dl className="grid grid-cols-1 @xs:grid-cols-2 @3xl:grid-cols-4">
-        {metrics.map(({ label, value, currency, exact, details, trend, values }) => (
+        {metrics.map(({ label, value, currency, currencyCode, caption, exact, details, trend, values }) => (
           <div key={label} className={metricCell}>
             <dt className="flex flex-wrap items-center gap-1 text-sm/5 text-muted">
               <span className="inline-flex items-center gap-0.5 font-bold">
@@ -319,7 +343,15 @@ export function UsageOverview({
               <TrendBadge trend={trend} days={days} />
             </dt>
             <dd className={`${metricValueRow} items-baseline`}>
-              <MetricNumber value={value} currency={currency} exact={exact} />
+              <MetricNumber
+                currency={currency}
+                currencyCode={currencyCode}
+                exact={exact}
+                value={value}
+              />
+              {caption ? (
+                <span className="text-xs font-medium text-muted">{caption}</span>
+              ) : null}
               <MetricBars
                 label={`${label} · ${days === 1 ? '今日每小时' : '近 ' + days + ' 天'}趋势`}
                 values={values}

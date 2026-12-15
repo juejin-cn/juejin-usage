@@ -10,7 +10,9 @@ import {
   type ToolModelChartSeries,
   type ToolModelStackedChartRow,
 } from '@/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens } from '@/lib/format';
+import { formatCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 
@@ -27,6 +29,7 @@ export function ToolModelUsagePanel({
 }: {
   rows: DashboardToolUsageRow[];
 }) {
+  useCurrency();
   const headingId = useId();
   const viewTotalTokens = useMemo(
     () => rows.reduce((sum, row) => sum + row.tokens, 0),
@@ -142,9 +145,9 @@ function ToolLabelColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
             </span>
             <span
               className="mt-0.5 block truncate text-xs text-muted tabular-nums"
-              title={`${row.modelCount} 个模型 · ${formatUsd(row.costUsd)}`}
+              title={`${row.modelCount} 个模型 · ${formatCost(row.costUsd)}`}
             >
-              {row.modelCount} 个模型 · {formatUsd(row.costUsd)}
+              {row.modelCount} 个模型 · {formatCost(row.costUsd)}
             </span>
           </span>
         </div>
@@ -277,7 +280,7 @@ function ToolStackedBars({
               </div>
               <span className="text-muted tabular-nums">
                 {formatTokens(hovered.segment.tokens)} ·{' '}
-                {formatUsd(hovered.segment.costUsd)} ·{' '}
+                {formatCost(hovered.segment.costUsd)} ·{' '}
                 {formatPct(hovered.segment.pct)}
               </span>
               <span className="text-xs text-muted">
@@ -326,7 +329,7 @@ function AccessibleUsageDetails({
         {rows.map((row) => (
           <li key={row.source}>
             {sourceLabel(row.source)}：{formatTokens(row.tokens)}，
-            {formatUsd(row.costUsd)}，占全部 Token {formatPct(row.pct)}，
+            {formatCost(row.costUsd)}，占全部 Token {formatPct(row.pct)}，
             {row.modelCount} 个模型。
             <ul>
               {series.map((item) => {
@@ -336,7 +339,7 @@ function AccessibleUsageDetails({
                 return (
                   <li key={item.key}>
                     {segment.model}：{formatTokens(segment.tokens)}，
-                    {formatUsd(segment.costUsd)}，占当前平台 Token{' '}
+                    {formatCost(segment.costUsd)}，占当前平台 Token{' '}
                     {formatPct(segment.pct)}。
                   </li>
                 );

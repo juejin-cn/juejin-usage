@@ -22,12 +22,13 @@ import type {
   DashboardMetricTrends,
   DashboardUsageSummary,
 } from '@/lib/dashboard-mock-data';
+import { formatTokens, formatTokensExact } from '@/lib/format';
 import {
-  formatRmb,
-  formatTokens,
-  formatTokensExact,
-  formatUsd,
-} from '@/lib/format';
+  displayCostAmount,
+  formatCostCaption,
+  formatDisplayCost,
+} from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 import { shouldRollMetricDigits } from '@/lib/metric-digit-motion';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
@@ -76,13 +77,17 @@ export function DashboardOverviewCard({
   const cacheHitRate = showLocalMetrics
     ? cacheHitRateFromSummary(summary)
     : null;
-  const costCaption = formatRmb(summary.totalCostUsd);
+  const currency = useCurrency();
+  // NumberFlow formats the already-converted amount; only `cny` uses ¥.
+  const costCurrencyCode = currency.display === 'cny' ? 'CNY' : 'USD';
+  const costCaption = formatCostCaption(summary.totalCostUsd);
   const metrics = [
     {
       id: 'cost',
       label: '预估费用',
-      value: summary.totalCostUsd,
-      exactFormat: formatUsd,
+      value: displayCostAmount(summary.totalCostUsd),
+      exactFormat: formatDisplayCost,
+      currencyCode: costCurrencyCode,
       caption: costCaption,
       trend: {
         comparison: metricTrends.totalCostUsd,
@@ -168,6 +173,9 @@ export function DashboardOverviewCard({
                   <MetricValue
                     animated={rollDigits}
                     currency={metric.id === 'cost'}
+                    currencyCode={
+                      metric.id === 'cost' ? metric.currencyCode : undefined
+                    }
                     exactFormat={metric.exactFormat}
                     label={metric.label}
                     value={metric.value}
@@ -340,12 +348,14 @@ function HeatmapSection({
 function MetricValue({
   animated,
   currency,
+  currencyCode = 'USD',
   exactFormat,
   label,
   value,
 }: {
   animated: boolean;
   currency: boolean;
+  currencyCode?: string;
   exactFormat: (value: number) => string;
   label: string;
   value: number;
@@ -361,6 +371,7 @@ function MetricValue({
 
   const finiteValue = Number.isFinite(value) ? value : 0;
   const exactValue = exactFormat(finiteValue);
+  const costFormat = currency ? costNumberFlowFormat(currencyCode) : null;
   const shared = {
     'aria-label': `${label} ${exactValue}`,
     'data-slot': 'metric-value',
@@ -370,14 +381,16 @@ function MetricValue({
   };
 
   if (!animated) {
-    const formatter = currency ? CURRENCY_VALUE_FORMAT : TOKEN_VALUE_FORMAT;
+    const formatter = costFormat
+      ? new Intl.NumberFormat('en-US', costFormat)
+      : TOKEN_VALUE_FORMAT;
     return <span {...shared}>{formatter.format(finiteValue)}</span>;
   }
 
   return (
     <NumberFlow
       {...shared}
-      format={currency ? CURRENCY_FORMAT : TOKEN_FORMAT}
+      format={costFormat ?? TOKEN_FORMAT}
       locales="en-US"
       transformTiming={METRIC_TIMING}
       spinTiming={METRIC_TIMING}
@@ -387,17 +400,20 @@ function MetricValue({
   );
 }
 
-const CURRENCY_FORMAT: Format = {
-  currency: 'USD',
-  style: 'currency',
-  useGrouping: false,
-};
+function costNumberFlowFormat(currencyCode: string): Format {
+  return {
+    currency: currencyCode,
+    // en-US + CNY defaults to "CN¥…"; narrowSymbol keeps a plain "¥".
+    currencyDisplay: currencyCode === 'CNY' ? 'narrowSymbol' : 'symbol',
+    style: 'currency',
+    useGrouping: false,
+  };
+}
+
 const TOKEN_FORMAT: Format = {
   maximumFractionDigits: 1,
   notation: 'compact',
 };
-/** Same rules as the NumberFlow formats above, for hosts that render static text. */
-const CURRENCY_VALUE_FORMAT = new Intl.NumberFormat('en-US', CURRENCY_FORMAT);
 const TOKEN_VALUE_FORMAT = new Intl.NumberFormat('en-US', TOKEN_FORMAT);
 const METRIC_TIMING = { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
 

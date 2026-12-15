@@ -31,6 +31,7 @@ import {
 } from '@/lib/api';
 import { openJuejinLogin } from '@/lib/juejin-client-link';
 import { AboutContent } from '@/components/AboutContent';
+import { CurrencySettings } from '@/components/CurrencySettings';
 import { DataCalibrateSection } from '@/components/DataCalibrateSection';
 import { JuejinLoginConsentModal } from '@/components/JuejinLoginConsentModal';
 import { StatusBanner } from '@/components/StatusBanner';
@@ -149,6 +150,7 @@ export function SettingsPanel({
       case 'app':
         return (
           <div className="flex flex-col gap-3">
+            <CurrencySettings />
             <TauriAppSettings />
             <TauriUpdateSettings />
             <AppSettingsPanel />
@@ -267,7 +269,7 @@ export function SettingsPanel({
         ) : null}
         <Tabs.Panel className={SETTINGS_SCROLL_PANEL} id="pet">{resolvedTab === 'pet' && <TauriPetSettings />}</Tabs.Panel>
         <Tabs.Panel className={SETTINGS_SCROLL_PANEL} id="app">
-          {resolvedTab === 'app' && <div className="flex flex-col gap-5"><TauriAppSettings /><TauriUpdateSettings /><AppSettingsPanel /></div>}
+          {resolvedTab === 'app' && <div className="flex flex-col gap-5"><CurrencySettings /><TauriAppSettings /><TauriUpdateSettings /><AppSettingsPanel /></div>}
         </Tabs.Panel>
         <Tabs.Panel className={SETTINGS_SCROLL_PANEL} id="about">
           {resolvedTab === 'about' && <AboutContent />}

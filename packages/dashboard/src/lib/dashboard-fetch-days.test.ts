@@ -33,7 +33,13 @@ test('dailyDays grows with range when range exceeds heatmap lookback', () => {
   assert.deepEqual(resolveDashboardFetchDays(400), {
     dailyDays: 400,
     breakdownDays: 400,
-    hourlyDays: 400,
+    // Hourly stays capped; the chart renders daily points at this width.
+    hourlyDays: 90,
+  });
+  assert.deepEqual(resolveDashboardFetchDays(3650), {
+    dailyDays: 3650,
+    breakdownDays: 3650,
+    hourlyDays: 90,
   });
 });
 

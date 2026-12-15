@@ -3,7 +3,9 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'rec
 import { buildUsageTrendChartRows, type UsageTrendChartPoint } from '@juejin-opensource/jusage-core/dashboard-trend';
 import { ChartContainer, ChartTooltip, type ChartConfig } from '@/components/ChartPrimitives';
 import type { DashboardDailyUsageRow, DashboardHourlyUsageRow } from '@/lib/dashboard-mock-data';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import { formatCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { localDateNow } from '@/lib/stats-timezone';
 import { CompositionBar, CompositionTable } from './UsageComposition';
 import { Segmented } from './Segmented';
@@ -25,7 +27,7 @@ function TrendDetails({ point, cost }: { point: UsageTrendChartPoint; cost: bool
   const rows = breakdown.map(key => ({ key, ...config[key], count: point[key] }));
   const hasShares = point.totalTokens > 0 && rows.reduce((sum, row) => sum + row.count, 0) <= point.totalTokens;
   const tokens = formatTokens(point.totalTokens);
-  const amount = formatUsd(point.costUsd);
+  const amount = formatCost(point.costUsd);
 
   return (
     <div className="web-chart-tooltip w-72 max-w-[90cqw] p-3 text-left">
@@ -51,7 +53,7 @@ function chartAxes(cost = false) {
       <CartesianGrid vertical={false} strokeDasharray="3 3" />
       <XAxis dataKey="label" tickFormatter={(label: string) => label.replace(/^\d{4}-(\d{2}-\d{2})$/, '$1')}
         axisLine={false} tickLine={false} minTickGap={16} tickMargin={8} />
-      <YAxis axisLine={false} tickLine={false} width={46} tickFormatter={cost ? formatUsd : formatTokens} />
+      <YAxis axisLine={false} tickLine={false} width={46} tickFormatter={cost ? formatCost : formatTokens} />
       <ChartTooltip wrapperStyle={{ zIndex: 10 }} content={({ active, payload }) => {
         const point: UsageTrendChartPoint | undefined = payload?.[0]?.payload;
         return active && point ? <TrendDetails point={point} cost={cost} /> : null;
@@ -68,6 +70,7 @@ export function UsageTrendCharts({ days, hourlyRows, dailyRows }: {
   hourlyRows: DashboardHourlyUsageRow[];
   dailyRows: DashboardDailyUsageRow[];
 }) {
+  useCurrency();
   const [tokenView, setTokenView] = useState<'all' | 'detail'>('all');
   const [trendView, setTrendView] = useState<'tokens' | 'cost'>('tokens');
   const today = localDateNow();

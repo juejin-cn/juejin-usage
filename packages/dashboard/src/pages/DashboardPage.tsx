@@ -3,6 +3,7 @@ import { type ComponentType, memo, startTransition, useCallback, useEffect, useM
 import { Xmark } from '@gravity-ui/icons';
 import { Button, Chip } from '@heroui/react';
 import {
+  ALL_RANGE_DAYS,
   DASHBOARD_RANGE_DAYS,
   DashboardFilter,
   type DashboardRange,
@@ -35,6 +36,14 @@ import {
   filterTrendRowsBySources,
   summarizeTrendRows,
 } from '@/lib/usage-filter';
+
+const SHARE_RANGE_LABELS: Record<DashboardRange, string> = {
+  today: '今天',
+  'last-7-days': '近 7 天',
+  'last-30-days': '近 30 天',
+  'last-90-days': '近 90 天',
+  all: '全部时间',
+};
 
 const MemoDashboardOverviewCard = memo(DashboardOverviewCard);
 const MemoTokenUsageTrendCard = memo(TokenUsageTrendCard);
@@ -111,7 +120,7 @@ export function DashboardPage({
   const isHourly = dayScoped || rangeDays === 1;
   const shareRangeLabel = selectedDate
     ? formatFilterDayLabel(selectedDate)
-    : rangeDays === 1 ? '今天' : `近 ${rangeDays} 天`;
+    : SHARE_RANGE_LABELS[range];
   const shareToolLabel = selectedTools.length > 0
     ? selectedTools.map(sourceLabel).join('、')
     : '全部工具';
@@ -190,7 +199,9 @@ export function DashboardPage({
     ? dayScoped
       ? '当日小时'
       : '今日小时'
-    : `近 ${rangeDays} 日`;
+    : rangeDays >= ALL_RANGE_DAYS
+      ? '全部时间'
+      : `近 ${rangeDays} 日`;
   const visibleProjectRows = useMemo(
     () => filterProjectRowsBySources(view.projectModelUsage, selectedTools),
     [selectedTools, view.projectModelUsage],
