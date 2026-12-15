@@ -6,8 +6,12 @@ import {
   CURRENCY_RATE_STORAGE_KEY,
   CURRENCY_RATE_OVERRIDE_STORAGE_KEY,
   DEFAULT_USD_CNY_RATE,
+  displayCostAmount,
+  formatCost,
+  formatCostCaption,
   formatCnyAmount,
   formatUsdAmount,
+  invalidateCurrencyCache,
   readCurrencyDisplay,
   refreshExchangeRate,
   resolveCurrencyState,
@@ -156,4 +160,39 @@ test('manual override skips the network', async () => {
   });
   assert.equal(ok, false);
   assert.equal(called, false);
+});
+
+test('cny display shows only yuan; both keeps a secondary caption', () => {
+  const original = globalThis.localStorage;
+  const storage = memoryStorage({
+    [CURRENCY_DISPLAY_STORAGE_KEY]: 'cny',
+    [CURRENCY_RATE_OVERRIDE_STORAGE_KEY]: '7',
+  });
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: storage,
+  });
+  invalidateCurrencyCache();
+  try {
+    assert.equal(displayCostAmount(10), 70);
+    assert.equal(formatCost(10), '¥70.00');
+    assert.equal(formatCostCaption(10), null);
+
+    storage.setItem(CURRENCY_DISPLAY_STORAGE_KEY, 'both');
+    invalidateCurrencyCache();
+    assert.equal(displayCostAmount(10), 10);
+    assert.equal(formatCost(10), '$10.00 ≈ ¥70.00');
+    assert.equal(formatCostCaption(10), '≈ ¥70.00');
+
+    storage.setItem(CURRENCY_DISPLAY_STORAGE_KEY, 'usd');
+    invalidateCurrencyCache();
+    assert.equal(formatCost(10), '$10.00');
+    assert.equal(formatCostCaption(10), null);
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: original,
+    });
+    invalidateCurrencyCache();
+  }
 });

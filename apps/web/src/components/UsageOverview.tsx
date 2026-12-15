@@ -55,7 +55,13 @@ const chartGrid = 'grid min-w-0 md:grid-cols-2 [&>:last-child]:border-black/6 da
 const placeholder = 'rounded bg-surface-secondary';
 
 function costFormat(currency: string): Format {
-  return { style: 'currency', currency, useGrouping: false };
+  return {
+    style: 'currency',
+    currency,
+    // en-US + CNY defaults to "CN¥…"; narrowSymbol keeps a plain "¥".
+    currencyDisplay: currency === 'CNY' ? 'narrowSymbol' : 'symbol',
+    useGrouping: false,
+  };
 }
 const tokenFormat: Format = { notation: 'compact', maximumFractionDigits: 1 };
 const tokenFormatter = new Intl.NumberFormat('en-US', tokenFormat);

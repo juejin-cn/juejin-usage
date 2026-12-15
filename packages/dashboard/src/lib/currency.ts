@@ -295,11 +295,15 @@ export function formatDisplayCostCompact(value: number): string {
   return value >= 10 ? `${symbol}${value.toFixed(0)}` : `${symbol}${value.toFixed(1)}`;
 }
 
-/** Secondary caption for the currency that is not primary, or null. */
+/**
+ * Secondary caption for dual-currency display, or null.
+ * Only `both` shows a second line (`≈ ¥…`); `usd` / `cny` stay single-currency.
+ */
 export function formatCostCaption(usd: number): string | null {
   const state = getCurrencyState();
-  if (state.display === 'cny') return `≈ ${formatUsdAmount(usd)}`;
-  if (state.display === 'both') return `≈ ${formatCnyAmount(usdToCny(usd, state.rate))}`;
+  if (state.display === 'both') {
+    return `≈ ${formatCnyAmount(usdToCny(usd, state.rate))}`;
+  }
   return null;
 }
 
