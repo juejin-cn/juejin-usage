@@ -452,6 +452,26 @@ test('cursor composer fast tiers fall back to their base composer price', () => 
   assert.equal(c25.output, 2.5);
 });
 
+test('codex fast / flex models resolve their own tier rows', () => {
+  const fast = getModelPricing('gpt-5.5-fast', { source: 'codex' });
+  assert.equal(fast.input, 12.5);
+  assert.equal(fast.output, 75);
+  assert.equal(fast.cache_read, 1.25);
+
+  const flex = getModelPricing('gpt-5.5-flex', { source: 'codex' });
+  assert.equal(flex.input, 2.5);
+  assert.equal(flex.output, 15);
+
+  const solFast = getModelPricing('gpt-5.6-sol-fast', { source: 'codex' });
+  assert.equal(solFast.input, 10);
+  assert.equal(solFast.output, 60);
+
+  // No tier row for this model: fall back to its base row, not the default.
+  const noTier = getModelPricing('gpt-6.2-sol-fast', { source: 'codex' });
+  assert.equal(noTier.input, 2);
+  assert.equal(noTier.output, 10);
+});
+
 test('cursor auto uses the Cursor-specific price instead of a global alias', () => {
   const p = getModelPricing('auto', { source: 'cursor' });
   assert.equal(p.input, 1.25);

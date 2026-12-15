@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 
 import { parseCodexIncremental } from '../src/parsers/codex.js';
-import { modelFromRolloutEvent } from '../src/parsers/rollout-model.js';
+import {
+  billingModelForServiceTier,
+  modelFromRolloutEvent,
+  serviceTierFromRolloutEvent,
+} from '../src/parsers/rollout-model.js';
+import { computeRowCost } from '../src/pricing/index.js';
 import { codexHomeCandidates } from '../src/paths.js';
 import type { CursorsFile } from '../src/types.js';
 
@@ -300,12 +305,208 @@ test('parseCodexIncremental uses the model from thread settings', async () => {
   });
 });
 
+test('serviceTierFromRolloutEvent reads every rollout shape and defaults to null', () => {
+  assert.equal(
+    serviceTierFromRolloutEvent({
+      type: 'thread_settings_applied',
+      thread_settings: { model: 'gpt-5.5', service_tier: 'priority' },
+    }),
+    'priority',
+  );
+  assert.equal(
+    serviceTierFromRolloutEvent({
+      type: 'thread_settings_applied',
+      payload: { thread_settings: { model: 'gpt-5.5', service_tier: 'Default' } },
+    }),
+    'default',
+  );
+  assert.equal(
+    serviceTierFromRolloutEvent({ type: 'turn_context', payload: { service_tier: 'flex' } }),
+    'flex',
+  );
+  assert.equal(
+    serviceTierFromRolloutEvent({ type: 'world_state', payload: { state: { service_tier: 'priority' } } }),
+    'priority',
+  );
+  assert.equal(serviceTierFromRolloutEvent({ type: 'event_msg', payload: {} }), null);
+});
+
+test('billingModelForServiceTier only suffixes priced tiers', () => {
+  assert.equal(billingModelForServiceTier('gpt-5.5', 'priority'), 'gpt-5.5-fast');
+  assert.equal(billingModelForServiceTier('gpt-5.5', 'fast'), 'gpt-5.5-fast');
+  assert.equal(billingModelForServiceTier('gpt-5.5', 'flex'), 'gpt-5.5-flex');
+  assert.equal(billingModelForServiceTier('gpt-5.5', 'default'), 'gpt-5.5');
+  assert.equal(billingModelForServiceTier('gpt-5.5', 'auto'), 'gpt-5.5');
+  assert.equal(billingModelForServiceTier('gpt-5.5', null), 'gpt-5.5');
+  assert.equal(billingModelForServiceTier('gpt-5.5-fast', 'priority'), 'gpt-5.5-fast');
+});
+
+test('parseCodexIncremental bills fast (priority) turns at the fast price tier', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'ai-usage-codex-'));
+  const sessionsDir = join(tempHome, '.codex', 'sessions', '2026', '06', '11');
+  await mkdir(sessionsDir, { recursive: true });
+  await writeFile(
+    join(sessionsDir, 'rollout-fast.jsonl'),
+    [
+      '{"type":"session_meta","payload":{"id":"fast-session","cwd":"/Users/dev/my-app"}}',
+      '{"type":"thread_settings_applied","thread_settings":{"model":"gpt-5.5","service_tier":"priority"}}',
+      '{"timestamp":"2026-06-11T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000000,"output_tokens":100000,"total_tokens":1100000}}}}',
+    ].join('\n'),
+    'utf8',
+  );
+
+  await withIsolatedCodexHome(tempHome, async () => {
+    const { result } = await parseCodexIncremental({}, '2026-01-01T00:00:00.000Z');
+    assert.equal(result.buckets.length, 1);
+    const bucket = result.buckets[0]!;
+    assert.equal(bucket.model, 'gpt-5.5-fast');
+    // fast row: 12.5 in / 75 out per 1M; the ordinary row would be 5 / 30.
+    assert.equal(computeRowCost(bucket), 12.5 + 7.5);
+  });
+});
+
+test('parseCodexIncremental bills flex turns at the flex price tier', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'ai-usage-codex-'));
+  const sessionsDir = join(tempHome, '.codex', 'sessions', '2026', '06', '12');
+  await mkdir(sessionsDir, { recursive: true });
+  await writeFile(
+    join(sessionsDir, 'rollout-flex.jsonl'),
+    [
+      '{"type":"session_meta","payload":{"id":"flex-session","cwd":"/Users/dev/my-app"}}',
+      '{"type":"turn_context","payload":{"model":"gpt-5.5","service_tier":"flex"}}',
+      '{"timestamp":"2026-06-12T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000000,"output_tokens":100000,"total_tokens":1100000}}}}',
+    ].join('\n'),
+    'utf8',
+  );
+
+  await withIsolatedCodexHome(tempHome, async () => {
+    const { result } = await parseCodexIncremental({}, '2026-01-01T00:00:00.000Z');
+    assert.equal(result.buckets.length, 1);
+    assert.equal(result.buckets[0]!.model, 'gpt-5.5-flex');
+    assert.equal(computeRowCost(result.buckets[0]!), 2.5 + 1.5);
+  });
+});
+
+test('parseCodexIncremental keeps default-tier usage at the base price', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'ai-usage-codex-'));
+  const sessionsDir = join(tempHome, '.codex', 'sessions', '2026', '06', '13');
+  await mkdir(sessionsDir, { recursive: true });
+  await writeFile(
+    join(sessionsDir, 'rollout-default.jsonl'),
+    [
+      '{"type":"session_meta","payload":{"id":"default-session","cwd":"/Users/dev/my-app"}}',
+      '{"type":"thread_settings_applied","thread_settings":{"model":"gpt-5.5","service_tier":"default"}}',
+      '{"timestamp":"2026-06-13T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000000,"output_tokens":100000,"total_tokens":1100000}}}}',
+    ].join('\n'),
+    'utf8',
+  );
+
+  await withIsolatedCodexHome(tempHome, async () => {
+    const { result } = await parseCodexIncremental({}, '2026-01-01T00:00:00.000Z');
+    assert.equal(result.buckets.length, 1);
+    assert.equal(result.buckets[0]!.model, 'gpt-5.5');
+    assert.equal(computeRowCost(result.buckets[0]!), 5 + 3);
+  });
+});
+
+test('parseCodexIncremental does not double count when the tier changes mid-session', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'ai-usage-codex-'));
+  const sessionsDir = join(tempHome, '.codex', 'sessions', '2026', '06', '14');
+  await mkdir(sessionsDir, { recursive: true });
+  await writeFile(
+    join(sessionsDir, 'rollout-switch.jsonl'),
+    [
+      '{"type":"session_meta","payload":{"id":"switch-session","cwd":"/Users/dev/my-app"}}',
+      '{"type":"thread_settings_applied","thread_settings":{"model":"gpt-5.5","service_tier":"default"}}',
+      '{"timestamp":"2026-06-14T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}}}}',
+      '{"type":"thread_settings_applied","thread_settings":{"model":"gpt-5.5","service_tier":"priority"}}',
+      '{"timestamp":"2026-06-14T10:10:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":3000,"output_tokens":200,"total_tokens":3200}}}}',
+    ].join('\n'),
+    'utf8',
+  );
+
+  await withIsolatedCodexHome(tempHome, async () => {
+    const { result } = await parseCodexIncremental({}, '2026-01-01T00:00:00.000Z');
+    // Cumulative deltas stay keyed on the base model, so the second event only
+    // adds the 2000 in / 100 out it introduced — under the fast price.
+    const input = result.buckets.reduce((sum, b) => sum + b.input_tokens, 0);
+    const output = result.buckets.reduce((sum, b) => sum + b.output_tokens, 0);
+    assert.equal(input, 3000);
+    assert.equal(output, 200);
+    const models = result.buckets.map((b) => b.model).sort();
+    assert.deepEqual(models, ['gpt-5.5', 'gpt-5.5-fast']);
+  });
+});
+
+test('parseCodexIncremental keeps the tier across tail scans without info.model', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'ai-usage-codex-'));
+  const sessionsDir = join(tempHome, '.codex', 'sessions', '2026', '06', '15');
+  await mkdir(sessionsDir, { recursive: true });
+  const filePath = join(sessionsDir, 'rollout-tail-tier.jsonl');
+  await writeFile(
+    filePath,
+    [
+      '{"type":"session_meta","payload":{"id":"tail-tier-session","cwd":"/Users/dev/my-app"}}',
+      '{"type":"thread_settings_applied","thread_settings":{"model":"gpt-5.5","service_tier":"priority"}}',
+    ].join('\n'),
+    'utf8',
+  );
+
+  await withIsolatedCodexHome(tempHome, async () => {
+    const cursors: CursorsFile = {};
+    await parseCodexIncremental(cursors, '2026-01-01T00:00:00.000Z');
+    assert.equal(cursors.codex!.files[filePath]!.lastServiceTier, 'priority');
+
+    await writeFile(
+      filePath,
+      `${[
+        '{"type":"session_meta","payload":{"id":"tail-tier-session","cwd":"/Users/dev/my-app"}}',
+        '{"type":"thread_settings_applied","thread_settings":{"model":"gpt-5.5","service_tier":"priority"}}',
+        '{"timestamp":"2026-06-15T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":50,"output_tokens":10,"total_tokens":60}}}}',
+      ].join('\n')}\n`,
+      'utf8',
+    );
+    const { result } = await parseCodexIncremental(cursors, '2026-01-01T00:00:00.000Z');
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets[0]?.model, 'gpt-5.5-fast');
+  });
+});
+
+test('parseCodexIncremental recovers the tier from the skipped prefix', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'ai-usage-codex-'));
+  const sessionsDir = join(tempHome, '.codex', 'sessions', '2026', '06', '16');
+  await mkdir(sessionsDir, { recursive: true });
+  const filePath = join(sessionsDir, 'rollout-prefix-tier.jsonl');
+  const context = [
+    '{"type":"session_meta","payload":{"id":"prefix-tier-session","cwd":"/Users/dev/my-app"}}',
+    '{"type":"thread_settings_applied","thread_settings":{"model":"gpt-5.5","service_tier":"priority"}}',
+  ];
+  await writeFile(filePath, `${context.join('\n')}\n`, 'utf8');
+
+  await withIsolatedCodexHome(tempHome, async () => {
+    const cursors: CursorsFile = {};
+    await parseCodexIncremental(cursors, '2026-01-01T00:00:00.000Z');
+    // Simulate a cursor written before tier tracking existed.
+    delete cursors.codex!.files[filePath]!.lastServiceTier;
+
+    await writeFile(
+      filePath,
+      `${[
+        ...context,
+        '{"timestamp":"2026-06-16T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":50,"output_tokens":10,"total_tokens":60}}}}',
+      ].join('\n')}\n`,
+      'utf8',
+    );
+    const { result } = await parseCodexIncremental(cursors, '2026-01-01T00:00:00.000Z');
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets[0]?.model, 'gpt-5.5-fast');
+  });
+});
+
 const CONTEXT_ONLY = [
   '{"type":"session_meta","payload":{"id":"desktop-session","cwd":"/Users/dev/alipay-service"}}',
   '{"type":"turn_context","payload":{"model":"deepseek-v4-flash"}}',
-].join('\n');
-
-const TOKEN_WITHOUT_MODEL =
+].join('\n');const TOKEN_WITHOUT_MODEL =
   '{"timestamp":"2026-08-21T02:26:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":50,"output_tokens":10,"total_tokens":60}}}}';
 
 test('modelFromRolloutEvent reads turn_context, thread settings, and world_state', () => {

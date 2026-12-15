@@ -15,9 +15,11 @@ import { resolveProjectName } from '../project-name.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
 import { createJsonlLineReader } from './jsonl-tail.js';
 import {
+  billingModelForServiceTier,
   modelFromRolloutEvent,
   readModel,
-  recoverLastModelBeforeOffset,
+  recoverRolloutSettingsBeforeOffset,
+  serviceTierFromRolloutEvent,
 } from './rollout-model.js';
 import {
   accumulateBucket,
@@ -258,9 +260,20 @@ export async function parseEveryCodeIncremental(
 
     let turnContextModel =
       sameInode && !truncated ? (readModel(prev?.lastModel) ?? 'unknown') : 'unknown';
-    if (sameInode && !truncated && startOffset > 0 && !readModel(prev?.lastModel)) {
-      const recovered = await recoverLastModelBeforeOffset(filePath, startOffset);
-      if (recovered) turnContextModel = recovered;
+    // `undefined` marks a cursor written before tier tracking: rescan the
+    // already-parsed prefix once so the tail keeps billing fast / flex usage
+    // at its own price instead of silently reverting to the base model.
+    let turnContextServiceTier: string | null =
+      sameInode && !truncated ? (prev?.lastServiceTier ?? null) : null;
+    if (
+      sameInode &&
+      !truncated &&
+      startOffset > 0 &&
+      (!readModel(prev?.lastModel) || prev?.lastServiceTier === undefined)
+    ) {
+      const recovered = await recoverRolloutSettingsBeforeOffset(filePath, startOffset);
+      if (recovered.model && !readModel(prev?.lastModel)) turnContextModel = recovered.model;
+      if (recovered.serviceTier) turnContextServiceTier = recovered.serviceTier;
     }
     let sessionUuid: string | null = meta.sessionId;
 
@@ -287,6 +300,8 @@ export async function parseEveryCodeIncremental(
       ) {
         const model = modelFromRolloutEvent(obj);
         if (model) turnContextModel = model;
+        const serviceTier = serviceTierFromRolloutEvent(obj);
+        if (serviceTier) turnContextServiceTier = serviceTier;
         continue;
       }
 
@@ -329,7 +344,7 @@ export async function parseEveryCodeIncremental(
       accumulateBucket(
         bucketState,
         'every-code',
-        model,
+        billingModelForServiceTier(model, turnContextServiceTier),
         meta.sessionProject,
         hourStart,
         delta,
@@ -349,6 +364,7 @@ export async function parseEveryCodeIncremental(
       tokenCountSeen,
       prevTotal: prevTotalSave,
       lastModel: turnContextModel,
+      lastServiceTier: turnContextServiceTier,
       meta,
     };
     filesProcessed += 1;

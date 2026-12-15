@@ -36,15 +36,63 @@ export function modelFromRolloutEvent(obj: Record<string, unknown>): string | nu
 }
 
 /**
- * Scan bytes `[0, endOffset)` for the last model event. Used when an old
- * incremental bookmark has an offset but no `lastModel`.
+ * Service tier recorded on a Codex / Every Code rollout event, if any.
+ *
+ * `thread_settings_applied` carries `thread_settings.service_tier` (`default`
+ * for ordinary requests, `priority` — the app's fast mode — for the pricier
+ * queue). Accept the top-level and `payload`-nested shapes, plus a bare
+ * `payload.service_tier` that newer `turn_context` / `world_state` events add.
  */
-export async function recoverLastModelBeforeOffset(
+export function serviceTierFromRolloutEvent(obj: Record<string, unknown>): string | null {
+  const settings =
+    (obj.thread_settings as Record<string, unknown> | undefined) ??
+    ((obj.payload as Record<string, unknown> | undefined)
+      ?.thread_settings as Record<string, unknown> | undefined);
+  const fromSettings = readModel(settings?.service_tier);
+  if (fromSettings) return fromSettings.toLowerCase();
+
+  const payload = obj.payload as Record<string, unknown> | undefined;
+  const state = (payload?.state as Record<string, unknown> | undefined) ?? payload;
+  const direct = readModel(state?.service_tier);
+  return direct ? direct.toLowerCase() : null;
+}
+
+/**
+ * Model key to bill a rollout event under.
+ *
+ * Priority (fast) requests are priced higher and flex requests lower; the
+ * pricing bundle ships those variants as `-fast` / `-flex` rows, so the tier
+ * is carried in the model name. Everything else (`default`, `auto`, missing)
+ * keeps the plain model. The key is used for grouping/cost only — dedup and
+ * cumulative-delta bookkeeping stay on the un-suffixed model.
+ */
+export function billingModelForServiceTier(
+  model: string,
+  serviceTier: string | null | undefined,
+): string {
+  if (!model) return model;
+  const tier = serviceTier?.trim().toLowerCase();
+  const suffix = tier === 'priority' || tier === 'fast' ? '-fast' : tier === 'flex' ? '-flex' : null;
+  if (!suffix || model.toLowerCase().endsWith(suffix)) return model;
+  return `${model}${suffix}`;
+}
+
+export interface RolloutSettings {
+  model: string | null;
+  serviceTier: string | null;
+}
+
+/**
+ * Scan bytes `[0, endOffset)` for the last model / tier event. Used when an
+ * old incremental bookmark has an offset but no `lastModel` (or predates
+ * `lastServiceTier`).
+ */
+export async function recoverRolloutSettingsBeforeOffset(
   filePath: string,
   endOffset: number,
-): Promise<string | null> {
-  if (endOffset <= 0) return null;
-  let lastModel: string | null = null;
+): Promise<RolloutSettings> {
+  const settings: RolloutSettings = { model: null, serviceTier: null };
+  if (endOffset <= 0) return settings;
   const stream = createReadStream(filePath, {
     start: 0,
     end: endOffset - 1,
@@ -55,10 +103,20 @@ export async function recoverLastModelBeforeOffset(
     try {
       const obj = JSON.parse(line) as Record<string, unknown>;
       const model = modelFromRolloutEvent(obj);
-      if (model) lastModel = model;
+      if (model) settings.model = model;
+      const serviceTier = serviceTierFromRolloutEvent(obj);
+      if (serviceTier) settings.serviceTier = serviceTier;
     } catch {
       continue;
     }
   }
-  return lastModel;
+  return settings;
+}
+
+/** Scan bytes `[0, endOffset)` for the last model event. */
+export async function recoverLastModelBeforeOffset(
+  filePath: string,
+  endOffset: number,
+): Promise<string | null> {
+  return (await recoverRolloutSettingsBeforeOffset(filePath, endOffset)).model;
 }
