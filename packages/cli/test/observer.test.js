@@ -24,7 +24,8 @@ async function snapshot(home) {
 }
 
 test('observer rejects writes and follows desktop sync without modifying shared files', { timeout: 90_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), 'jusage-observer-'));
+  const root = await mkdtemp(join(tmpdir(), 'jusage-observer-'));
+  const home = join(root, 'home');
   const dir = join(home, '.ai-usage');
   const codex = join(home, '.codex');
   const env = {
@@ -40,13 +41,15 @@ test('observer rejects writes and follows desktop sync without modifying shared 
   }
   t.after(async () => {
     await stop();
-    await rm(home, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   });
+  await mkdir(home);
   if (process.platform === 'win32') {
-    // Windows can initialize Roaming on first use. Include it in the baseline
-    // and keep child processes inside the temporary profile.
+    // Windows initializes Roaming on first use. PowerShell also caches startup
+    // data in LOCALAPPDATA when checking the owner PID. Isolate that cache
+    // outside the shared home so all application files remain under assertion.
     env.APPDATA = join(home, 'AppData', 'Roaming');
-    env.LOCALAPPDATA = join(home, 'AppData', 'Local');
+    env.LOCALAPPDATA = join(root, 'Local');
     await mkdir(env.APPDATA, { recursive: true });
     await mkdir(env.LOCALAPPDATA, { recursive: true });
   }
