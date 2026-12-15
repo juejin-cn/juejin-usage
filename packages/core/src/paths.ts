@@ -79,8 +79,18 @@ export function cursorKeychainPasswordPath(dataDir: string): string {
   return join(dataDir, 'cursor-keychain-password.bin');
 }
 
+/** Legacy single-file cursors (pre per-source split); still read for migration. */
 export function cursorsPath(dataDir: string): string {
   return join(dataDir, 'cursors.json');
+}
+
+/**
+ * Per-source cursor shards. Each sync round rewrites only the sources that
+ * changed, so a large dedup table no longer forces the whole file to be
+ * re-serialised (see #266).
+ */
+export function cursorsDir(dataDir: string): string {
+  return join(dataDir, 'cursors');
 }
 
 export function queueDir(dataDir: string): string {
