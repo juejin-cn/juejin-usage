@@ -40,12 +40,14 @@
     "react-dom": "^19.0.0",
     "recharts": "^3.8.0",
     "tailwind-merge": "^3.6.0",
-    "tailwindcss": "^4.3.2"
+    "tailwindcss": "^4.3.2",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@tanstack/router-plugin": "^1.168.20",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.8.2",
     "vite": "^6.2.2"
