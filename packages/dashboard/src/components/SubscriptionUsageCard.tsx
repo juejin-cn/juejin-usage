@@ -112,7 +112,7 @@ function SubscriptionUsageCardContent({
       aria-hidden={!visible}
       inert={!visible}
       data-visible={visible}
-      data-metric-count={displayedMetrics.length}
+      data-metric-count={previewMetrics.length}
       className="subscription-usage-card min-w-0 select-none self-start overflow-hidden rounded-2xl px-3 pb-3 pt-2"
     >
       <Card.Content className="grid content-start gap-0 p-0">
