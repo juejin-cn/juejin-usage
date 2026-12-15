@@ -5,7 +5,12 @@ import { stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { sep } from 'node:path';
 
-import type { CursorsFile, QueueBucket, TokenTotals } from '../types.js';
+import type {
+  ClaudeFileCursor,
+  CursorsFile,
+  QueueBucket,
+  TokenTotals,
+} from '../types.js';
 import {
   claudeCliProjectsDirs,
   claudeDesktopProjectsDirs,
@@ -27,6 +32,13 @@ export const CLAUDE_COLLECTOR_DESKTOP = 'claude-desktop';
 
 /** Max lines to scan from file start for cwd (incremental sync may start mid-file). */
 const CWD_PEEK_MAX_LINES = 80;
+
+/**
+ * Upper bound for `cursors.claude.seenUsage`, matching the other channels
+ * (codex / command-code). Every assistant message used to add a permanent
+ * entry, so `cursors.json` grew without limit; oldest keys are dropped first.
+ */
+const MAX_SEEN_USAGE = 50_000;
 
 interface ClaudeCacheCreation {
   ephemeral_5m_input_tokens?: number;
@@ -229,6 +241,33 @@ export async function listClaudeProjectFiles(): Promise<string[]> {
   return files.sort();
 }
 
+/**
+ * Keep the newest `MAX_SEEN_USAGE` dedup entries. Object key order is insertion
+ * order, so dropping from the front drops the oldest messages first.
+ */
+function capSeenUsage(seenUsage: Record<string, TokenTotals>): Record<string, TokenTotals> {
+  const keys = Object.keys(seenUsage);
+  if (keys.length <= MAX_SEEN_USAGE) return seenUsage;
+  const next: Record<string, TokenTotals> = {};
+  for (const key of keys.slice(keys.length - MAX_SEEN_USAGE)) {
+    next[key] = seenUsage[key]!;
+  }
+  return next;
+}
+
+/**
+ * Forget byte cursors for logs that no longer exist. A re-created file is read
+ * from offset 0 and deduped through `seenUsage`, so the offset is safe to drop;
+ * keeping the entries otherwise pins every session ever seen in `cursors.json`.
+ * `live` holds the files found in this round, so only unlisted ones are stat'ed.
+ */
+function pruneMissingFiles(files: Record<string, ClaudeFileCursor>, live: Set<string>): void {
+  for (const filePath of Object.keys(files)) {
+    if (live.has(filePath)) continue;
+    if (!existsSync(filePath)) delete files[filePath];
+  }
+}
+
 export interface ParseClaudeResult {
   buckets: QueueBucket[];
   eventsParsed: number;
@@ -392,15 +431,16 @@ export async function parseClaudeIncremental(
     filesProcessed += 1;
   }
 
-  // Retain identities for as long as logs can be replayed (truncation/range changes).
-  claudeCursor.seenUsage = seenUsage;
-  const remainingLegacy = Array.from(legacyHashes).filter(
+  // Retain identities for as long as logs can be replayed (truncation/range changes),
+  // but keep the map bounded the way every other channel already is.
+  claudeCursor.seenUsage = capSeenUsage(seenUsage);
+  // `seenHashes` is only the first-wins fallback for cursors written before
+  // `seenUsage` existed; keys already in `seenUsage` must not be mirrored here,
+  // or the two copies both grow forever.
+  claudeCursor.seenHashes = Array.from(legacyHashes).filter(
     (k) => !claudeCursor.seenUsage![k],
   );
-  claudeCursor.seenHashes = [
-    ...remainingLegacy,
-    ...Object.keys(claudeCursor.seenUsage),
-  ];
+  pruneMissingFiles(claudeCursor.files, new Set(files));
 
   return {
     result: {

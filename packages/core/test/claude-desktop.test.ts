@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, unlink, writeFile } from 'node:fs/promises';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
@@ -13,6 +13,7 @@ import {
 } from '../src/paths.js';
 import { listClaudeProjectFiles, parseClaudeIncremental } from '../src/parsers/claude.js';
 import { resetProjectNameCache } from '../src/project-name.js';
+import type { TokenTotals } from '../src/types.js';
 import { appSupportDir, pinHomeEnv } from './platform-fixtures.js';
 
 function hasGit(): boolean {
@@ -515,5 +516,133 @@ test('parseClaudeIncremental does not lose a message written across two scans', 
 
     const third = await parseClaudeIncremental(second.cursors, '2026-01-01T00:00:00.000Z');
     assert.equal(third.result.eventsParsed, 0);
+  });
+});
+
+function seedTotals(): TokenTotals {
+  return {
+    input_tokens: 1,
+    output_tokens: 0,
+    cached_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+    reasoning_output_tokens: 0,
+    total_tokens: 1,
+    conversation_count: 1,
+  };
+}
+
+test('parseClaudeIncremental caps seenUsage and drops the oldest keys first', async () => {
+  await withTempClaudeHome(async (home) => {
+    const projectFolder = join(home, '.claude', 'projects', '-Users-dev-app');
+    await mkdir(projectFolder, { recursive: true });
+    const line = makeAssistantLine({
+      id: 'msg_cap_new',
+      requestId: 'req_cap_new',
+      timestamp: '2026-05-02T09:24:36.000Z',
+      input: 10,
+      output: 2,
+    });
+    await writeFile(join(projectFolder, 'session.jsonl'), `${line}\n`, 'utf8');
+
+    // One over the cap, oldest first.
+    const seenUsage: Record<string, TokenTotals> = {};
+    for (let i = 0; i < 50_000; i += 1) seenUsage[`msg_seed_${i}:req_seed_${i}`] = seedTotals();
+    const cursors = { claude: { files: {}, seenHashes: [], seenUsage } };
+
+    const { cursors: next } = await parseClaudeIncremental(cursors, '2026-01-01T00:00:00.000Z');
+    const saved = next.claude!.seenUsage!;
+    assert.equal(Object.keys(saved).length, 50_000);
+    assert.equal(saved['msg_seed_0:req_seed_0'], undefined);
+    assert.ok(saved['msg_seed_1:req_seed_1']);
+    // The newest message survives even though it was inserted last.
+    assert.ok(saved['msg_cap_new:req_cap_new']);
+  });
+});
+
+test('parseClaudeIncremental keeps only real legacy keys in seenHashes', async () => {
+  await withTempClaudeHome(async (home) => {
+    const projectFolder = join(home, '.claude', 'projects', '-Users-dev-app');
+    await mkdir(projectFolder, { recursive: true });
+    const legacy = makeAssistantLine({
+      id: 'msg_legacy',
+      requestId: 'req_legacy',
+      timestamp: '2026-05-02T09:24:36.000Z',
+      input: 10,
+      output: 2,
+    });
+    const fresh = makeAssistantLine({
+      id: 'msg_fresh',
+      requestId: 'req_fresh',
+      timestamp: '2026-05-02T09:25:36.000Z',
+      input: 20,
+      output: 4,
+    });
+    await writeFile(join(projectFolder, 'session.jsonl'), `${legacy}\n${fresh}\n`, 'utf8');
+
+    const cursors = {
+      claude: {
+        files: {},
+        seenHashes: ['msg_legacy:req_legacy', 'msg_legacy_only'],
+        seenUsage: {},
+      },
+    };
+
+    const { result, cursors: next } = await parseClaudeIncremental(
+      cursors,
+      '2026-01-01T00:00:00.000Z',
+    );
+    // The legacy row was already ingested under first-wins: only the new one books.
+    assert.equal(result.eventsParsed, 1);
+    assert.deepEqual(next.claude!.seenHashes, ['msg_legacy_only']);
+    assert.deepEqual(Object.keys(next.claude!.seenUsage!).sort(), [
+      'msg_fresh:req_fresh',
+      'msg_legacy:req_legacy',
+    ]);
+  });
+});
+
+test('parseClaudeIncremental prunes file cursors whose logs are gone', async () => {
+  await withTempClaudeHome(async (home) => {
+    const projectFolder = join(home, '.claude', 'projects', '-Users-dev-app');
+    await mkdir(projectFolder, { recursive: true });
+    const filePath = join(projectFolder, 'session.jsonl');
+    const line = makeAssistantLine({
+      id: 'msg_prune',
+      requestId: 'req_prune',
+      timestamp: '2026-05-02T09:24:36.000Z',
+      input: 10,
+      output: 2,
+    });
+    await writeFile(filePath, `${line}\n`, 'utf8');
+
+    const gonePath = join(projectFolder, 'gone.jsonl');
+    const cursors = {
+      claude: {
+        files: {
+          [filePath]: { inode: 1, offset: 0 },
+          [gonePath]: { inode: 2, offset: 123 },
+        },
+        seenHashes: [],
+        seenUsage: {},
+      },
+    };
+
+    const first = await parseClaudeIncremental(cursors, '2026-01-01T00:00:00.000Z');
+    assert.equal(first.result.eventsParsed, 1);
+    assert.deepEqual(Object.keys(first.cursors.claude!.files), [filePath]);
+
+    // A deleted log drops its byte cursor; a re-created one re-reads from
+    // offset 0 but must not be counted twice.
+    await unlink(filePath);
+    const afterDelete = await parseClaudeIncremental(first.cursors, '2026-01-01T00:00:00.000Z');
+    assert.deepEqual(afterDelete.cursors.claude!.files, {});
+    assert.equal(afterDelete.result.eventsParsed, 0);
+
+    await writeFile(filePath, `${line}\n`, 'utf8');
+    const recreated = await parseClaudeIncremental(
+      afterDelete.cursors,
+      '2026-01-01T00:00:00.000Z',
+    );
+    assert.equal(recreated.result.eventsParsed, 0);
   });
 });
