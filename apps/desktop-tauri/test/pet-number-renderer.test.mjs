@@ -14,7 +14,11 @@ function fixture() {
     if(name==='react-dom/client')return {createRoot(element){const root={element,renders:[],render(node){this.renders.push(node);},unmount(){this.unmounted=true;}};roots.push(root);return root;}};
     if(name==='react/jsx-runtime')return {jsx:(type,props)=>({type,props})};
     if(name==='../components/AnimatedNumber')return {AnimatedNumber:component};
-    if(name==='../lib/format')return {formatTokens:n=>`${n}`,formatUsd:n=>`$${n.toFixed(2)}`};
+    if(name==='../lib/format')return {formatTokens:n=>`${n}`};
+    if(name==='../lib/currency')return {
+      displayCostAmount:n=>n,
+      formatDisplayCost:n=>`$${Number(n).toFixed(2)}`,
+    };
     throw Error(`Unexpected dependency: ${name}`);
   }});
   return {renderer:exports.createPetNumberRenderer({},{}),roots,component};

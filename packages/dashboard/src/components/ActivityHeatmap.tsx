@@ -1,6 +1,9 @@
 import { cn } from '@/lib/utils';
 import { Card, Tabs } from '@heroui/react';
-import { IsometricHeatmapGrid } from '@/components/IsometricHeatmapGrid';
+import {
+  IsometricHeatmapGrid,
+  type HeatmapOrbitHover,
+} from '@/components/IsometricHeatmapGrid';
 import {
   memo,
   useCallback,
@@ -508,6 +511,23 @@ export function ActivityHeatmap({
     [updateTooltip, visible],
   );
 
+  const showTooltipAt = useCallback(
+    (hover: HeatmapOrbitHover) => {
+      const cell = visible[hover.weekIndex]?.[hover.dayIndex];
+      if (!cell) return;
+      window.clearTimeout(hideTimerRef.current);
+      setTooltipClosing(false);
+      updateTooltip({
+        day: hover.day,
+        cell,
+        left: hover.clientX,
+        top: hover.clientY,
+        bottom: hover.clientY,
+      });
+    },
+    [updateTooltip, visible],
+  );
+
   const scheduleHideTooltip = useCallback(() => {
     window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = window.setTimeout(() => {
@@ -519,6 +539,17 @@ export function ActivityHeatmap({
       }
     }, TOOLTIP_HIDE_DELAY_MS);
   }, [animated, updateTooltip]);
+
+  const handleOrbitHover = useCallback(
+    (hover: HeatmapOrbitHover | null) => {
+      if (!hover) {
+        scheduleHideTooltip();
+        return;
+      }
+      showTooltipAt(hover);
+    },
+    [scheduleHideTooltip, showTooltipAt],
+  );
 
   const handleGridPointerOver = useCallback(
     (event: ReactPointerEvent<HTMLElement | SVGElement>) => {
@@ -665,10 +696,7 @@ export function ActivityHeatmap({
         <IsometricHeatmapGrid
           heatmapColors={heatmapColors}
           monthMarkers={monthMarkers}
-          onBlur={scheduleHideTooltip}
-          onFocus={handleGridFocus}
-          onPointerLeave={scheduleHideTooltip}
-          onPointerOver={handleGridPointerOver}
+          onHoverCell={handleOrbitHover}
           onSelectDate={onSelectDate}
           selectedDate={selectedDate}
           visible={visible}
