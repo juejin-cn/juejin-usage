@@ -210,6 +210,13 @@ export interface CursorsFile {
     lastRecordTimestamp?: string | null;
     lastSyncAt?: string | null;
     lastError?: string | null;
+    /**
+     * Contiguous Billing V2 watermark: ISO end of the last range fully fetched.
+     * On first switch (watermark missing) backfill walks up to ~365d in ≤30-day
+     * segments — no hard-coded CSV cutover date. Do not derive this from
+     * lastRecordTimestamp; a newest-event cursor skips historical holes.
+     */
+    billingSyncedThrough?: string | null;
   };
   qoder?: {
     /** Message / line ids already counted (IDE message id, CLI dedup key). */
