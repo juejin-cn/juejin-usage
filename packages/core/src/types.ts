@@ -940,6 +940,7 @@ export interface IngestRequest {
 }
 
 export interface TudConfigView {
+  readOnly?: boolean;
   deviceId: string;
   statsSince: string;
   localCollectSince: string;

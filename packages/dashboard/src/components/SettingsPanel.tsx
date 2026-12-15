@@ -407,12 +407,12 @@ function CliSyncSettings({
           <div className="min-w-0">
             <h3 className="text-sm font-medium text-foreground">自动上报云端</h3>
             <p className="mt-1 text-xs text-muted">
-              本地统计完成后自动同步用量至掘金云端
+              {config?.readOnly ? '观察模式下请在桌面端修改设置' : '本地统计完成后自动同步用量至掘金云端'}
             </p>
           </div>
           <Checkbox
             id="cli-juejin-enabled"
-            isDisabled={saving}
+            isDisabled={saving || config?.readOnly}
             isSelected={enabled}
             onChange={(checked) => {
               void onEnabledChange(checked);
@@ -484,16 +484,15 @@ function CliSyncSettings({
         )}
       </Surface>
 
-      <DataCalibrateSection
-        linked={Boolean(userId)}
-        onNotify={onNotify}
-      />
+      {!config?.readOnly && (
+        <DataCalibrateSection linked={Boolean(userId)} onNotify={onNotify} />
+      )}
       </div>
 
       <div className="mt-auto flex shrink-0 justify-end gap-2">
         {userId ? (
           <Button
-            isDisabled={saving}
+            isDisabled={saving || config?.readOnly}
             onPress={() => setConfirmLogoutOpen(true)}
             variant="danger"
           >
@@ -501,7 +500,7 @@ function CliSyncSettings({
           </Button>
         ) : (
           <Button
-            isDisabled={saving}
+            isDisabled={saving || config?.readOnly}
             onPress={() => setConsentOpen(true)}
             variant="primary"
           >

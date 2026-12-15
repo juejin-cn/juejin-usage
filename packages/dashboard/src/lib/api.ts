@@ -228,6 +228,7 @@ export interface SyncStatus {
 }
 
 export interface TudConfigView {
+  readOnly?: boolean;
   deviceId: string;
   statsSince: string;
   localCollectSince?: string;
@@ -717,6 +718,7 @@ export async function fetchUsageDatasetThin(
 }
 
 export interface TriggerSyncResult {
+  readOnly?: boolean;
   cloudUpload?: { status: 'uploaded' | 'pending' | 'skipped' | 'failed' | 'unknown' };
   ok: boolean;
   results: unknown[];
@@ -725,11 +727,16 @@ export interface TriggerSyncResult {
 
 export async function triggerSync(): Promise<TriggerSyncResult> {
   const { others } = apiPrefixes();
-  return request<TriggerSyncResult>(`${others}trigger-sync`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders() },
-    body: '{}',
-  });
+  try {
+    return await request<TriggerSyncResult>(`${others}trigger-sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: '{}',
+    });
+  } catch (error) {
+    if (!(error instanceof Error && error.message === 'OBSERVER_READ_ONLY')) throw error;
+    return { ok: false, readOnly: true, results: [], message: '观察模式下请在桌面端同步' };
+  }
 }
 
 export interface EnsureLocalRangeResult {

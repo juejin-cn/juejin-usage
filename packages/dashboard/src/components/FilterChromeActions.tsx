@@ -74,8 +74,9 @@ export function FilterChromeActions() {
   const [busy, setBusy] = useState(false);
   const [embedOpen, setEmbedOpen] = useState(false);
   const [linked, setLinked] = useState<boolean | null>(null);
+  const [readOnly, setReadOnly] = useState(false);
   const [consentOpen, setConsentOpen] = useState(false);
-  const refreshLabel = cliBackend ? '同步数据' : '刷新数据';
+  const refreshLabel = cliBackend && !readOnly ? '同步数据' : '刷新数据';
   const showDownloadEntry = !cliBackend;
   const hasUserData = installGuideUi?.hasUserData === true;
 
@@ -91,6 +92,7 @@ export function FilterChromeActions() {
     void (async () => {
       try {
         const config = await fetchConfig();
+        setReadOnly(Boolean(config.readOnly));
         setLinked(Boolean(config.juejin.userId));
       } catch {
         setLinked(null);
@@ -124,8 +126,13 @@ export function FilterChromeActions() {
   const refreshData = async () => {
     setBusy(true);
     try {
-      if (cliBackend) {
+      if (cliBackend && !readOnly) {
         const result = await triggerSync();
+        if (result.readOnly) {
+          dispatchDataSynced();
+          toastQueue.add({ title: result.message, variant: 'default' });
+          return;
+        }
         if (!result.ok) {
           toastQueue.add({
             title: '同步失败，请稍后重试',
@@ -157,7 +164,7 @@ export function FilterChromeActions() {
   return (
     <div className="flex items-center gap-1">
       {cliBackend ? <TauriUpdateAction className={linkJuejinBtn} /> : null}
-      {cliBackend && linked === false ? (
+      {cliBackend && !readOnly && linked === false ? (
         <button
           className={linkJuejinBtn}
           onClick={() => setConsentOpen(true)}

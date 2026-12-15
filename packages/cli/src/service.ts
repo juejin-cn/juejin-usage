@@ -5,6 +5,7 @@ import {
   DEFAULT_PORT,
   getRunningOwner,
   loadConfig,
+  readObserverConfig,
   runtimeKindLabel,
   saveConfig,
   touchStatsSince,
@@ -116,6 +117,11 @@ async function cmdServiceStartBody(
   daysAgo?: number,
   listen?: { port?: number; host?: string },
 ): Promise<void> {
+  const existing = await getRunningOwner();
+  if (existing?.kind === 'desktop') {
+    console.log('桌面端正在负责同步和上报。如需只读面板，请执行 jusage start。');
+    return;
+  }
   const { dir, config } = await loadConfig();
   // Seed statsSince before launchd starts `jusage start` (do not bake --days into plist).
   await touchStatsSince(dir, config, daysAgo != null ? { daysAgo } : undefined);
@@ -124,8 +130,6 @@ async function cmdServiceStartBody(
   if (listen?.port != null || listen?.host != null) {
     await saveConfig(dir, config);
   }
-  const existing = await getRunningOwner(dir);
-
   if (existing != null) {
     // Already running: still ensure autostart is registered.
     const who = runtimeKindLabel(existing.kind);
@@ -139,10 +143,6 @@ async function cmdServiceStartBody(
       );
     } else {
       console.log(`服务已在运行（${who} pid ${existing.pid}）`);
-    }
-    if (existing.kind === 'desktop') {
-      console.log('  提示: 当前 runtime owner 是桌面端，同步/上报由桌面负责');
-      console.log('  如需浏览器面板，可另开终端执行 jusage start（观察模式，只读）');
     }
     console.log(`  面板: ${formatListenUrl(config.serverHost || DEFAULT_HOST, config.serverPort || DEFAULT_PORT)}`);
     return;
@@ -177,7 +177,7 @@ async function cmdServiceStartBody(
 
 export async function cmdServiceStop(): Promise<void> {
   assertSupportedPlatform();
-  const { dir } = await loadConfig();
+  const dir = DEFAULT_DATA_DIR;
 
   // Unregister first so KeepAlive / task restart cannot bring the process back.
   await unregisterAutostart();
@@ -202,8 +202,9 @@ export async function cmdServiceStop(): Promise<void> {
 
 export async function cmdServiceStatus(): Promise<void> {
   assertSupportedPlatform();
-  const { dir, config } = await loadConfig();
+  const dir = DEFAULT_DATA_DIR;
   const owner = await getRunningOwner(dir);
+  const config = owner?.kind === 'desktop' ? await readObserverConfig(dir) : (await loadConfig(dir)).config;
   const registered = await isAutostartRegistered();
   const port = config.serverPort || DEFAULT_PORT;
   const host = config.serverHost || DEFAULT_HOST;

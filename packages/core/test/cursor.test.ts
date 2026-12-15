@@ -3,7 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { loadConfig } from '../src/config.js';
+import { appendBuckets, loadRecentBuckets } from '../src/queue/index.js';
+import { syncCursor } from '../src/sync/index.js';
 
 import {
   collectCursorSessionUserIds,
@@ -258,7 +261,8 @@ function writeCursorStateDbWithToken(dir: string, sub: string): string {
   return stateDbPath;
 }
 
-test('parseCursorIncremental prefers Billing V2 query-billing-items', async () => {
+test('parseCursorIncremental prefers Billing V2 query-billing-items', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-15T12:17:00Z'));
   const tempDir = mkdtempSync(join(tmpdir(), 'jusage-cursor-billing-'));
   const stateDbPath = writeCursorStateDbWithToken(tempDir, 'auth0|user_billing');
   const originalState = process.env.CURSOR_STATE_DB_PATH;
@@ -301,7 +305,8 @@ test('parseCursorIncremental prefers Billing V2 query-billing-items', async () =
     assert.ok(requested.length >= 1);
     const resumeUrl = new URL(requested[0]!);
     const resumeStart = Date.parse(resumeUrl.searchParams.get('startTime')!);
-    assert.ok(resumeStart >= Date.parse(watermark) - 2 * 60 * 60 * 1000 - 1000);
+    assert.equal(resumeStart, Date.parse('2026-12-15T10:00:00Z'));
+    assert.ok(resumeStart <= Date.parse(watermark) - 2 * 60 * 60 * 1000);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalState === undefined) delete process.env.CURSOR_STATE_DB_PATH;
@@ -350,3 +355,114 @@ test('parseCursorIncremental falls back to CSV when Billing V2 is unavailable', 
   }
 });
 
+test('segmented Cursor backfill visits every day of a year without jumping to the last 90 days', () => {
+  const now = Date.parse('2026-12-15T12:17:00Z');
+  const floor = '2025-12-15T12:00:00Z';
+  let through: string | null = null;
+  let covered = Date.parse(floor) + 17 * 60_000;
+  for (let i = 0; i < 8 && covered < now; i++) {
+    const start = resolveCursorBillingSinceMs(floor, through, now)!;
+    assert.ok(start <= covered, 'must resume at or before the last fetched end');
+    const end = resolveCursorBillingUntilMs(start, now);
+    assert.ok(end > covered);
+    through = new Date(end).toISOString();
+    covered = end;
+  }
+  assert.equal(covered, now);
+});
+
+async function cursorFixture(t: TestContext, since: string, csv?: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'jusage-cursor-sync-'));
+  const previous = process.env.CURSOR_STATE_DB_PATH;
+  t.after(() => {
+    resetCursorCookieCache();
+    if (previous == null) delete process.env.CURSOR_STATE_DB_PATH;
+    else process.env.CURSOR_STATE_DB_PATH = previous;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  resetCursorCookieCache();
+  process.env.CURSOR_STATE_DB_PATH = writeCursorStateDbWithToken(dir, 'auth0|user_fixture');
+  const { config } = await loadConfig(dir);
+  config.statsSince = config.localCollectSince = since;
+  config.juejin.enabled = false;
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-15T12:17:00Z'));
+  const data: typeof SAMPLE_BILLING_ITEM[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    if (csv != null) {
+      return String(input).includes('query-billing-items')
+        ? Response.json({ availability: 'missing_team_id' })
+        : new Response(csv);
+    }
+    return Response.json({ data, pagination: { hasMore: false } });
+  });
+  return {
+    dir, data,
+    sync: () => syncCursor(dir, config),
+    read: () => loadRecentBuckets(dir, since),
+  };
+}
+
+function usageAt(eventTime: string, tokens: number) {
+  return {
+    ...SAMPLE_BILLING_ITEM, eventTime, billingItemId: eventTime,
+    totalTokens: String(tokens),
+    usage: {
+      'prompt-text-tokens': String(tokens), 'cached-prompt-text-tokens': '0',
+      'cache-write-text-tokens': '0', 'completion-text-tokens': '0',
+    },
+  };
+}
+
+test('replaying the two-hour overlap keeps both events in its first half hour', async t => {
+  const f = await cursorFixture(t, '2026-12-01T00:00:00Z');
+  f.data.push(usageAt('2026-12-15T10:05:00Z', 100), usageAt('2026-12-15T10:25:00Z', 50));
+  await f.sync();
+  assert.equal((await f.read())[0]!.total_tokens, 150);
+  assert.equal((await f.sync()).bucketsWritten, 0);
+  assert.equal((await f.read())[0]!.total_tokens, 150);
+});
+
+test('Cursor only retracts missing complete buckets inside the fetched interval, including cost', async t => {
+  const f = await cursorFixture(t, '2026-09-16T12:00:00Z');
+  const seed = (hour_start: string) => ({
+    ...recordsToBuckets(parseCursorCsv(SAMPLE_CSV), '2026-01-01')[0]!,
+    hour_start, reported_cost_usd: 1,
+  });
+  const stale = seed('2026-11-02T10:00:00.000Z');
+  const earlierMonth = seed('2026-10-11T09:00:00.000Z');
+  const boundary = seed('2026-11-15T12:00:00.000Z');
+  const future = seed('2026-11-25T12:00:00.000Z');
+  await appendBuckets(f.dir, [stale, earlierMonth, boundary, future]);
+  f.data.push(usageAt('2026-11-01T12:05:00Z', 10));
+  await f.sync();
+  const rows = await f.read();
+  const rowAt = (row: typeof stale) => rows.find(r => r.hour_start === row.hour_start);
+  assert.deepEqual(rowAt(future), future);
+  assert.deepEqual(rowAt(boundary), boundary);
+  assert.equal(rowAt(earlierMonth)?.total_tokens, 0);
+  assert.equal(rowAt(stale)?.total_tokens, 0);
+  assert.equal(rowAt(stale)?.reported_cost_usd, 0);
+});
+
+test('Cursor leaves the open half hour intact when its events are not yet billed', async t => {
+  const f = await cursorFixture(t, '2026-12-01T00:00:00Z');
+  const open = {
+    ...recordsToBuckets(parseCursorCsv(SAMPLE_CSV), '2026-01-01')[0]!,
+    hour_start: '2026-12-15T12:00:00.000Z',
+  };
+  await appendBuckets(f.dir, [open]);
+  f.data.push(usageAt('2026-12-15T11:30:00Z', 100));
+  await f.sync();
+  assert.deepEqual((await f.read()).find(row => row.hour_start === open.hour_start), open);
+});
+
+test('a partial CSV export cannot retract other Cursor history in the same month', async t => {
+  const f = await cursorFixture(t, '2026-07-01T00:00:00Z', SAMPLE_CSV);
+  const later = {
+    ...recordsToBuckets(parseCursorCsv(SAMPLE_CSV), '2026-01-01')[0]!,
+    hour_start: '2026-07-15T10:00:00.000Z',
+  };
+  await appendBuckets(f.dir, [later]);
+  await f.sync();
+  assert.deepEqual((await f.read()).find(row => row.hour_start === later.hour_start), later);
+});
