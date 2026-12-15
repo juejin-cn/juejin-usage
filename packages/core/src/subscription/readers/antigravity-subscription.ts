@@ -23,10 +23,9 @@ const CLI_CACHE_TTL_MS = 5 * 60_000;
 
 export const AGY_USAGE_ARGS = ['usage', '--json'] as const;
 
-const LOCAL_RPC_ENDPOINTS = [
-  '/exa.language_server_pb.LanguageServerService/GetUserStatus',
-  '/exa.language_server_pb.LanguageServerService/GetCommandModelConfigs',
-] as const;
+const USER_STATUS_ENDPOINT = '/exa.language_server_pb.LanguageServerService/GetUserStatus';
+const QUOTA_SUMMARY_ENDPOINT = '/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary';
+const MODEL_CONFIGS_ENDPOINT = '/exa.language_server_pb.LanguageServerService/GetCommandModelConfigs';
 
 const NOT_SIGNED_IN_RE =
   /sign\s*in|not\s+logged\s+in|not\s+authenticated|unauthenticated|please\s+login|log\s+in\s+first/i;
@@ -497,6 +496,23 @@ function postLocalConnectRpc(
   });
 }
 
+function localStatusPlan(value: unknown): string | null {
+  const root = asRecord(value);
+  const status = asRecord(root?.userStatus) ?? root;
+  const planInfo = asRecord(asRecord(status?.planStatus)?.planInfo);
+  const userTier = asRecord(status?.userTier);
+  return canonicalSubscriptionPlanLabel(
+    planInfo?.planName ?? planInfo?.displayName ?? planInfo?.tierName ?? userTier?.name,
+  );
+}
+
+function localStatusEmail(value: unknown): string | null {
+  const root = asRecord(value);
+  const status = asRecord(root?.userStatus) ?? root;
+  const email = typeof status?.email === 'string' ? status.email.trim() : '';
+  return email || null;
+}
+
 async function probeLocalServer(
   candidate: LocalServerCandidate,
 ): Promise<AntigravityQuotaPayload | null> {
@@ -514,12 +530,54 @@ async function probeLocalServer(
     for (const protocol of ['https', 'http'] as const) {
       let planLabel: string | null = null;
       let accountEmail: string | null = null;
-      for (const endpoint of LOCAL_RPC_ENDPOINTS) {
-        const value = await postLocalConnectRpc(protocol, port, endpoint, candidate.csrfToken, payload);
-        if (!value) continue;
-        planLabel = planLabel ?? extractPlanLabel(value);
-        accountEmail = accountEmail ?? extractAccountEmail(value);
-        const limits = mapAntigravityModels(value);
+      let fallbackLimits: AntigravitySubscriptionSnapshot['limits'] = [];
+
+      const userStatus = await postLocalConnectRpc(
+        protocol,
+        port,
+        USER_STATUS_ENDPOINT,
+        candidate.csrfToken,
+        payload,
+      );
+      if (userStatus) {
+        planLabel = localStatusPlan(userStatus);
+        accountEmail = localStatusEmail(userStatus);
+        fallbackLimits = mapAntigravityModels(userStatus);
+      }
+
+      // Prefer RetrieveUserQuotaSummary: it matches Antigravity's official Usage UI
+      // (model-group weekly + 5h buckets) rather than per-model clientModelConfigs.
+      const summary = await postLocalConnectRpc(
+        protocol,
+        port,
+        QUOTA_SUMMARY_ENDPOINT,
+        candidate.csrfToken,
+        payload,
+      );
+      if (summary) {
+        planLabel = planLabel ?? localStatusPlan(summary);
+        accountEmail = accountEmail ?? localStatusEmail(summary);
+        const summaryLimits = mapAntigravityModels(summary);
+        if (summaryLimits.length > 0) {
+          return { planLabel, accountEmail, limits: summaryLimits };
+        }
+      }
+
+      if (fallbackLimits.length > 0) {
+        return { planLabel, accountEmail, limits: fallbackLimits };
+      }
+
+      const modelConfigs = await postLocalConnectRpc(
+        protocol,
+        port,
+        MODEL_CONFIGS_ENDPOINT,
+        candidate.csrfToken,
+        payload,
+      );
+      if (modelConfigs) {
+        planLabel = planLabel ?? localStatusPlan(modelConfigs);
+        accountEmail = accountEmail ?? localStatusEmail(modelConfigs);
+        const limits = mapAntigravityModels(modelConfigs);
         if (limits.length > 0) {
           return { planLabel, accountEmail, limits };
         }
@@ -553,7 +611,7 @@ export interface AntigravitySubscriptionReaderDeps {
  * 1. Official `agy usage --json` CLI subcommand
  * 2. Running local Antigravity language server RPC over 127.0.0.1
  *
- * Never reads `~/.gemini/oauth_creds.json` or calls `cloudcode-pa.googleapis.com` directly.
+ * Never reads stored Google OAuth credentials or calls Google Cloud Code HTTP APIs directly.
  */
 export function createAntigravitySubscriptionReader(
   deps: AntigravitySubscriptionReaderDeps = {},

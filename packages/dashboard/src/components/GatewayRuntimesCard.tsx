@@ -16,7 +16,7 @@ function RuntimeToolTile({ tool, view, busy, onOpen }: {
   busy: boolean;
   onOpen: (id: IntegrationTool) => void;
 }) {
-  return <div className="flex min-h-20 min-w-0 flex-col justify-between gap-2 rounded-xl bg-surface-secondary p-3">
+  return <div className="flex min-h-20 min-w-0 flex-col justify-between gap-2 rounded-xl bg-surface-secondary p-3 transition-colors duration-150 hover:bg-surface-secondary/80">
     <div className="flex min-w-0 items-center gap-2">
       <ProviderIcon provider={tool.icon} size={24} />
       <span className="min-w-0 flex-1 truncate text-sm">{tool.id === 'claude' ? 'Claude Code' : tool.id === 'claude-desktop' ? '桌面端' : tool.name}</span>

@@ -1,6 +1,8 @@
 import type { HeatmapTooltipRenderProps } from '@/components/ActivityHeatmap';
 import { ProviderIcon } from '@/components/ProviderIcon';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import { formatCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { sourceLabel } from '@/lib/tokens';
 import {
   COMPOSITION_COLORS,
@@ -26,6 +28,7 @@ export function HeatmapTooltip({
   heatmapColors,
   allModelEntries,
 }: HeatmapTooltipRenderProps) {
+  useCurrency();
   const rows: CompositionTableRow[] = [];
   let attributedTotal = 0;
 
@@ -107,7 +110,7 @@ export function HeatmapTooltip({
         <span className="text-sm text-muted">总 Token</span>
         {cell.costUsd != null && cell.costUsd > 0 && (
           <span className="ml-auto font-din text-sm font-semibold text-muted tabular-nums">
-            {formatUsd(cell.costUsd)}
+            {formatCost(cell.costUsd)}
           </span>
         )}
       </p>

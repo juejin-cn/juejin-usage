@@ -24,7 +24,9 @@ import type {
   DashboardDailyUsageRow,
   DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '@/lib/format';
+import { formatCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 
 const SERIES_KEYS = [
@@ -62,6 +64,7 @@ export function TokenUsageTrendCard({
   dayScoped = false,
   hideDescription = false,
 }: TokenUsageTrendCardProps) {
+  useCurrency();
   const gradientId = useId().replace(/:/g, '');
   const [trendView, setTrendView] = useState<TokenTrendView>('all');
 
@@ -199,23 +202,19 @@ function TrendSeries({
   return (
     <>
       <Area
-        animationDuration={260}
-        animationEasing="ease-out"
         dataKey={seriesKey}
         fill={`url(#${gradientId}-${seriesKey})`}
         fillOpacity={1}
-        isAnimationActive="auto"
+        isAnimationActive={false}
         legendType="none"
         stroke="none"
         type="monotone"
       />
       <Line
         activeDot={{ r: 4, stroke: 'var(--surface)', strokeWidth: 1.5 }}
-        animationDuration={260}
-        animationEasing="ease-out"
         dataKey={seriesKey}
         dot={false}
-        isAnimationActive="auto"
+        isAnimationActive={false}
         stroke={`var(--color-${seriesKey})`}
         strokeLinecap="round"
         strokeWidth={2.25}
@@ -265,7 +264,7 @@ function TokenDayTooltip({
         </strong>
         <span className="text-sm text-muted">总 Token</span>
         <span className="ml-auto text-sm text-muted tabular-nums">
-          {formatUsd(row.costUsd)}
+          {formatCost(row.costUsd)}
         </span>
       </p>
       <CompositionBar

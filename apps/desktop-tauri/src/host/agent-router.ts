@@ -2,14 +2,18 @@ import { IntegrationModelCatalogs } from './integration-model-catalogs.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   AgentIntegrations, effectiveGroups, exposedModels, publicModelId, gatewayModelName, type IntegrationTool, type IntegrationContext,
   withoutRouterProvider, sameSubscriptionAccount, canConvertProtocol, AgentSessions, SESSION_AGENTS, type SessionAgent, AgentGateway, ROUTER_PRESETS, RouterCredentialStore, RouterCredentials, RouterHistory, RouterRequestArchive, RouterError, discoverLocalLogins, emptyRouterConfig,
-  pullProviderModelCatalog, loadRouterConfig, saveRouterConfig, validateRouterConfig, readJson, sendJson, secretEqual,
-  type AgentRouterConfig, type Protocol, type ModelCatalog,
+  pullProviderModelCatalog, loadRouterConfig, saveRouterConfig, validateRouterConfig, readJson, sendJson, secretEqual, readCcSwitchProviders,
+  type AgentRouterConfig, type Protocol, type ModelCatalog, type RouterProvider,
 } from '@juejin-opensource/jusage-core/agent-router';
+
+function ccSwitchProviderId(id: string): string {
+  return `custom-cc-switch-${createHash('sha256').update(id).digest('hex').slice(0, 24)}`;
+}
 
 /** Control stays on the host-key protected sidecar, separate from inference. */
 export class DesktopAgentRouter {
@@ -22,6 +26,7 @@ export class DesktopAgentRouter {
   private store: RouterCredentialStore;
   private sessions: AgentSessions;
   private integrations: AgentIntegrations;
+  private readonly home: string;
   private integrationTimer?: ReturnType<typeof setInterval>;
   private modelCatalogs = new IntegrationModelCatalogs(provider => provider.auth.kind === 'subscription'
     ? this.gateway.credentials.subscriptions.modelCatalog(provider)
@@ -49,12 +54,82 @@ export class DesktopAgentRouter {
     catch { throw new RouterError('GATEWAY_STATE_WRITE_FAILED', 500); }
     finally { await unlink(temp).catch(() => {}); }
   }
+  private async startGateway(): Promise<void> {
+    if (this.error === 'ROUTER_CONFIG_UNREADABLE') throw new RouterError(this.error, 409);
+    const wasRunning = this.gateway.status().running;
+    try { await this.gateway.start(this.config); } catch { throw new RouterError('GATEWAY_START_FAILED', 500); }
+    try { await this.saveRunning(true); } catch (error) { if (!wasRunning) await this.gateway.stop(); throw error; }
+    this.error = null;
+  }
+
+  private async importCcSwitch(ids: string[]) {
+    if (this.error) throw new RouterError(this.error, 409);
+    if (this.store.error) throw new RouterError(this.store.error, 503);
+    const candidates = new Map(readCcSwitchProviders(this.home).providers.map(provider => [provider.id, provider]));
+    const prepared = await Promise.all(ids.map(async id => {
+      const providerId = ccSwitchProviderId(id);
+      if (this.config.providers.some(provider => provider.id === providerId)) return { id, alreadyImported: true };
+      const candidate = candidates.get(id);
+      if (!candidate) return { id, error: 'CC_SWITCH_PROVIDER_NOT_FOUND' };
+      const { name, protocol, baseUrl, apiKey } = candidate;
+      const provider: RouterProvider = {
+        id: providerId, name, enabled: true, protocol, baseUrl, models: candidate.models.slice(0, 128),
+        auth: { kind: 'env', variable: 'JUSAGE_CUSTOM_API_KEY' },
+      };
+      try {
+        if (provider.models.length === 0) {
+          const credentials = new RouterCredentials({ JUSAGE_CUSTOM_API_KEY: apiKey });
+          provider.models = (await pullProviderModelCatalog(credentials, provider, this.gateway.status().port || this.config.port)).models.slice(0, 128);
+          if (provider.models.length === 0) throw new RouterError('CC_SWITCH_NO_MODELS');
+        }
+        return { id, provider, apiKey };
+      } catch (error) {
+        return { id, error: error instanceof RouterError ? error.code : 'AGENT_ROUTER_FAILED' };
+      }
+    }));
+    let next = this.config;
+    const staged: RouterProvider[] = [];
+    const imported: string[] = [];
+    const failed: { id: string; error: string }[] = [];
+    for (const entry of prepared) {
+      if (entry.alreadyImported) { imported.push(entry.id); continue; }
+      if (!entry.provider) { failed.push({ id: entry.id, error: entry.error! }); continue; }
+      try {
+        if (next.providers.length >= 64) throw new RouterError('CC_SWITCH_PROVIDER_LIMIT');
+        const config = validateRouterConfig({ ...next, providers: [...next.providers, entry.provider] });
+        await this.gateway.credentials.importKey(entry.provider, entry.apiKey);
+        staged.push(entry.provider);
+        imported.push(entry.id);
+        next = config;
+      } catch (error) {
+        failed.push({ id: entry.id, error: error instanceof RouterError ? error.code : 'AGENT_ROUTER_FAILED' });
+      }
+    }
+    if (staged.length) {
+      const persist = (config: AgentRouterConfig) => saveRouterConfig(join(this.dataDir, 'agent-router', 'config.json'), config);
+      try {
+        if (this.gateway.status().running) await this.gateway.addProviders(next, persist);
+        else await persist(next);
+        this.config = next;
+      } catch (error) {
+        await Promise.allSettled(staged.map(provider => this.gateway.credentials.logout(provider)));
+        throw error instanceof RouterError ? error : new RouterError('CC_SWITCH_IMPORT_FAILED', 500);
+      }
+    }
+    let startError: string | null = null;
+    if (imported.length && !this.gateway.status().running) {
+      try { await this.startGateway(); }
+      catch (error) { startError = error instanceof RouterError ? error.code : 'GATEWAY_START_FAILED'; }
+    }
+    return { imported, failed, startError };
+  }
   constructor(private dataDir: string, private hostKey: string, vaultKey?: Uint8Array, integrationEnvironment?: ConstructorParameters<typeof AgentIntegrations>[1]) {
     this.sessions = new AgentSessions(join(dataDir, 'agent-router', 'sessions'));
     this.history = new RouterHistory(join(dataDir, 'agent-router', 'history'));
     this.archive = new RouterRequestArchive(join(dataDir, 'agent-router', 'request-archive'));
     this.store = new RouterCredentialStore(join(dataDir, 'agent-router', 'credentials.enc'), vaultKey);
-    this.integrations = new AgentIntegrations(this.store, integrationEnvironment ?? { home: process.env.USERPROFILE && process.platform === 'win32' ? process.env.USERPROFILE : homedir(), platform: process.platform, env: process.env, dataDir: join(dataDir, 'agent-router', 'integrations') });
+    this.home = integrationEnvironment?.home ?? (process.platform === 'win32' && process.env.USERPROFILE || homedir());
+    this.integrations = new AgentIntegrations(this.store, integrationEnvironment ?? { home: this.home, platform: process.platform, env: process.env, dataDir: join(dataDir, 'agent-router', 'integrations') });
     this.gateway = new AgentGateway(new RouterCredentials(process.env, Date.now, undefined, this.store), { onTrace: trace => this.history.append(trace), onArchive: record => this.archive.append(record), accessToken: () => this.store.error ? Promise.resolve(undefined) : this.store.gatewayToken() });
   }
   async init(): Promise<void> {
@@ -198,15 +273,21 @@ export class DesktopAgentRouter {
         if (!provider || !this.gateway.credentials.ready(provider)) throw new RouterError('AGENT_MODEL_UNAVAILABLE', 409);
         data = await this.sessions.create(body.agent, status.baseUrl, this.gateway.token(), body.model);
       } else if (req.method === 'POST' && url.pathname === root + '/start') {
-        if (this.error === 'ROUTER_CONFIG_UNREADABLE') throw new RouterError(this.error, 409);
-        const wasRunning = this.gateway.status().running;
-        try { await this.gateway.start(this.config); } catch { throw new RouterError('GATEWAY_START_FAILED', 500); }
-        try { await this.saveRunning(true); } catch (error) { if (!wasRunning) await this.gateway.stop(); throw error; }
-        this.error = null; data = this.gateway.status();
+        await this.startGateway(); data = this.gateway.status();
       } else if (req.method === 'POST' && url.pathname === root + '/stop') {
         await this.saveRunning(false);
         try { await this.sessions.clear(); } finally { await this.gateway.stop(); }
         data = this.gateway.status();
+      } else if (url.pathname === root + '/import/cc-switch' && (req.method === 'GET' || req.method === 'POST')) {
+        if (req.method === 'GET') {
+          const { found, providers } = readCcSwitchProviders(this.home);
+          const existing = new Set(this.config.providers.map(provider => provider.id));
+          data = { found, providers: providers.map(({ id, name, appType, baseUrl }) => ({ id, name, appType, baseUrl, imported: existing.has(ccSwitchProviderId(id)) })) };
+        } else {
+          const body = await readJson(req, 32 * 1024) as { ids?: unknown };
+          if (!Array.isArray(body?.ids) || !body.ids.length || body.ids.length > 64 || body.ids.some(id => typeof id !== 'string' || !id.length || id.length > 300)) throw new RouterError('CC_SWITCH_INVALID_SELECTION');
+          data = await this.importCcSwitch([...new Set<string>(body.ids)]);
+        }
       } else if (req.method === 'GET' && url.pathname === root + '/token') {
         if (!this.gateway.status().running) throw new RouterError('GATEWAY_STOPPED', 409);
         data = { token: this.gateway.token() };

@@ -1,6 +1,13 @@
 import { HEATMAP_LOOKBACK_DAYS } from './dashboard-mock-data.ts';
 import { localDateNow } from './stats-timezone.ts';
 
+/**
+ * Hourly buckets are ~24× denser than daily ones. Beyond this window the
+ * dashboard renders daily points anyway, so a wider hourly fetch only wastes
+ * payload; date drill-down still expands past it when a day is selected.
+ */
+export const MAX_HOURLY_LOOKBACK_DAYS = 90;
+
 function calendarDate(value: string): string {
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(String(value).trim());
   return match?.[1] ?? '';
@@ -38,7 +45,7 @@ export function resolveDashboardFetchDays(
     dailyDays: Math.max(rangeDays, HEATMAP_LOOKBACK_DAYS),
     breakdownDays: rangeDays,
     hourlyDays: Math.max(
-      rangeDays === 1 ? 2 : rangeDays,
+      rangeDays === 1 ? 2 : Math.min(rangeDays, MAX_HOURLY_LOOKBACK_DAYS),
       hourlyDaysForSelectedDate(selectedDate, now),
     ),
   };

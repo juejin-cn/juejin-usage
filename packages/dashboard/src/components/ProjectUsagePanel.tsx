@@ -16,7 +16,9 @@ import {
   type ProjectModelChartSeries,
   type ProjectModelStackedChartRow,
 } from '@/lib/chart-data';
-import { formatPct, formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens, formatTokensExact } from '@/lib/format';
+import { formatCost } from '@/lib/currency';
+import { useCurrency } from '@/hooks/useCurrency';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
@@ -57,6 +59,7 @@ export function ProjectUsagePanel({
   rows: DashboardProjectUsageRow[];
   className?: string;
 }) {
+  useCurrency();
   const headingId = useId();
   const modalPortalRef = useRef<HTMLDivElement>(null);
   const [isAllOpen, setIsAllOpen] = useState(false);
@@ -285,7 +288,7 @@ function ProjectFolderGrid({
                   </span>
                 </div>
                 <p className="mt-0.5 truncate text-xs text-muted tabular-nums">
-                  {formatTokens(row.tokens)} · {formatUsd(row.costUsd)} · {row.modelCount} 模型
+                  {formatTokens(row.tokens)} · {formatCost(row.costUsd)} · {row.modelCount} 模型
                 </p>
                 <div
                   aria-hidden="true"
@@ -417,7 +420,7 @@ function ProjectFolderTooltip({
           </strong>
           <span className="text-sm text-muted">总 Token</span>
           <span className="ml-auto font-[family-name:var(--font-dashboard-din)] text-sm font-semibold text-muted tabular-nums">
-            {formatUsd(row.costUsd)}
+            {formatCost(row.costUsd)}
           </span>
         </p>
 
@@ -504,7 +507,7 @@ function AccessibleProjectDetails({
         {rows.map((row, index) => (
           <li key={row.project}>
             {getDisplayProjectLabel(row, index, hideNames)}：{formatTokens(row.tokens)}，
-            {formatUsd(row.costUsd)}，占全部 Token {formatPct(row.pct)}，
+            {formatCost(row.costUsd)}，占全部 Token {formatPct(row.pct)}，
             {row.modelCount} 个模型。
             <ul>
               {series.map((item) => {
@@ -517,7 +520,7 @@ function AccessibleProjectDetails({
                       ? `${sourceLabel(segment.source)} · ${segment.model}`
                       : segment.model}
                     ：{formatTokens(segment.tokens)}，
-                    {formatUsd(segment.costUsd)}，占当前项目 Token{' '}
+                    {formatCost(segment.costUsd)}，占当前项目 Token{' '}
                     {formatPct(segment.pct)}。
                   </li>
                 );

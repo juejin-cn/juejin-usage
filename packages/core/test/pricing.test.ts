@@ -124,10 +124,10 @@ test('deepseek-v4.1-flash-1017 resolves the official Flash price instead of the 
 
 test('qwen3.8-flash resolves current global and China-region prices', () => {
   const global = getModelPricing('alibaba/qwen3.8-flash');
-  assert.equal(global.input, 0.15);
-  assert.equal(global.output, 0.47);
-  assert.equal(global.cache_read, 0.016);
-  assert.equal(global.cache_write, 0.2);
+  assert.equal(global.input, 0.113);
+  assert.equal(global.output, 0.382);
+  assert.equal(global.cache_read, 0.014);
+  assert.equal(global.cache_write, 0.177);
 
   const china = getModelPricing('alibaba-cn/qwen3.8-flash');
   assert.equal(china.input, 0.11875);
@@ -326,7 +326,7 @@ test('November models resolve short and provider-prefixed names with their cache
 
 test('December sync models resolve their official bundled prices', () => {
   const added = [
-    { model: 'alibaba/qwen4-max', input: 1.5, output: 4.5, cache_read: 0.075, cache_write: 1.875 },
+    { model: 'alibaba/qwen4-max', input: 1.413, output: 4.24, cache_read: 0.071, cache_write: 1.767 },
     { model: 'openai/gpt-6.2-sol-healthcare', input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
     { model: 'stepfun/step-5', input: 1.05043, output: 3.00124, cache_read: 0.10504 },
     { model: 'volcengine/doubao-seed-2-1-pro-260915', input: 0.8983, output: 4.49149, cache_read: 0.17966 },
@@ -452,6 +452,26 @@ test('cursor composer fast tiers fall back to their base composer price', () => 
   assert.equal(c25.output, 2.5);
 });
 
+test('codex fast / flex models resolve their own tier rows', () => {
+  const fast = getModelPricing('gpt-5.5-fast', { source: 'codex' });
+  assert.equal(fast.input, 12.5);
+  assert.equal(fast.output, 75);
+  assert.equal(fast.cache_read, 1.25);
+
+  const flex = getModelPricing('gpt-5.5-flex', { source: 'codex' });
+  assert.equal(flex.input, 2.5);
+  assert.equal(flex.output, 15);
+
+  const solFast = getModelPricing('gpt-5.6-sol-fast', { source: 'codex' });
+  assert.equal(solFast.input, 10);
+  assert.equal(solFast.output, 60);
+
+  // No tier row for this model: fall back to its base row, not the default.
+  const noTier = getModelPricing('gpt-6.2-sol-fast', { source: 'codex' });
+  assert.equal(noTier.input, 2);
+  assert.equal(noTier.output, 10);
+});
+
 test('cursor auto uses the Cursor-specific price instead of a global alias', () => {
   const p = getModelPricing('auto', { source: 'cursor' });
   assert.equal(p.input, 1.25);
@@ -471,21 +491,37 @@ test('auto does not globally resolve to MiniMax', () => {
   assert.notEqual(p.output, 1.2);
 });
 
-test('codex row folds reasoning into output cost only', () => {
+test('codex row bills reasoning at the output rate instead of folding it to zero', () => {
+  // Parser shape: output_tokens already excludes reasoning_output_tokens
+  // (normalizeCodexUsage does `output = max(0, output - reasoning)`).
   const row = makeRow({
     source: 'codex',
     model: 'gpt-5.4',
     input_tokens: 1_000_000,
-    output_tokens: 1_000_000,
+    output_tokens: 500_000,
     reasoning_output_tokens: 500_000,
-    total_tokens: 2_500_000,
+    total_tokens: 2_000_000,
   });
-  const withReasoning = computeRowCost(row);
-  const withoutReasoning = computeRowCost({
-    ...row,
-    reasoning_output_tokens: 0,
+  // gpt-5.4: $2.5 in / $15 out → 2.5 + 7.5 (output) + 7.5 (reasoning) = 17.5
+  assert.equal(roundCostUsd(computeRowCost(row)), 17.5);
+  // Dropping the reasoning tokens must lower the bill by exactly 0.5M × $15.
+  const withoutReasoning = computeRowCost({ ...row, reasoning_output_tokens: 0 });
+  assert.equal(roundCostUsd(withoutReasoning), 10);
+  assert.equal(roundCostUsd(computeRowCost(row) - withoutReasoning), 7.5);
+});
+
+test('every-code row bills reasoning at the output rate', () => {
+  const row = makeRow({
+    source: 'every-code',
+    model: 'gpt-5.4',
+    input_tokens: 1_000_000,
+    output_tokens: 500_000,
+    reasoning_output_tokens: 500_000,
+    total_tokens: 2_000_000,
   });
-  assert.equal(withReasoning, withoutReasoning);
+  assert.equal(roundCostUsd(computeRowCost(row)), 17.5);
+  const withoutReasoning = computeRowCost({ ...row, reasoning_output_tokens: 0 });
+  assert.equal(roundCostUsd(computeRowCost(row) - withoutReasoning), 7.5);
 });
 
 test('cursor row prefers reported_cost_usd over pricing table', () => {

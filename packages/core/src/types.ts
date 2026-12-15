@@ -32,6 +32,16 @@ export interface QueueBucket {
   reported_cost_usd?: number;
 }
 
+/** Minimal completed native counters retained across Antigravity export rewrites. */
+export type AntigravityNativeStep = Pick<QueueBucket,
+  | 'model'
+  | 'hour_start'
+  | 'input_tokens'
+  | 'output_tokens'
+  | 'cached_input_tokens'
+  | 'cache_creation_input_tokens'
+>;
+
 export interface TokenTotals {
   local_metrics?: LocalMetricEvidence;
   input_tokens: number;
@@ -89,6 +99,8 @@ export interface CodexFileCursor {
   lastUsageSnapshot?: string;
   inode: number;
   offset: number;
+  /** File mtimeMs for compressed `.jsonl.zst` rollouts (cannot seek by byte offset). */
+  mtimeMs?: number;
   tokenCountSeen?: number;
   prevTotal?: Record<
     string,
@@ -106,6 +118,12 @@ export interface CodexFileCursor {
    * `token_count` events that omit `info.model` are not filed as `unknown`.
    */
   lastModel?: string;
+  /**
+   * Service tier in effect at `offset` (`default` / `priority` / `flex`).
+   * Priority (fast) requests bill at their own `-fast` price row. Optional:
+   * cursors written before tier tracking have no value.
+   */
+  lastServiceTier?: string | null;
   /** Session meta cached at index time so unchanged files skip a full re-read. */
   meta?: CodexSessionFileMeta;
 }
@@ -113,6 +131,8 @@ export interface CodexFileCursor {
 export interface CodexSessionFileMeta {
   sessionId: string | null;
   forkedFromId: string | null;
+  /** True for paginated rollouts and subagent spawns, which do not replay parent token_count records. */
+  noReplayHistory?: boolean;
   sessionProject: string;
   tokenCountRecords: number;
   /** File size when this meta was indexed; stale when the file grows. */
@@ -122,6 +142,35 @@ export interface CodexSessionFileMeta {
 export interface CodexSessionIndexEntry {
   tokenCount: number;
   forkedFrom?: string | null;
+}
+
+/** Raw cumulative usage fields of one model in a Copilot `session.shutdown`. */
+export interface CopilotUsageFields {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
+export interface CopilotFileCursor extends ClaudeFileCursor {
+  /**
+   * `native` books every `session.usage_record`; `legacy` diffs cumulative
+   * `session.shutdown` snapshots. Missing on cursors written before the split.
+   */
+  mode?: 'legacy' | 'native';
+  /** Legacy mode: per-model cumulative watermark of the shutdowns read. */
+  baselines?: Record<string, CopilotUsageFields>;
+  /**
+   * Native mode: up to 32 latest booked requests as `[id, timestampMs]` sorted
+   * by time (kept only on the most recently active files to bound cursors.json).
+   * A reread from byte 0 skips these ids.
+   */
+  recentEvents?: Array<[string, number]>;
+  /**
+   * Native mode: latest timestamp among booked requests not in `recentEvents`
+   * (evicted, folded from inactive files, or replayed from a pre-upgrade prefix).
+   */
+  recentFloorMs?: number;
 }
 
 export interface CursorsFile {
@@ -146,8 +195,16 @@ export interface CursorsFile {
      * (precise JSONL rows plus any ledger gap). Missing on older cursors.
      */
     ledgerTotals?: Record<string, { tokens: number }>;
+    /**
+     * Last observed `state_*.sqlite` `tokens_used` per thread. Kept separate
+     * from `ledgerTotals` so a JSONL lead (watermark > `tokens_used`) does not
+     * falsely trigger a shrink/reset on the next DB poll.
+     */
+    ledgerDbTokens?: Record<string, number>;
     /** mtimeMs of each `state_*.sqlite` last read. */
     dbMtimes?: Record<string, number>;
+    /** One-shot migration marker: rescanned after `.jsonl.zst` rollout support landed. */
+    zstRollouts?: boolean;
   };
   cursor?: {
     lastRecordTimestamp?: string | null;
@@ -209,8 +266,11 @@ export interface CursorsFile {
   deveco?: CursorsFile['opencode'];
   copilot?: {
     /** Per events.jsonl byte cursors. */
-    files?: Record<string, ClaudeFileCursor>;
-    /** sessionId|shutdown|stamp|model dedup keys. */
+    files?: Record<string, CopilotFileCursor>;
+    /**
+     * @deprecated sessionId|shutdown|stamp|model keys written by the
+     * shutdown-sum parser. No longer read or extended.
+     */
     seenHashes?: string[];
   };
   qwenwork?: {
@@ -258,10 +318,16 @@ export interface CursorsFile {
     seenUsage?: Record<string, TokenTotals>;
   };
   antigravity?: {
-    /** Per transcript.jsonl: inode/size/mtime + delta-billing cursor. */
+    /** Per transcript export: fingerprint and legacy parser state. */
     files: Record<
       string,
       {
+        /** Versioned whole-session replacement; absent on old estimate cursors. */
+        snapshotVersion?: 1;
+        /** Last completed native usage per step; never contains conversation text. */
+        nativeSteps?: Record<string, AntigravityNativeStep>;
+        /** Queue months last owned by this session, including model corrections. */
+        snapshotMonths?: string[];
         inode: number;
         size: number;
         mtimeMs: number;
@@ -458,6 +524,8 @@ export interface CursorsFile {
     extSeenIds?: string[];
     /** mtimeMs per extension history message file, so unchanged files are skipped. Capped at 20k entries, oldest-modified dropped first. */
     extFileMtimes?: Record<string, number>;
+    /** One-shot marker: per-step CLI billing has been applied (and history rescanned). */
+    stepUsage?: boolean;
   };
   workbuddy?: {
     seenIds?: string[];

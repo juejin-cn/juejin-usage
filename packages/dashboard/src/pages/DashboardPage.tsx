@@ -3,6 +3,7 @@ import { type ComponentType, memo, startTransition, useCallback, useEffect, useM
 import { Xmark } from '@gravity-ui/icons';
 import { Button, Chip } from '@heroui/react';
 import {
+  ALL_RANGE_DAYS,
   DASHBOARD_RANGE_DAYS,
   DashboardFilter,
   type DashboardRange,
@@ -41,8 +42,10 @@ const SHARE_RANGE_LABELS: Record<DashboardRange, string> = {
   'last-7-days': '近 7 天',
   'last-30-days': '近 30 天',
   'last-90-days': '近 90 天',
+  all: '全部时间',
 };
 
+const MemoDashboardOverviewCard = memo(DashboardOverviewCard);
 const MemoTokenUsageTrendCard = memo(TokenUsageTrendCard);
 const MemoDailyUsageTrendCard = memo(DailyUsageTrendCard);
 const MemoProjectUsagePanel = memo(ProjectUsagePanel);
@@ -106,9 +109,9 @@ export function DashboardPage({
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const { publishSnapshot } = useShareSnapshot();
   const dataRange = useDeferredDashboardRange(range);
-  const rangeDays = DASHBOARD_RANGE_DAYS[dataRange];
-  const { data, error, loading, refreshing, reload, source } =
-    useDashboardData(rangeDays, selectedDate, active);
+  const requestedDays = DASHBOARD_RANGE_DAYS[dataRange];
+  const { data, dataRangeDays: rangeDays, error, loading, refreshing, reload, source } =
+    useDashboardData(requestedDays, selectedDate, active);
   const view = useMemo(
     () => (selectedDate ? projectDashboardForDate(data, selectedDate) : data),
     [data, selectedDate],
@@ -196,7 +199,9 @@ export function DashboardPage({
     ? dayScoped
       ? '当日小时'
       : '今日小时'
-    : `近 ${rangeDays} 日`;
+    : rangeDays >= ALL_RANGE_DAYS
+      ? '全部时间'
+      : `近 ${rangeDays} 日`;
   const visibleProjectRows = useMemo(
     () => filterProjectRowsBySources(view.projectModelUsage, selectedTools),
     [selectedTools, view.projectModelUsage],
@@ -323,23 +328,6 @@ export function DashboardPage({
     return visibleModelRows;
   }, [modelRowsFingerprint, visibleModelRows]);
 
-  const chartStageInput = useMemo(
-    () => ({
-      trendRows: visibleTrendRows,
-      dayScoped,
-      isHourly,
-      rangeDays: DASHBOARD_RANGE_DAYS[range],
-    }),
-    [dayScoped, isHourly, range, visibleTrendRows],
-  );
-  // Stagger one heavy module per frame slot so no single frame exceeds 16.7ms:
-  // Stage 0 (0ms): 4 KPI NumberFlow cards
-  // Stage 1 (+240ms): TokenUsageTrendCard
-  // Stage 2 (+340ms): DailyUsageTrendCard
-  // Stage 3 (+440ms): ProjectUsagePanel
-  // Stage 4 (+520ms): Tool & Model UsageDistributionCards
-  const tokenChartStage = useStagedValue(chartStageInput, 240, loading);
-  const dailyChartStage = useStagedValue(chartStageInput, 340, loading);
   const projectStage = useStagedValue(visibleProjectRows, 440, loading);
   const distributionStage = useStagedValue(visibleDistributions, 520, loading);
 
@@ -349,7 +337,7 @@ export function DashboardPage({
 
   return (
     <div
-      aria-busy={loading || refreshing}
+      aria-busy={loading || refreshing || rangeDays !== DASHBOARD_RANGE_DAYS[range]}
       className="dashboard-page flex w-full min-w-0 flex-col"
     >
       <DashboardFilter
@@ -390,7 +378,7 @@ export function DashboardPage({
         <DashboardLoadingSkeleton />
       ) : (
         <div className="panel-fade-in relative isolate min-h-48">
-          <DashboardOverviewCard
+          <MemoDashboardOverviewCard
             belowMetrics={belowMetricsNode}
             heatmapDays={stableHeatmapDays}
             metricTrendPeriodLabel={metricTrendPeriodLabel}
@@ -408,17 +396,17 @@ export function DashboardPage({
             className="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2"
           >
             <MemoTokenUsageTrendCard
-              dailyRows={tokenChartStage.trendRows.dailyRows}
-              dayScoped={tokenChartStage.dayScoped}
-              hourly={tokenChartStage.isHourly}
-              hourlyRows={tokenChartStage.trendRows.hourlyRows}
+              dailyRows={visibleTrendRows.dailyRows}
+              dayScoped={dayScoped}
+              hourly={isHourly}
+              hourlyRows={visibleTrendRows.hourlyRows}
             />
             <MemoDailyUsageTrendCard
-              dayScoped={dailyChartStage.dayScoped}
-              hourly={dailyChartStage.isHourly}
-              hourlyRows={dailyChartStage.trendRows.hourlyRows}
-              rangeDays={dailyChartStage.rangeDays}
-              rows={dailyChartStage.trendRows.dailyRows}
+              dayScoped={dayScoped}
+              hourly={isHourly}
+              hourlyRows={visibleTrendRows.hourlyRows}
+              rangeDays={rangeDays}
+              rows={visibleTrendRows.dailyRows}
             />
             {/* 分时活跃热力图：按天热力图已并入概览大卡片，此处注释便于以后恢复
             <HourlyActivityHeatmap rows={data.hourlyUsage} />

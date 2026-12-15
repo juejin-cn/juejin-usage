@@ -124,7 +124,10 @@ export function metricsFromBucket(row: QueueBucket): LocalUsageMetrics {
     row.cache_creation_input_tokens,
     row.reasoning_output_tokens,
   ].every((n) => Number.isFinite(n) && n >= 0);
-  const legacyCache = LEGACY_CACHE_SOURCES.has(row.source);
+  // `codex-ledger` rows only carry lifetime token totals in `input_tokens`
+  // with no cache split, so they must not inherit legacy cache completeness.
+  const legacyCache =
+    LEGACY_CACHE_SOURCES.has(row.source) && row.collector !== 'codex-ledger';
   const readKnown =
     valid && (evidence ? evidence.cacheReadComplete : legacyCache);
   const writeKnown =

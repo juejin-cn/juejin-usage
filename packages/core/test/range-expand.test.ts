@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -327,10 +327,10 @@ test(
     await syncAll(dataDir, week, 'claude');
     assert.deepEqual(await queueTotals(dataDir, week), { total: 120, conversations: 1 });
 
-    // Desktop main clears cursors.json on disk; the worker still has the file
+    // Desktop main clears the cursor shards on disk; the worker still has them
     // cached in memory, so its parsers report "nothing new" and skip the
     // backfill entirely.
-    await writeFile(join(dataDir, 'cursors.json'), '{}\n', 'utf8');
+    await rm(join(dataDir, 'cursors', 'claude.json'), { force: true });
     const stale = await syncAll(dataDir, quarter, 'claude');
     assert.equal(stale[0]?.bucketsWritten, 0);
     assert.deepEqual(await queueTotals(dataDir, quarter), { total: 120, conversations: 1 });
@@ -342,3 +342,25 @@ test(
     assert.deepEqual(await queueTotals(dataDir, quarter), { total: 360, conversations: 2 });
   }),
 );
+
+test('ensureLocalCollectRange widens local history past 90 days but keeps the cloud floor', async () => {
+  const dataDir = await makeDataDir();
+  const config = configForDays(7);
+  const deps = {
+    dataDir,
+    getConfig: () => config,
+    bucketStore: new BucketStore(),
+    runSyncViaRunner: async () => [],
+  };
+
+  const expand = await ensureLocalCollectRange(deps, 3650);
+  assert.equal(expand.expanded, true);
+
+  // Local history goes back years…
+  const localDays = (Date.now() - Date.parse(expand.config.localCollectSince!)) / DAY_MS;
+  assert.ok(localDays > 3000, `local floor ${localDays.toFixed(0)}d`);
+
+  // …while the upload window stays capped at the 90-day ingest limit.
+  const cloudDays = (Date.now() - Date.parse(expand.config.statsSince)) / DAY_MS;
+  assert.ok(cloudDays <= 91, `cloud floor ${cloudDays.toFixed(0)}d`);
+});

@@ -38,7 +38,7 @@ export function TrayGatewayRuntimes({ onStatusChange, onPickerOpenChange, addOpe
 
   const active = useRef(false);
   const locked = useRef(false);
-  const inFlight = useRef(false);
+  const inFlight = useRef<number | null>(null);
   const lastAutoRefreshAt = useRef(0);
   const revision = useRef(0);
 
@@ -46,9 +46,9 @@ export function TrayGatewayRuntimes({ onStatusChange, onPickerOpenChange, addOpe
     if (!fresh && adding.current) return;
     if (locked.current || document.visibilityState === 'hidden') return;
     const now = Date.now();
-    if (!fresh && (inFlight.current || now - lastAutoRefreshAt.current < 500)) return;
+    if (!fresh && (inFlight.current === revision.current || now - lastAutoRefreshAt.current < 500)) return;
     const current = ++revision.current;
-    inFlight.current = true;
+    inFlight.current = current;
     if (!fresh) lastAutoRefreshAt.current = now;
     if (fresh) setDetecting(true);
     try {
@@ -66,8 +66,8 @@ export function TrayGatewayRuntimes({ onStatusChange, onPickerOpenChange, addOpe
         setError(cause instanceof Error ? cause.message : '读取运行工具失败');
       }
     } finally {
-      if (current === revision.current) inFlight.current = false;
-      if (active.current && fresh) setDetecting(false);
+      if (inFlight.current === current) inFlight.current = null;
+      if (active.current && current === revision.current) setDetecting(false);
     }
   }, []);
 
@@ -86,6 +86,7 @@ export function TrayGatewayRuntimes({ onStatusChange, onPickerOpenChange, addOpe
     return () => {
       active.current = false;
       revision.current++;
+      lastAutoRefreshAt.current = 0;
       window.clearInterval(timer);
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
@@ -105,6 +106,7 @@ export function TrayGatewayRuntimes({ onStatusChange, onPickerOpenChange, addOpe
     if (locked.current) return;
     locked.current = true;
     revision.current++;
+    setDetecting(false);
     setSaving(id);
     setPendingEnabled(Boolean(choice));
     setModalError('');
