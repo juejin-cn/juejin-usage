@@ -1,5 +1,22 @@
 # @juejin-opensource/jusage-dashboard
 
+## 1.3.0
+
+### Minor Changes
+
+- f9e4044: 用量金额可按美元、人民币或同时显示；仅影响展示，计费与排行榜仍以美元为准。汇率可手动填写，也可从公开汇率接口刷新（离线有兜底）。时间范围新增「全部」，汇总本地已采集的全部历史；云端仍受入库窗口限制，Web 会标明。
+- 4e4bb12: 桌面网关支持从本机 CC Switch 批量导入 API 密钥供应商和模型，导入后可直接在本地网关使用。同时优化自定义供应商表单、网关连接配置、模型测试和页面切换体验。
+- a9f5498: 活动热力图 3D 视图支持自由旋转、缩放与平移（OrbitControls），保留原有等距蓝方块配色，并以最大初始缩放打开。
+
+### Patch Changes
+
+- ba2ef70: Antigravity 额度改为只读官方 `agy usage --json` 与本地 daemon RPC，去掉直连 OAuth / `cloudcode-pa.googleapis.com` 回退；卡片更干净地展示重置时间与 Claude/GPT 额度池。
+- 5886659: Claude Code 终端和 VS Code 扩展现在可以分别设置 Opus、Sonnet、Haiku 与 Subagent 使用的模型。
+- 8f3497a: 支持 zstd 压缩 Codex rollout、多段轮转与分页 subagent/fork，并重扫收回过期 `codex-ledger`；按工具筛选趋势时用精确分来源日指标，请求数不可用时不再误显示「0 次请求」。
+- 16727bc: Windows 客户端和 Windows 浏览器的用量概览改为静态显示数字，避免滚动时出现重影。指标数字优先使用 DIN，缺少 DIN 时依次回退到 Bahnschrift 和系统字体。切换时间范围时同步更新用量指标和趋势图，减少重复绘制和闪烁。
+- Updated dependencies
+  - @juejin-opensource/jusage-core@1.3.0
+
 ## 1.2.0
 
 ### Minor Changes

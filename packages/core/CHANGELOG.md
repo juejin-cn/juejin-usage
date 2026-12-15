@@ -1,5 +1,31 @@
 # @juejin-opensource/jusage-core
 
+## 1.3.0
+
+### Minor Changes
+
+- f9e4044: 用量金额可按美元、人民币或同时显示；仅影响展示，计费与排行榜仍以美元为准。汇率可手动填写，也可从公开汇率接口刷新（离线有兜底）。时间范围新增「全部」，汇总本地已采集的全部历史；云端仍受入库窗口限制，Web 会标明。
+- 4e4bb12: 桌面网关支持从本机 CC Switch 批量导入 API 密钥供应商和模型，导入后可直接在本地网关使用。同时优化自定义供应商表单、网关连接配置、模型测试和页面切换体验。
+- 40d9edc: 订阅额度请求支持系统代理（CLI / Tauri sidecar），失败时保留脱敏错误码；`cursors.json` 按渠道拆分为 `cursors/<source>.json`，每轮只重写变化的渠道，并从旧文件自动迁移。
+
+### Patch Changes
+
+- 修复 Grok 合并与新计费账号下 Cursor 用量同步为空的问题：优先读取 Cursor 仪表盘 Billing V2（`query-billing-items`），按时间窗口分段回填历史缺口；Billing V2 不可用时仍回退旧 CSV 导出。[#370](https://github.com/juejin-cn/juejin-usage/pull/370) / [#276](https://github.com/juejin-cn/juejin-usage/issues/276)
+- ba2ef70: Antigravity 额度改为只读官方 `agy usage --json` 与本地 daemon RPC，去掉直连 OAuth / `cloudcode-pa.googleapis.com` 回退，降低账号策略风险；卡片更干净地展示重置时间与 Claude/GPT 额度池。
+- 30a5b6b: 修复 Antigravity 额度卡片显示不准的问题：优先读取官方分组额度汇总（Gemini 与 Claude/GPT 的 7d 与 5h 窗口），与 Antigravity 客户端展示保持一致，并修正配额归零与百分比边界解析。
+- a716ba2: 限制 Claude Code 游标状态的无上限增长：`cursors.json` 中 `claude.seenUsage` 最多保留最近 50,000 条消息快照（与 codex / command-code 一致），`seenHashes` 不再重复保存同一批 key，并清理已删除会话日志的偏移量条目。长期使用后游标文件不再随对话数量无限膨胀，同步不再反复读写几十 MB 的状态文件。
+- 5886659: Claude Code 终端和 VS Code 扩展现在可以分别设置 Opus、Sonnet、Haiku 与 Subagent 使用的模型。
+- 91e6748: CodeBuddy CLI 按回合内每一步用量累计，而不再只记最后一条助手消息；同一步记录会折叠避免双计，CLI 回合使用自身项目名，升级后首次同步会重放两条 CodeBuddy 渠道以纠正历史且不重复计数。
+- d5ac54a: Codex / Every Code 的 fast（priority）请求按 fast 价计费，flex 请求按 flex 价计费：读取 rollout 的 `service_tier`，此前这类请求一直被按普通单价估算，费用偏低。
+- fd26f65: Codex / Every Code 的 `reasoning_output_tokens` 按输出单价计费；两路 parser 本就把 `output_tokens` 与 reasoning 拆开存储，旧的零价特例会少算费用（#351）。
+- 8f3497a: 支持 zstd 压缩的 Codex rollout（`.jsonl.zst`）、多段轮转与分页 subagent/fork，并一次性重扫以收回过期 `codex-ledger`；按工具筛选趋势时用精确分来源日指标，请求数不可用时不再误显示「0 次请求」。
+- 956ca75: 修复 GitHub Copilot CLI 用量在会话恢复/退出时被重复累加的问题：新用量改为按请求记录统计，并在本地历史会话日志完整可读时自动重算既有 Copilot 用量（日志已删除时保留原值）。
+- 0fc01ed: 优先使用 Antigravity CLI 原生 token 计数（含已计入 output 的缓存输入与 reasoning）；纠正既有会话估算且不双计，跳过损坏的中间记录并在部分写入时保留已完成用量，同时压缩游标保留量。
+- df9d6fb: 补充 Muse Ember、GPT-6.3 Astra 和 Qwen3.5 Omni 的用量估算价格，并更新 3 款 Qwen 模型的国际站价格。
+- 7d31a07: 同步 12 月 7 日 models.dev 定价：补充 Qwen4 35B A3B 的全球（`alibaba`）与国内（`alibaba-cn`）费率。
+- b341339: 同步时清理父目录仍在、但日志文件已删除的 cursor 条目，避免 cursors.json 随失效路径持续膨胀。
+- 2ea7133: Windows 上 Qoder App 凭据改用 App 自带 Chromium 密钥（`Local State` + DPAPI + AES-256-GCM），并支持国内版（`com.qodercn.app.stable` / `openapi.qoder.com.cn`）。
+
 ## 1.2.0
 
 ### Minor Changes

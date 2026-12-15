@@ -1,5 +1,13 @@
 # @juejin-opensource/jusage
 
+## 1.3.0
+
+### Patch Changes
+
+- 修复 Grok 合并与新计费账号下 Cursor 用量同步为空的问题：优先读取 Cursor 仪表盘 Billing V2（`query-billing-items`）并按时间窗口分段回填；Billing V2 不可用时仍回退旧 CSV 导出。
+- Updated dependencies
+  - @juejin-opensource/jusage-core@1.3.0
+
 ## 1.2.0
 
 ### Patch Changes

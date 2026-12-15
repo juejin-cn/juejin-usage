@@ -1,5 +1,18 @@
 # @juejin-opensource/jusage-desktop-tauri
 
+## 1.3.0
+
+### Minor Changes
+
+- 4e4bb12: 桌面网关支持从本机 CC Switch 批量导入 API 密钥供应商和模型，导入后可直接在本地网关使用。同时优化自定义供应商表单、网关连接配置、模型测试和页面切换体验。
+
+### Patch Changes
+
+- 5886659: Claude Code 终端和 VS Code 扩展现在可以分别设置 Opus、Sonnet、Haiku 与 Subagent 使用的模型。
+- 跟随 core：修复 Grok 合并与新计费账号下 Cursor 用量同步为空（Billing V2 分段回填，必要时回退 CSV）。
+- Updated dependencies
+  - @juejin-opensource/jusage-core@1.3.0
+
 ## 1.2.0
 
 ### Minor Changes
