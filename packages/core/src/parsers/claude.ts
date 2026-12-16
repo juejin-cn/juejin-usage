@@ -1,5 +1,5 @@
 import { localEvidence, validUsageFields } from '../local-metrics.js';
-import { createReadStream } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -239,10 +239,21 @@ export function claudeCollectorForFile(filePath: string): string {
 
 export async function listClaudeProjectFiles(): Promise<string[]> {
   const seen = new Set<string>();
+  const seenInodes = new Set<string>();
   const files: string[] = [];
   for (const projectsDir of claudeProjectsDirs()) {
     for (const f of await findJsonlFiles(projectsDir)) {
       if (seen.has(f)) continue;
+      try {
+        const st = statSync(f);
+        if (st.ino) {
+          const key = `${st.dev}:${st.ino}`;
+          if (seenInodes.has(key)) continue;
+          seenInodes.add(key);
+        }
+      } catch {
+        // Keep the path; the parser skips unreadable files later.
+      }
       seen.add(f);
       files.push(f);
     }

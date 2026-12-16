@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, rename, utimes } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -8,6 +8,7 @@ import {
   ANTIGRAVITY_COLLECTOR_APP,
   ANTIGRAVITY_COLLECTOR_CLI,
   ANTIGRAVITY_COLLECTOR_IDE,
+  ANTIGRAVITY_COLLECTOR_ORCA,
   ANTIGRAVITY_COLLECTOR_T3,
   antigravityCollectorForPath,
   estimateAntigravityTokens,
@@ -15,6 +16,7 @@ import {
   listAntigravityTranscripts,
   parseAntigravityIncremental,
   parseAntigravityModelSelection,
+  resolveOrcaAntigravityBrainDirs,
   resolveT3AntigravityBrainDirs,
 } from '../src/parsers/antigravity.js';
 import { appendBuckets, loadRecentBuckets, loadCursors, saveCursors } from '../src/queue/index.js';
@@ -24,17 +26,25 @@ import { bucketToIngestEvent } from '../src/upload/events.js';
 
 const SINCE = '2020-01-01T00:00:00.000Z';
 
-/** Point GEMINI_HOME + T3CODE_HOME at temp dirs so parse does not scan the real ~/.t3. */
-function useTempAntigravityHomes(geminiHome: string, t3Home: string): () => void {
+/** Point GEMINI_HOME + T3CODE_HOME + ORCA_HOME at temp dirs so parse stays isolated. */
+function useTempAntigravityHomes(geminiHome: string, t3Home: string, orcaHome = join(t3Home, 'orca-missing')): () => void {
   const prevGemini = process.env.GEMINI_HOME;
   const prevT3 = process.env.T3CODE_HOME;
+  const prevOrca = process.env.ORCA_HOME;
+  const prevUsageOrca = process.env.AI_USAGE_ORCA_HOME;
   process.env.GEMINI_HOME = geminiHome;
   process.env.T3CODE_HOME = t3Home;
+  process.env.ORCA_HOME = orcaHome;
+  delete process.env.AI_USAGE_ORCA_HOME;
   return () => {
     if (prevGemini === undefined) delete process.env.GEMINI_HOME;
     else process.env.GEMINI_HOME = prevGemini;
     if (prevT3 === undefined) delete process.env.T3CODE_HOME;
     else process.env.T3CODE_HOME = prevT3;
+    if (prevOrca === undefined) delete process.env.ORCA_HOME;
+    else process.env.ORCA_HOME = prevOrca;
+    if (prevUsageOrca === undefined) delete process.env.AI_USAGE_ORCA_HOME;
+    else process.env.AI_USAGE_ORCA_HOME = prevUsageOrca;
   };
 }
 
@@ -52,6 +62,24 @@ async function writeT3Transcript(
   await writeFile(full, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
   if (settingsModel) {
     await writeFile(join(acpRoot, 'settings.json'), JSON.stringify({ model: settingsModel }));
+  }
+  return full;
+}
+
+async function writeOrcaTranscript(
+  orcaHome: string,
+  slotHash: string,
+  sessionId: string,
+  lines: unknown[],
+  settingsModel?: string,
+): Promise<string> {
+  const slotRoot = join(orcaHome, 'agy-sessions', slotHash);
+  const logsDir = join(slotRoot, 'brain', sessionId, '.system_generated', 'logs');
+  await mkdir(logsDir, { recursive: true });
+  const full = join(logsDir, 'transcript_full.jsonl');
+  await writeFile(full, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+  if (settingsModel) {
+    await writeFile(join(slotRoot, 'settings.json'), JSON.stringify({ model: settingsModel }));
   }
   return full;
 }
@@ -104,6 +132,18 @@ test('antigravityCollectorForPath tags cli / ide / app / t3', () => {
       '/Users/x/.t3/userdata/providers/antigravity/abc/antigravity-acp/brain/s/.system_generated/logs/transcript_full.jsonl',
     ),
     ANTIGRAVITY_COLLECTOR_T3,
+  );
+  assert.equal(
+    antigravityCollectorForPath(
+      '/Users/x/Library/Application Support/orca/agy-sessions/abcd/brain/s/.system_generated/logs/transcript_full.jsonl',
+    ),
+    ANTIGRAVITY_COLLECTOR_ORCA,
+  );
+  assert.equal(
+    antigravityCollectorForPath(
+      '/Users/x/.gemini/sessions/0123456789abcdef0123456789abcdef/brain/s/.system_generated/logs/transcript_full.jsonl',
+    ),
+    ANTIGRAVITY_COLLECTOR_ORCA,
   );
 });
 
@@ -546,5 +586,78 @@ test('native cursors compact older bucket records and prune steps outside the wi
     restore();
     await rm(home, { recursive: true, force: true });
     await rm(t3Home, { recursive: true, force: true });
+  }
+});
+
+test('listAntigravityTranscripts discovers Orca agy-sessions brains', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-agy-gemini-empty-'));
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const orcaHome = await mkdtemp(join(tmpdir(), 'tud-agy-orca-'));
+  const restore = useTempAntigravityHomes(home, t3Home, orcaHome);
+  try {
+    const slot = '0123456789abcdef0123456789abcdef';
+    const full = await writeOrcaTranscript(orcaHome, slot, 'session-orca', [
+      nativeStep(1, { input_tokens: 10, output_tokens: 2, cache_read_tokens: 0, cache_write_tokens: 0, model: 'Gemini 3.5 Flash' }),
+    ], 'gemini-3.5-flash');
+    assert.deepEqual(resolveOrcaAntigravityBrainDirs(home, [orcaHome]), [
+      join(orcaHome, 'agy-sessions', slot, 'brain'),
+    ]);
+    assert.deepEqual(listAntigravityTranscripts(home, t3Home, [orcaHome]), [full]);
+    const { result } = await parseAntigravityIncremental({}, SINCE);
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets[0]?.collector, ANTIGRAVITY_COLLECTOR_ORCA);
+    assert.equal(result.buckets[0]?.project, 'session-orca');
+    assert.equal(result.buckets[0]?.input_tokens, 10);
+    assert.equal(result.buckets[0]?.output_tokens, 2);
+  } finally {
+    restore();
+    await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
+    await rm(orcaHome, { recursive: true, force: true });
+  }
+});
+
+test('Orca slot replaces the same Antigravity conversation after CLI migration', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-agy-orca-migrate-'));
+  const dataDir = join(home, 'data');
+  await mkdir(dataDir);
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const orcaHome = await mkdtemp(join(tmpdir(), 'tud-agy-orca-migrate-home-'));
+  const restore = useTempAntigravityHomes(home, t3Home, orcaHome);
+  const config = {
+    dataDir,
+    statsSince: SINCE,
+    localCollectSince: SINCE,
+    deviceId: 'test',
+    hostname: 'test',
+    juejin: { enabled: false, apiUrl: '', authMode: 'device', token: null },
+  } as TudConfig;
+  try {
+    const session = 'migrated-session';
+    const cli = await writeTranscript(home, 'antigravity-cli', session, [
+      nativeStep(1, { model: 'Gemini 3.5 Flash' }),
+    ]);
+    const cliFull = join(dirname(cli), 'transcript_full.jsonl');
+    await writeFile(cliFull, JSON.stringify(nativeStep(1, { model: 'Gemini 3.5 Flash' })) + '\n');
+    await syncAntigravity(dataDir, config);
+    const before = (await loadRecentBuckets(dataDir, SINCE)).filter((row) => row.project === session);
+    assert.equal(before.reduce((sum, row) => sum + row.total_tokens, 0), 115);
+
+    await rm(join(home, 'antigravity-cli', 'brain', session), { recursive: true, force: true });
+    const slot = await writeOrcaTranscript(orcaHome, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', session, [
+      nativeStep(1, { model: 'Gemini 3.5 Flash' }),
+    ]);
+    const later = new Date(Date.now() + 5_000);
+    await utimes(slot, later, later);
+    await syncAntigravity(dataDir, config);
+    const after = (await loadRecentBuckets(dataDir, SINCE)).filter((row) => row.source === 'antigravity' && row.project === session);
+    assert.equal(after.reduce((sum, row) => sum + row.total_tokens, 0), 115);
+    assert.equal(after.find((row) => row.collector === ANTIGRAVITY_COLLECTOR_ORCA)?.total_tokens, 115);
+    assert.equal(after.find((row) => row.collector === ANTIGRAVITY_COLLECTOR_CLI)?.total_tokens ?? 0, 0);
+  } finally {
+    restore();
+    await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
+    await rm(orcaHome, { recursive: true, force: true });
   }
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, symlink } from 'node:fs/promises';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
@@ -515,5 +515,47 @@ test('parseClaudeIncremental does not lose a message written across two scans', 
 
     const third = await parseClaudeIncremental(second.cursors, '2026-01-01T00:00:00.000Z');
     assert.equal(third.result.eventsParsed, 0);
+  });
+});
+
+test('claudeProjectsDirs includes Orca managed Claude account homes', async () => {
+  await withTempClaudeHome(async (home) => {
+    const orcaHome = join(home, 'orca');
+    const projects = join(orcaHome, 'claude-profiles', 'acct-1', 'home', 'projects', '-Users-dev-orca');
+    await mkdir(projects, { recursive: true });
+    await writeFile(join(projects, 'session.jsonl'), `${ASSISTANT_LINE}\n`, 'utf8');
+    const prevOrca = process.env.ORCA_HOME;
+    process.env.ORCA_HOME = orcaHome;
+    try {
+      assert.ok(claudeProjectsDirs().includes(join(orcaHome, 'claude-profiles', 'acct-1', 'home', 'projects')));
+      const { result } = await parseClaudeIncremental({}, '2026-01-01T00:00:00.000Z');
+      assert.equal(result.eventsParsed, 1);
+      assert.equal(result.buckets[0]?.input_tokens, 100);
+    } finally {
+      if (prevOrca === undefined) delete process.env.ORCA_HOME;
+      else process.env.ORCA_HOME = prevOrca;
+    }
+  });
+});
+
+test('claudeProjectsDirs skips Orca homes whose projects link back to ~/.claude', async () => {
+  await withTempClaudeHome(async (home) => {
+    const defaultProjects = join(home, '.claude', 'projects');
+    const orcaHome = join(home, 'orca');
+    const accountHome = join(orcaHome, 'claude-profiles', 'acct-1', 'home');
+    await mkdir(defaultProjects, { recursive: true });
+    await mkdir(accountHome, { recursive: true });
+    await symlink(defaultProjects, join(accountHome, 'projects'));
+    const prevOrca = process.env.ORCA_HOME;
+    process.env.ORCA_HOME = orcaHome;
+    try {
+      assert.equal(
+        claudeProjectsDirs().includes(join(accountHome, 'projects')),
+        false,
+      );
+    } finally {
+      if (prevOrca === undefined) delete process.env.ORCA_HOME;
+      else process.env.ORCA_HOME = prevOrca;
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { localEvidence, validUsageFields } from '../local-metrics.js';
-import { createReadStream, type Stats } from 'node:fs';
+import { createReadStream, statSync, type Stats } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { readFile, stat } from 'node:fs/promises';
 import { decompress as fzstdDecompress } from 'fzstd';
@@ -349,9 +349,24 @@ export async function listCodexRolloutFiles(): Promise<string[]> {
     codexSessionsDirs().map((dir) => findJsonlFilesWithZst(dir)),
   );
   const unique = [...new Set(nested.flat())];
-  const plainSet = new Set(unique.filter((p) => !isCodexZstFile(p)));
+  const seenInodes = new Set<string>();
+  const deduped: string[] = [];
+  for (const filePath of unique) {
+    try {
+      const st = statSync(filePath);
+      if (st.ino) {
+        const key = `${st.dev}:${st.ino}`;
+        if (seenInodes.has(key)) continue;
+        seenInodes.add(key);
+      }
+    } catch {
+      // Keep the path; the parser skips unreadable files later.
+    }
+    deduped.push(filePath);
+  }
+  const plainSet = new Set(deduped.filter((p) => !isCodexZstFile(p)));
   // If both foo.jsonl and foo.jsonl.zst coexist mid-compression, prefer the plain file.
-  return unique
+  return deduped
     .filter((p) => !isCodexZstFile(p) || !plainSet.has(p.slice(0, -4)))
     .sort();
 }
