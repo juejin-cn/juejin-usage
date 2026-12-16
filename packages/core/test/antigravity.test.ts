@@ -14,6 +14,7 @@ import {
   estimateAntigravityTokens,
   listAntigravitySessionFiles,
   listAntigravityTranscripts,
+  normalizeAntigravityTranscriptModel,
   parseAntigravityIncremental,
   parseAntigravityModelSelection,
   resolveOrcaAntigravityBrainDirs,
@@ -337,6 +338,18 @@ async function writeNative(home: string, session: string, lines: unknown[]) {
   return full;
 }
 
+test('normalizeAntigravityTranscriptModel strips effort and tiered suffixes', () => {
+  assert.equal(normalizeAntigravityTranscriptModel('gemini-4-neon-high'), 'gemini-4-neon');
+  assert.equal(
+    normalizeAntigravityTranscriptModel('gemini-4-hydrogen-tiered-high'),
+    'gemini-4-hydrogen',
+  );
+  assert.equal(
+    normalizeAntigravityTranscriptModel('claude-opus-5-5-medium'),
+    'claude-opus-5-5',
+  );
+});
+
 test('native export uses exact counters, latest step and historical model, not current settings', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-agy-native-'));
   const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
@@ -354,6 +367,8 @@ test('native export uses exact counters, latest step and historical model, not c
       nativeStep(6, { input_tokens: -1 }),
       nativeStep(7, { input_tokens: '100' }),
       nativeStep(8, { input_tokens: Number.MAX_SAFE_INTEGER }),
+      nativeStep(9, { model: 'MODEL_PLACEHOLDER_M532', input_tokens: 10, cache_read_tokens: 0, cache_write_tokens: 0, output_tokens: 5 }),
+      nativeStep(10, { model: 'gemini-4-hydrogen-tiered-high', input_tokens: 30, cache_read_tokens: 10, cache_write_tokens: 0, output_tokens: 5 }),
     ]);
     await writeFile(join(home, 'antigravity-cli', 'settings.json'), JSON.stringify({ model: 'wrong-current-model' }));
     // The simplified export overlaps the same session and must never be added.
@@ -363,17 +378,86 @@ test('native export uses exact counters, latest step and historical model, not c
     ]);
     assert.deepEqual(listAntigravityTranscripts(home, t3Home), [full]);
     const { result, cursors } = await parseAntigravityIncremental({}, SINCE);
-    assert.equal(result.eventsParsed, 2);
+    assert.equal(result.eventsParsed, 4);
     const gemini = result.buckets.find((b) => b.model === 'gemini-3.5-flash')!;
-    assert.equal(gemini.input_tokens, 80);
+    // Step 2 (80/20/3/12) + Step 9 placeholder fallback to Model Selection (10/0/0/5)
+    assert.equal(gemini.input_tokens, 90);
     assert.equal(gemini.cached_input_tokens, 20);
     assert.equal(gemini.cache_creation_input_tokens, 3);
-    assert.equal(gemini.output_tokens, 12);
+    assert.equal(gemini.output_tokens, 17);
     assert.equal(gemini.reasoning_output_tokens, 0);
-    assert.equal(gemini.total_tokens, 115);
+    assert.equal(gemini.total_tokens, 130);
+    assert.equal(gemini.conversation_count, 2);
     assert.equal(result.buckets.find((b) => b.model === 'claude-sonnet-4.6')?.input_tokens, 4);
+    assert.equal(result.buckets.find((b) => b.model === 'gemini-4-hydrogen')?.total_tokens, 45);
     assert.equal((await parseAntigravityIncremental(cursors, SINCE)).result.buckets.length, 0);
     assert.equal((await parseAntigravityIncremental({}, '2026-04-06T00:00:00Z')).result.buckets.length, 0);
+  } finally {
+    restore();
+    await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
+  }
+});
+
+test('transcript_full.jsonl without native counters falls back to estimates instead of dropping to zero', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-agy-full-legacy-'));
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const restore = useTempAntigravityHomes(home, t3Home);
+  try {
+    await writeNative(home, 'old-full', [
+      {
+        step_index: 0,
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: '2026-04-05T14:00:00Z',
+        content: 'changed setting `Model Selection` from None to Gemini 3.5 Flash.\n' + 'u'.repeat(40),
+      },
+      {
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: '2026-04-05T14:01:00Z',
+        content: 'a'.repeat(20),
+      },
+      {
+        step_index: 2,
+        type: 'PLANNER_RESPONSE',
+        status: 'ERROR',
+        created_at: '2026-04-05T14:02:00Z',
+        content: 'e'.repeat(400),
+      },
+    ]);
+    const { result } = await parseAntigravityIncremental({}, SINCE);
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets.length, 1);
+    assert.equal(result.buckets[0]!.model, 'gemini-3.5-flash');
+    assert.ok(result.buckets[0]!.total_tokens > 0);
+    assert.equal(result.buckets[0]!.output_tokens, 5);
+  } finally {
+    restore();
+    await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
+  }
+});
+
+test('transcript.jsonl with native counters uses exact counters when transcript_full.jsonl is absent', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-agy-leg-native-'));
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const restore = useTempAntigravityHomes(home, t3Home);
+  try {
+    await writeTranscript(home, 'antigravity', 'native-in-legacy-name', [
+      nativeStep(1, { model: 'gemini-4-neon-high', input_tokens: 1500, cache_read_tokens: 5000, cache_write_tokens: 0, output_tokens: 200 }),
+    ]);
+    const { result } = await parseAntigravityIncremental({}, SINCE);
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets.length, 1);
+    const b = result.buckets[0]!;
+    assert.equal(b.collector, ANTIGRAVITY_COLLECTOR_APP);
+    assert.equal(b.model, 'gemini-4-neon');
+    assert.equal(b.input_tokens, 1500);
+    assert.equal(b.cached_input_tokens, 5000);
+    assert.equal(b.output_tokens, 200);
+    assert.equal(b.total_tokens, 6700);
   } finally {
     restore();
     await rm(home, { recursive: true, force: true });

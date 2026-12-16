@@ -239,7 +239,7 @@ export function normalizeAntigravityTranscriptModel(modelName: string | null | u
   let slug = modelName
     .trim()
     .replace(/\([^)]*\)/g, ' ')
-    .replace(/\b(thinking|xhigh|high|medium|low|fast)\b/gi, ' ')
+    .replace(/\b(thinking|xhigh|high|medium|low|fast|tiered)\b/gi, ' ')
     .toLowerCase()
     .replace(/[^a-z0-9.]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -255,6 +255,11 @@ export function normalizeAntigravityTranscriptModel(modelName: string | null | u
   }
   if (/^(gemini|claude|gpt)-/.test(slug)) return slug;
   return `antigravity-${slug}`;
+}
+
+function isUnresolvedAntigravityModel(modelName: string): boolean {
+  const lower = modelName.toLowerCase();
+  return lower === 'unknown' || /^model_placeholder_/.test(lower);
 }
 
 export function parseAntigravityModelSelection(content: string): string | null {
@@ -332,10 +337,12 @@ async function parseAntigravityFile(opts: {
     const line = lines[i]!;
     let parsed: {
       type?: string;
+      status?: string;
       created_at?: string;
       content?: unknown;
       thinking?: unknown;
       tool_calls?: unknown;
+      model?: unknown;
     };
     try {
       parsed = JSON.parse(line) as typeof parsed;
@@ -368,7 +375,10 @@ async function parseAntigravityFile(opts: {
       continue;
     }
 
-    if (parsed.type !== 'PLANNER_RESPONSE') {
+    if (
+      parsed.type !== 'PLANNER_RESPONSE' ||
+      (typeof parsed.status === 'string' && parsed.status !== 'DONE')
+    ) {
       contextTokens += eventContextTokens;
       lastCompletedLine = i + 1;
       continue;
@@ -381,6 +391,12 @@ async function parseAntigravityFile(opts: {
       antigravityValueTokens(content) + antigravityValueTokens(parsed.tool_calls);
     const reasoningTokens = antigravityValueTokens(thinking);
     const total = inputDelta + outputTokens + reasoningTokens;
+
+    const explicitModel = typeof parsed.model === 'string' ? parsed.model.trim() : '';
+    const stepModel =
+      explicitModel && !isUnresolvedAntigravityModel(explicitModel)
+        ? normalizeAntigravityTranscriptModel(explicitModel)
+        : currentModel;
 
     if (total > 0 && new Date(hourStart).getTime() >= sinceMs) {
       const delta: TokenTotals = {
@@ -395,7 +411,7 @@ async function parseAntigravityFile(opts: {
       accumulateBucket(
         bucketState,
         'antigravity',
-        currentModel || 'antigravity-unknown',
+        stepModel || 'antigravity-unknown',
         project,
         hourStart,
         delta,
@@ -426,6 +442,32 @@ export interface ParseAntigravityResult {
   error?: string;
   /** Complete replacements for these session/collector pairs, including empty sessions. */
   replacedSessions: Array<{ project: string; collector: string; months?: string[] }>;
+}
+
+function hasNativeUsageFields(record: Record<string, unknown>): boolean {
+  return (
+    record.type === 'PLANNER_RESPONSE' &&
+    (record.input_tokens !== undefined ||
+      record.output_tokens !== undefined ||
+      record.cache_read_tokens !== undefined ||
+      record.cache_write_tokens !== undefined)
+  );
+}
+
+function rawHasNativeUsageFields(raw: string): boolean {
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      const row: unknown = JSON.parse(line);
+      if (row && typeof row === 'object' && !Array.isArray(row)) {
+        if (hasNativeUsageFields(row as Record<string, unknown>)) return true;
+      }
+    } catch {
+      // Damaged middle lines are ignored for detection; the caller already
+      // rejected incomplete tails.
+    }
+  }
+  return false;
 }
 
 /** Also compacts full QueueBuckets saved by earlier versions of the parser. */
@@ -506,9 +548,10 @@ async function parseNativeAntigravityFile(
       continue;
     }
     const explicitModel = typeof row.model === 'string' ? row.model.trim() : '';
-    const model = explicitModel && explicitModel.toLowerCase() !== 'unknown'
-      ? normalizeAntigravityTranscriptModel(explicitModel)
-      : currentModel ?? previousSteps[step]?.model;
+    const model =
+      explicitModel && !isUnresolvedAntigravityModel(explicitModel)
+        ? normalizeAntigravityTranscriptModel(explicitModel)
+        : currentModel ?? previousSteps[step]?.model;
     nativeSteps[step] = {
       model: model || 'antigravity-unknown',
       hour_start: hourStart,
@@ -563,12 +606,12 @@ export async function parseAntigravityIncremental(
     if (!st?.isFile()) continue;
 
     const prev = fileCursors[filePath];
-    const native = basename(filePath) === 'transcript_full.jsonl';
+    const isFullExport = basename(filePath) === 'transcript_full.jsonl';
     const legacyPath = join(dirname(filePath), 'transcript.jsonl');
-    const nativePath = join(dirname(filePath), 'transcript_full.jsonl');
-    // Once native counters are accepted, a temporarily missing export must not
-    // let the simplified transcript replace exact usage with estimates.
-    if (!native && fileCursors[nativePath]?.snapshotVersion === 1) {
+    const fullPath = join(dirname(filePath), 'transcript_full.jsonl');
+    // Once a full export has been accepted, a temporarily missing file must not
+    // let the simplified transcript overwrite that session's counters.
+    if (!isFullExport && fileCursors[fullPath]?.snapshotVersion === 1) {
       filesProcessed += 1;
       continue;
     }
@@ -579,7 +622,7 @@ export async function parseAntigravityIncremental(
     const unchanged =
       prev?.snapshotVersion === 1 && prev.inode === inode && prev.size === size && prev.mtimeMs === mtimeMs;
     if (unchanged) {
-      if (native) delete fileCursors[legacyPath];
+      if (isFullExport) delete fileCursors[legacyPath];
       filesProcessed += 1;
       continue;
     }
@@ -601,10 +644,15 @@ export async function parseAntigravityIncremental(
     } catch {
       continue;
     }
-    // Both formats return a whole-session replacement. This also upgrades old
-    // estimate cursors without adding native counters on top of their history.
+    // Detect native counters by record fields (or retained nativeSteps), not
+    // filename alone: older transcript_full without counters still estimates,
+    // and newer transcript.jsonl with counters still uses exact usage.
+    const hasPrevNativeSteps = Boolean(
+      prev?.nativeSteps && Object.keys(prev.nativeSteps).length > 0,
+    );
+    const useNative = hasPrevNativeSteps || rawHasNativeUsageFields(raw);
     const sessionState: BucketAccumulator = new Map();
-    const nativeResult = native
+    const nativeResult = useNative
       ? await parseNativeAntigravityFile(raw, sinceMs, collector, project, sessionState, prev?.nativeSteps)
       : null;
     const parsed = nativeResult ? {
@@ -646,8 +694,8 @@ export async function parseAntigravityIncremental(
         ? { months: [...new Set([...prev.snapshotMonths, ...snapshotMonths])] }
         : {}),
     });
-    // Keep the legacy cursor until the native snapshot has been accepted.
-    if (native) delete fileCursors[legacyPath];
+    // Keep the legacy cursor until the full export snapshot has been accepted.
+    if (isFullExport) delete fileCursors[legacyPath];
 
     eventsParsed += parsed.eventsAggregated;
     filesProcessed += 1;
