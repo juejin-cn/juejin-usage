@@ -3,9 +3,11 @@ import { test } from 'node:test';
 import { getUpdateToolbarAction } from '../../../../apps/desktop/src/shared/auto-update.ts';
 import type { TauriUpdateSnapshot } from './tauri-desktop.ts';
 import {
+  getTauriDownloadPercent,
   getTauriLatestUpdateVersion,
   getTauriUpdateStatusMessage,
   getTauriUpdateToolbarAction,
+  resolveTauriUpdateButtonState,
 } from './tauri-update.ts';
 
 function snapshot(status: TauriUpdateSnapshot['status'], extra: Partial<TauriUpdateSnapshot> = {}): TauriUpdateSnapshot {
@@ -63,4 +65,56 @@ test('settings version row and status copy match Electron quiet/progress rules',
   assert.equal(getTauriUpdateStatusMessage(snapshot('downloading')), '');
   assert.equal(getTauriUpdateStatusMessage(snapshot('downloaded')), '');
   assert.equal(getTauriUpdateStatusMessage(snapshot('error')), '未能完成更新，可稍后重试');
+});
+
+test('download percent helper returns bounded integer only while downloading', () => {
+  assert.equal(getTauriDownloadPercent(null), null);
+  assert.equal(getTauriDownloadPercent(snapshot('downloaded', { downloadedBytes: 50, totalBytes: 100 })), null);
+  assert.equal(getTauriDownloadPercent(snapshot('downloading', { downloadedBytes: 44.6, totalBytes: 100 })), 45);
+  assert.equal(getTauriDownloadPercent(snapshot('downloading', { downloadedBytes: 120, totalBytes: 100 })), 100);
+  assert.equal(getTauriDownloadPercent(snapshot('downloading', { downloadedBytes: 10, totalBytes: null })), null);
+});
+
+test('resolved button state avoids install and retry check flicker while exposing loading progress', () => {
+  // Determinate download progress exposes loading + progress percentage.
+  assert.deepEqual(
+    resolveTauriUpdateButtonState(snapshot('downloading', { downloadedBytes: 35, totalBytes: 100 })),
+    { label: '下载 35%', request: null, loading: true, progress: 35 },
+  );
+
+  // Ready to install is interactive and not loading.
+  assert.deepEqual(
+    resolveTauriUpdateButtonState(snapshot('downloaded')),
+    { label: '更新并重启', request: 'install', loading: false, progress: null },
+  );
+
+  // Clicking "更新并重启" holds the restarting loading state even if backend briefly emits `downloading`.
+  assert.deepEqual(
+    resolveTauriUpdateButtonState(
+      snapshot('downloading', { downloadedBytes: 100, totalBytes: 100 }),
+      { pendingKind: 'install' },
+    ),
+    { label: '正在重启…', request: null, loading: true, progress: null },
+  );
+
+  // Clicking "重试更新" keeps the button mounted in loading state during `checking`.
+  assert.deepEqual(
+    resolveTauriUpdateButtonState(snapshot('checking'), { pendingKind: 'check' }),
+    { label: '正在检查…', request: null, loading: true, progress: null },
+  );
+
+  // Once a manual check enters downloading, progress takes over seamlessly.
+  assert.deepEqual(
+    resolveTauriUpdateButtonState(
+      snapshot('downloading', { downloadedBytes: 60, totalBytes: 100 }),
+      { pendingKind: 'check' },
+    ),
+    { label: '下载 60%', request: null, loading: true, progress: 60 },
+  );
+
+  // Action errors fall back to clickable retry.
+  assert.deepEqual(
+    resolveTauriUpdateButtonState(snapshot('downloaded'), { actionError: '更新失败' }),
+    { label: '重试更新', request: 'check', loading: false, progress: null },
+  );
 });
