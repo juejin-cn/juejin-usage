@@ -1,5 +1,5 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { readdir, readFile, writeFile, appendFile, mkdir, rename, unlink } from 'node:fs/promises';
+import { readdir, readFile, writeFile, appendFile, mkdir, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -240,6 +240,36 @@ function isStateObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** Temp files older than this are write leftovers from a crashed process. */
+const STALE_CURSOR_TEMP_MS = 60 * 60 * 1000;
+
+/**
+ * A killed process can leave `cursors.json.<pid>.tmp` (legacy layout) or
+ * `cursors/<source>.json.<pid>.tmp` (sharded layout) behind. They are never
+ * read again, so sweep the old ones instead of letting them hold megabytes on
+ * disk forever. Recent temps are left alone in case another runtime is writing.
+ */
+async function pruneStaleCursorTemps(dataDir: string): Promise<void> {
+  const now = Date.now();
+  const sweep = async (path: string): Promise<void> => {
+    try {
+      const info = await stat(path);
+      if (now - info.mtimeMs > STALE_CURSOR_TEMP_MS) await unlink(path);
+    } catch {
+      // Another process already removed it, or it is not ours to touch.
+    }
+  };
+  const shardDir = cursorsDir(dataDir);
+  for (const name of await readdir(shardDir).catch(() => [] as string[])) {
+    if (name.endsWith('.tmp')) await sweep(join(shardDir, name));
+  }
+  for (const name of await readdir(dataDir).catch(() => [] as string[])) {
+    if (/^cursors\.json\.\d+(\.[0-9a-f-]+)?\.tmp$/i.test(name)) {
+      await sweep(join(dataDir, name));
+    }
+  }
+}
+
 /** A squatting file must not be mistaken for the shard directory. */
 function isDirectory(path: string): boolean {
   try {
@@ -265,6 +295,9 @@ export async function readCursorSyncError(dataDir: string): Promise<string | nul
 export async function loadCursors(dataDir: string): Promise<CursorsFile> {
   const hit = cursorsCache.get(dataDir);
   if (hit) return hit.value;
+
+  // One sweep per process: leftovers only accumulate across crashes/upgrades.
+  await pruneStaleCursorTemps(dataDir);
 
   const value: CursorsFile = {};
   const serialized = new Map<string, string>();

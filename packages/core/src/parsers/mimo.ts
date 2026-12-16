@@ -8,6 +8,7 @@ import { toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
   bucketsFromState,
+  pruneUnseenCursorMessages,
   type BucketAccumulator,
 } from './shared.js';
 import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
@@ -123,6 +124,7 @@ function parseFromSqlite(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: MimoTotals }>,
   bucketState: BucketAccumulator,
+  seen: Set<string>,
 ): { eventsParsed: number; filesProcessed: number } {
   const query = `SELECT
     id,
@@ -138,8 +140,7 @@ function parseFromSqlite(
     json_extract(data, '$.path.root') as rootPath,
     json_extract(data, '$.path.cwd') as cwdPath,
     data
-    FROM message
-    WHERE json_extract(data, '$.role') = 'assistant'`;
+    FROM message`;
 
   let rows: Record<string, unknown>[];
   try {
@@ -163,9 +164,37 @@ function parseFromSqlite(
           ? (JSON.parse(row.data) as Record<string, unknown>)
           : (row.data as Record<string, unknown> | null);
     } catch {
+      const seenKey = deriveOpencodeMessageKey(
+        typeof row.session_id === 'string' ? row.session_id : null,
+        typeof row.id === 'string' ? row.id : null,
+      );
+      if (seenKey) seen.add(seenKey);
       continue;
     }
-    if (!data || !isMimoNativeMessage(data)) continue;
+    if (!data) {
+      const seenKey = deriveOpencodeMessageKey(
+        typeof row.session_id === 'string' ? row.session_id : null,
+        typeof row.id === 'string' ? row.id : null,
+      );
+      if (seenKey) seen.add(seenKey);
+      continue;
+    }
+
+    const sessionIdHint =
+      (typeof row.session_id === 'string' && row.session_id) ||
+      (typeof data.sessionID === 'string' && data.sessionID) ||
+      null;
+    const msgIdHint = (typeof row.id === 'string' && row.id) || (typeof data.id === 'string' && data.id) || null;
+    const seenKey = deriveOpencodeMessageKey(sessionIdHint, msgIdHint);
+    // The row is still in the DB. Keep any previous snapshot even if this
+    // round filters it out as a Claude mirror or a non-assistant turn.
+    if (seenKey) seen.add(seenKey);
+    const role =
+      (typeof row.role === 'string' && row.role) ||
+      (typeof data.role === 'string' && data.role) ||
+      null;
+    if (role !== 'assistant') continue;
+    if (!isMimoNativeMessage(data)) continue;
 
     let tokens: Record<string, unknown> | null = null;
     try {
@@ -249,7 +278,9 @@ export async function parseMimoIncremental(
   }
 
   try {
-    const parsed = parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState);
+    const seen = new Set<string>();
+    const parsed = parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState, seen);
+    pruneUnseenCursorMessages(messageIndex, seen);
     return {
       result: {
         buckets: bucketsFromState(bucketState, 'mimo'),

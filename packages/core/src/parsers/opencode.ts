@@ -13,6 +13,7 @@ import { toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
   bucketsFromState,
+  pruneUnseenCursorMessages,
   type BucketAccumulator,
 } from './shared.js';
 import { queryDbJson } from './sqlite.js';
@@ -165,10 +166,12 @@ function ingestMessage(
   return 1;
 }
 
-function messageSelect(alias: string, sessionExpr: string): string {
+function messageSelect(alias: string, sessionExpr: string, typeExpr = 'NULL'): string {
   return `SELECT
     ${alias}.id as id,
     ${alias}.session_id as sessionID,
+    json_extract(${alias}.data, '$.role') as role,
+    ${typeExpr} as messageType,
     json_extract(${alias}.data, '$.time.created') as created,
     json_extract(${alias}.data, '$.time.completed') as completed,
     json_extract(${alias}.data, '$.modelID') as modelID,
@@ -181,10 +184,16 @@ function messageSelect(alias: string, sessionExpr: string): string {
     ${sessionExpr}`;
 }
 
+function isOpencodeUsageRow(row: Record<string, unknown>): boolean {
+  if (typeof row.messageType === 'string' && row.messageType) {
+    return row.messageType === 'assistant' || row.messageType === 'compaction';
+  }
+  return row.role === 'assistant';
+}
+
 function legacyMessageQuery(): string {
   return `${messageSelect('message', 'NULL as sessionDirectory, NULL as sessionPath')}
-    FROM message
-    WHERE json_extract(message.data, '$.role') = 'assistant'`;
+    FROM message`;
 }
 
 /**
@@ -198,15 +207,13 @@ function v2MessageQuery(hasSessionV2: boolean, hasLegacyMessage: boolean): strin
     ? 'sv.directory as sessionDirectory, sv.path as sessionPath'
     : 'NULL as sessionDirectory, NULL as sessionPath';
   const join = hasSessionV2 ? 'LEFT JOIN session_v2 sv ON sv.id = sm.session_id' : '';
-  const v2 = `${messageSelect('sm', sessionExpr)}
+  const v2 = `${messageSelect('sm', sessionExpr, 'sm.type')}
     FROM session_message sm
-    ${join}
-    WHERE sm.type IN ('assistant', 'compaction')`;
+    ${join}`;
   if (!hasLegacyMessage) return v2;
   const legacy = `${messageSelect('m', 'NULL as sessionDirectory, NULL as sessionPath')}
     FROM message m
-    WHERE json_extract(m.data, '$.role') = 'assistant'
-      AND NOT EXISTS (SELECT 1 FROM session_message seen WHERE seen.id = m.id)`;
+    WHERE NOT EXISTS (SELECT 1 FROM session_message seen WHERE seen.id = m.id)`;
   return `${v2} UNION ALL ${legacy}`;
 }
 
@@ -235,9 +242,18 @@ function ingestSqliteRows(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: OpencodeTotals }>,
   bucketState: BucketAccumulator,
+  seen: Set<string>,
 ): number {
   let eventsParsed = 0;
   for (const row of rows) {
+    const sessionId = typeof row.sessionID === 'string' ? row.sessionID : null;
+    const msgId = typeof row.id === 'string' ? row.id : null;
+    const messageKey = deriveOpencodeMessageKey(sessionId, msgId);
+    // Keep the snapshot even when this round cannot parse tokens, so a later
+    // successful read still diffs against the previous totals.
+    if (messageKey) seen.add(messageKey);
+    if (!isOpencodeUsageRow(row)) continue;
+
     let tokens: Record<string, unknown> | null = null;
     try {
       tokens =
@@ -250,9 +266,6 @@ function ingestSqliteRows(
     const currentTotals = normalizeOpencodeTokens(tokens);
     if (!currentTotals) continue;
 
-    const sessionId = typeof row.sessionID === 'string' ? row.sessionID : null;
-    const msgId = typeof row.id === 'string' ? row.id : null;
-    const messageKey = deriveOpencodeMessageKey(sessionId, msgId);
     const project = projectFromRoot(
       row.rootPath,
       row.cwdPath,
@@ -280,6 +293,7 @@ function parseFromSqlite(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: OpencodeTotals }>,
   bucketState: BucketAccumulator,
+  seen: Set<string>,
 ): { eventsParsed: number; filesProcessed: number } {
   let rows: Record<string, unknown>[];
   try {
@@ -295,29 +309,31 @@ function parseFromSqlite(
   }
 
   return {
-    eventsParsed: ingestSqliteRows(rows, sinceMs, messageIndex, bucketState),
+    eventsParsed: ingestSqliteRows(rows, sinceMs, messageIndex, bucketState, seen),
     filesProcessed: rows.length > 0 ? 1 : 0,
   };
 }
 
-function walkMessageFiles(dir: string, out: string[]): void {
-  if (!existsSync(dir)) return;
+function walkMessageFiles(dir: string, out: string[]): boolean {
+  if (!existsSync(dir)) return true;
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch {
-    return;
+    return false;
   }
+  let complete = true;
   for (const e of entries) {
     const full = join(dir, e.name);
     if (e.isDirectory()) {
-      walkMessageFiles(full, out);
+      if (!walkMessageFiles(full, out)) complete = false;
     } else if (e.name.endsWith('.json') && (e.name.startsWith('msg_') || e.name.includes('msg'))) {
       out.push(full);
     } else if (e.name.endsWith('.json')) {
       out.push(full);
     }
   }
+  return complete;
 }
 
 function parseFromJson(
@@ -325,37 +341,45 @@ function parseFromJson(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: OpencodeTotals }>,
   bucketState: BucketAccumulator,
-): { eventsParsed: number; filesProcessed: number } {
-  if (!existsSync(messagesDir)) return { eventsParsed: 0, filesProcessed: 0 };
+  seen: Set<string>,
+): { eventsParsed: number; filesProcessed: number; scanned: boolean } {
+  if (!existsSync(messagesDir)) return { eventsParsed: 0, filesProcessed: 0, scanned: false };
 
   const files: string[] = [];
-  walkMessageFiles(messagesDir, files);
+  let complete = walkMessageFiles(messagesDir, files);
 
   let eventsParsed = 0;
   let filesProcessed = 0;
 
   for (const filePath of files) {
+    const fallbackSession = basename(join(filePath, '..'));
+    const fallbackMsg = basename(filePath, '.json');
     let data: Record<string, unknown>;
     try {
       data = JSON.parse(readFileSync(filePath, 'utf-8')) as Record<string, unknown>;
     } catch {
+      // File still exists, but the stored key may come from JSON ids rather
+      // than the filename. Skip pruning this round instead of guessing.
+      complete = false;
       continue;
     }
     filesProcessed += 1;
 
+    const sessionId =
+      (typeof data.sessionID === 'string' && data.sessionID) ||
+      (typeof data.sessionId === 'string' && data.sessionId) ||
+      fallbackSession;
+    const msgId =
+      (typeof data.id === 'string' && data.id) || fallbackMsg;
+    const messageKey = deriveOpencodeMessageKey(sessionId, msgId);
+    if (messageKey) seen.add(messageKey);
     if (data.role !== 'assistant') continue;
+
     const currentTotals = normalizeOpencodeTokens(
       data.tokens as Record<string, unknown> | undefined,
     );
     if (!currentTotals) continue;
 
-    const sessionId =
-      (typeof data.sessionID === 'string' && data.sessionID) ||
-      (typeof data.sessionId === 'string' && data.sessionId) ||
-      basename(join(filePath, '..'));
-    const msgId =
-      (typeof data.id === 'string' && data.id) || basename(filePath, '.json');
-    const messageKey = deriveOpencodeMessageKey(sessionId, msgId);
     const model =
       (typeof data.modelID === 'string' && data.modelID) ||
       (typeof data.model === 'string' && data.model) ||
@@ -378,7 +402,7 @@ function parseFromJson(
     });
   }
 
-  return { eventsParsed, filesProcessed };
+  return { eventsParsed, filesProcessed, scanned: complete };
 }
 
 export interface ParseOpencodeResult {
@@ -402,6 +426,8 @@ export async function parseOpencodeIncremental(
 
   let eventsParsed = 0;
   let filesProcessed = 0;
+  const seen = new Set<string>();
+  let scanned = false;
 
   const dbPath = opencodeDbPath();
   const dataDir = opencodeDataDir();
@@ -409,9 +435,10 @@ export async function parseOpencodeIncremental(
 
   if (existsSync(dbPath)) {
     try {
-      const parsed = parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState);
+      const parsed = parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState, seen);
       eventsParsed += parsed.eventsParsed;
       filesProcessed += parsed.filesProcessed;
+      scanned = true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       // Fall through to JSON if DB unreadable; surface sqlite-missing as skip.
@@ -427,15 +454,23 @@ export async function parseOpencodeIncremental(
           cursors,
         };
       }
-      const json = parseFromJson(opencodeMessagesDir(), sinceMs, messageIndex, bucketState);
+      const json = parseFromJson(opencodeMessagesDir(), sinceMs, messageIndex, bucketState, seen);
       eventsParsed += json.eventsParsed;
       filesProcessed += json.filesProcessed;
+      // SQLite failed, so JSON is only a fallback read. Do not treat it as a
+      // complete replacement of the snapshots collected from the database.
+      scanned = false;
     }
   } else {
-    const json = parseFromJson(opencodeMessagesDir(), sinceMs, messageIndex, bucketState);
+    const json = parseFromJson(opencodeMessagesDir(), sinceMs, messageIndex, bucketState, seen);
     eventsParsed += json.eventsParsed;
     filesProcessed += json.filesProcessed;
+    scanned = json.scanned;
   }
+
+  // Only drop snapshots after a complete source scan. A missing DB/JSON tree
+  // must keep existing totals so the next successful read cannot recount them.
+  if (scanned) pruneUnseenCursorMessages(messageIndex, seen);
 
   return {
     result: {

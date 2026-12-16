@@ -4,7 +4,7 @@ import type { CursorsFile, QueueBucket } from '../types.js';
 import { devecoDbPath } from '../paths.js';
 import { resolveProjectName } from '../project-name.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
-import { accumulateBucket, bucketsFromState, type BucketAccumulator } from './shared.js';
+import { accumulateBucket, bucketsFromState, pruneUnseenCursorMessages, type BucketAccumulator } from './shared.js';
 import { deriveOpencodeMessageKey, normalizeOpencodeTokens, opencodeModelName } from './opencode.js';
 import { queryDbJson } from './sqlite.js';
 import { diffGeminiTotals, sameGeminiTotals } from './gemini.js';
@@ -39,9 +39,11 @@ function usageQuery(dbPath: string): string {
       .map((row) => row.name),
   );
   const hasSession = tables.has('session');
-  const select = (alias: string) => `SELECT
+  const select = (alias: string, typeExpr = 'NULL') => `SELECT
     ${alias}.id as id,
     ${alias}.session_id as sessionID,
+    json_extract(${alias}.data, '$.role') as role,
+    ${typeExpr} as messageType,
     json_extract(${alias}.data, '$.time.created') as created,
     json_extract(${alias}.data, '$.time.completed') as completed,
     json_extract(${alias}.data, '$.modelID') as modelID,
@@ -58,10 +60,9 @@ function usageQuery(dbPath: string): string {
     : '';
   const queries: string[] = [];
   if (tables.has('session_message')) {
-    queries.push(`${select('sm')}
+    queries.push(`${select('sm', 'sm.type')}
       FROM session_message sm
-      ${join('sm')}
-      WHERE sm.type IN ('assistant', 'compaction')`);
+      ${join('sm')}`);
   }
   if (tables.has('message')) {
     // A pending projection or a non-call event must not hide a legacy usage row.
@@ -76,7 +77,7 @@ function usageQuery(dbPath: string): string {
     queries.push(`${select('m')}
       FROM message m
       ${join('m')}
-      WHERE json_extract(m.data, '$.role') = 'assistant'
+      WHERE 1 = 1
       ${exclude}`);
   }
   if (!queries.length) throw new Error('DevEco database has no supported message tables');
@@ -113,7 +114,18 @@ export async function parseDevecoIncremental(
     return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: message }, cursors };
   }
   let eventsParsed = 0;
+  const seen = new Set<string>();
   for (const row of rows) {
+    const sessionId = typeof row.sessionID === 'string' ? row.sessionID : null;
+    const msgId = typeof row.id === 'string' ? row.id : null;
+    const key = deriveOpencodeMessageKey(sessionId, msgId);
+    if (!key) continue;
+    seen.add(key);
+    const usageRow =
+      typeof row.messageType === 'string' && row.messageType
+        ? row.messageType === 'assistant' || row.messageType === 'compaction'
+        : row.role === 'assistant';
+    if (!usageRow) continue;
     let tokens: Record<string, unknown> | null = null;
     try {
       tokens = typeof row.tokens === 'string'
@@ -124,10 +136,6 @@ export async function parseDevecoIncremental(
     }
     const totals = normalizeOpencodeTokens(tokens);
     if (!totals) continue;
-    const sessionId = typeof row.sessionID === 'string' ? row.sessionID : null;
-    const msgId = typeof row.id === 'string' ? row.id : null;
-    const key = deriveOpencodeMessageKey(sessionId, msgId);
-    if (!key) continue;
     const previous = cursor.messages[key]?.lastTotals;
     if (sameGeminiTotals(totals, previous)) continue;
     const delta = diffGeminiTotals(totals, previous);
@@ -157,6 +165,7 @@ export async function parseDevecoIncremental(
     );
     eventsParsed += 1;
   }
+  pruneUnseenCursorMessages(cursor.messages, seen);
   return {
     result: {
       buckets: bucketsFromState(state, 'deveco'),

@@ -28,6 +28,24 @@ export function bucketStateKey(
   return `${source}|${collector}|${model}|${project}|${hourStart}`;
 }
 
+/**
+ * Full-scan parsers (opencode / mimo / deveco) re-read every live message and
+ * rely on this map for dedup. Drop only keys that disappeared from the source;
+ * never evict a message that is still present, or the next round recounts it.
+ */
+export function pruneUnseenCursorMessages<T>(
+  record: Record<string, T>,
+  seen: ReadonlySet<string>,
+): void {
+  // An empty live set is not proof the source is gone: a leftover empty
+  // directory, a schema mismatch, or a filter that dropped every row would
+  // otherwise wipe snapshots and recount on the next successful read.
+  if (seen.size === 0 && Object.keys(record).length > 0) return;
+  for (const key of Object.keys(record)) {
+    if (!seen.has(key)) delete record[key];
+  }
+}
+
 interface JsonlWalkEntry {
   mtimeMs: number;
   jsonl: string[];
