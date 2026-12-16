@@ -1,9 +1,9 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
 
 import type { AntigravityNativeStep, CursorsFile, QueueBucket, TokenTotals } from '../types.js';
-import { geminiHome, t3codeHome } from '../paths.js';
+import { geminiHome, orcaUserDataDirs, t3codeHome } from '../paths.js';
 import { monthFromHourStart, toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
@@ -19,6 +19,11 @@ export const ANTIGRAVITY_COLLECTOR_IDE = 'antigravity-ide';
 export const ANTIGRAVITY_COLLECTOR_CLI = 'antigravity-cli';
 /** T3 Code embedded ACP under ~/.t3/userdata/providers/antigravity/.../antigravity-acp. */
 export const ANTIGRAVITY_COLLECTOR_T3 = 'antigravity-t3';
+/** Orca Chat / ACP slots and managed Antigravity homes. */
+export const ANTIGRAVITY_COLLECTOR_ORCA = 'antigravity-orca';
+
+const ORCA_SLOT_HASH = /^[0-9a-f]{32}$/;
+const ORCA_ACP_HOMES = ['antigravity-agy-chat', 'antigravity-chat'] as const;
 
 const VARIANT_DIRS = [
   { dir: 'antigravity-cli', collector: ANTIGRAVITY_COLLECTOR_CLI },
@@ -50,11 +55,66 @@ export function resolveT3AntigravityBrainDirs(t3Home = t3codeHome()): string[] {
   return out;
 }
 
-/** Infer collector from absolute transcript path (cli/ide/t3 before bare antigravity). */
+// Orca Chat stores each agy conversation under userData/agy-sessions/<hash>/brain.
+// Windows cross-drive fallback uses ~/.gemini/sessions/<hash>/brain.
+export function resolveOrcaAntigravityBrainDirs(
+  gemini = geminiHome(),
+  orcaRoots = orcaUserDataDirs(),
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (brain: string) => {
+    if (!brain || seen.has(brain) || !existsSync(brain)) return;
+    seen.add(brain);
+    out.push(brain);
+  };
+
+  for (const root of orcaRoots) {
+    const slotsRoot = join(root, 'agy-sessions');
+    if (existsSync(slotsRoot)) {
+      try {
+        for (const entry of readdirSync(slotsRoot, { withFileTypes: true })) {
+          if (!entry.isDirectory()) continue;
+          add(join(slotsRoot, entry.name, 'brain'));
+        }
+      } catch {
+        // Missing or unreadable slot roots are skipped.
+      }
+    }
+    for (const home of ORCA_ACP_HOMES) {
+      add(join(root, home, 'antigravity-acp', 'brain'));
+    }
+  }
+
+  const fallbackRoot = join(gemini, 'sessions');
+  if (existsSync(fallbackRoot)) {
+    try {
+      for (const entry of readdirSync(fallbackRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !ORCA_SLOT_HASH.test(entry.name)) continue;
+        add(join(fallbackRoot, entry.name, 'brain'));
+      }
+    } catch {
+      // Missing or unreadable fallback roots are skipped.
+    }
+  }
+
+  out.sort((a, b) => a.localeCompare(b));
+  return out;
+}
+
+/** Infer collector from absolute transcript path (cli/ide/orca/t3 before bare antigravity). */
 export function antigravityCollectorForPath(filePath: string): string {
   const normalized = filePath.split(/[/\\]/).join('/');
   if (normalized.includes('/antigravity-cli/')) return ANTIGRAVITY_COLLECTOR_CLI;
   if (normalized.includes('/antigravity-ide/')) return ANTIGRAVITY_COLLECTOR_IDE;
+  if (
+    normalized.includes('/agy-sessions/')
+    || normalized.includes('/antigravity-agy-chat/')
+    || normalized.includes('/antigravity-chat/')
+    || /\/sessions\/[0-9a-f]{32}\/brain\//.test(normalized)
+  ) {
+    return ANTIGRAVITY_COLLECTOR_ORCA;
+  }
   if (normalized.includes('/antigravity-acp/')) return ANTIGRAVITY_COLLECTOR_T3;
   return ANTIGRAVITY_COLLECTOR_APP;
 }
@@ -96,15 +156,38 @@ export function listAntigravitySessionFiles(brainDir: string): string[] {
   return out;
 }
 
+function transcriptMtimeMs(filePath: string): number {
+  try {
+    return statSync(filePath).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+// Orca migrates a resumed CLI conversation into its slot. Keep the newest copy.
+function dedupeAntigravityTranscripts(files: string[]): string[] {
+  const best = new Map<string, string>();
+  for (const filePath of files) {
+    const project = antigravityProjectFromPath(filePath);
+    const prev = best.get(project);
+    if (!prev || transcriptMtimeMs(filePath) >= transcriptMtimeMs(prev)) {
+      best.set(project, filePath);
+    }
+  }
+  return [...best.values()].sort((a, b) => a.localeCompare(b));
+}
+
 export function listAntigravityTranscripts(
   home = geminiHome(),
   t3Home = t3codeHome(),
+  orcaRoots = orcaUserDataDirs(),
 ): string[] {
   const dirs = [
     ...resolveAntigravityBrainDirs(home),
     ...resolveT3AntigravityBrainDirs(t3Home),
+    ...resolveOrcaAntigravityBrainDirs(home, orcaRoots),
   ];
-  return dirs.flatMap((dir) => listAntigravitySessionFiles(dir));
+  return dedupeAntigravityTranscripts(dirs.flatMap((dir) => listAntigravitySessionFiles(dir)));
 }
 
 export function isCjkCodePoint(code: number | undefined): boolean {

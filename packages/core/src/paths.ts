@@ -1,6 +1,6 @@
 import { homedir, platform } from 'node:os';
 import { join, basename, delimiter, isAbsolute } from 'node:path';
-import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync, readFileSync } from 'node:fs';
 
 export const DEFAULT_DATA_DIR = join(homedir(), '.ai-usage');
 export const DEFAULT_PORT = 8452;
@@ -324,11 +324,140 @@ export function claudeDesktopProjectsDirs(): string[] {
   return found;
 }
 
-/** All Claude JSONL project roots: CLI + Desktop Cowork/local-agent. */
+function realDirectory(path: string): string | null {
+  try {
+    const real = realpathSync(path);
+    return statSync(real).isDirectory() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
+function electronAppDataRoot(): string {
+  if (platform() === 'darwin') return join(homedir(), 'Library', 'Application Support');
+  if (platform() === 'win32') {
+    return process.env.APPDATA?.trim() || join(homedir(), 'AppData', 'Roaming');
+  }
+  return process.env.XDG_CONFIG_HOME?.trim() || join(homedir(), '.config');
+}
+
+function splitPathList(value: string): string[] {
+  const roots: string[] = [];
+  for (const part of value.split(delimiter)) {
+    const expanded = expandHomePath(part);
+    if (expanded && !roots.includes(expanded)) roots.push(expanded);
+  }
+  return roots;
+}
+
+/**
+ * Orca Electron userData roots. Override with `ORCA_HOME` or `AI_USAGE_ORCA_HOME`.
+ * The packaged app name is `orca`; `Orca` is accepted when that folder exists.
+ */
+export function orcaUserDataDirs(): string[] {
+  const override = process.env.AI_USAGE_ORCA_HOME?.trim() || process.env.ORCA_HOME?.trim();
+  if (override) return splitPathList(override);
+
+  const candidates = [
+    join(electronAppDataRoot(), 'orca'),
+    join(electronAppDataRoot(), 'Orca'),
+  ];
+  if (platform() !== 'darwin' && platform() !== 'win32') {
+    candidates.push(join(homedir(), '.local', 'share', 'orca'));
+  }
+
+  const seen = new Set<string>();
+  const dirs: string[] = [];
+  for (const candidate of candidates) {
+    const real = realDirectory(candidate);
+    if (!real || seen.has(real)) continue;
+    seen.add(real);
+    dirs.push(candidate);
+  }
+  return dirs;
+}
+
+function listChildDirs(root: string): string[] {
+  try {
+    return readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join(root, entry.name));
+  } catch {
+    return [];
+  }
+}
+
+function codexHomeHasSessions(home: string): boolean {
+  return existsSync(join(home, 'sessions')) || existsSync(join(home, 'archived_sessions'));
+}
+
+/** Orca-managed Codex homes whose sessions are not the user's default tree. */
+export function orcaCodexAccountHomes(existingHomes: string[] = []): string[] {
+  const covered = new Set<string>();
+  for (const home of existingHomes) {
+    for (const name of ['sessions', 'archived_sessions']) {
+      const real = realDirectory(join(home, name));
+      if (real) covered.add(real);
+    }
+  }
+
+  const homes: string[] = [];
+  const seen = new Set<string>();
+  for (const root of orcaUserDataDirs()) {
+    const candidates = [
+      join(root, 'codex-runtime-home', 'home'),
+      ...listChildDirs(join(root, 'codex-accounts')).map((dir) => join(dir, 'home')),
+    ];
+    for (const home of candidates) {
+      if (!codexHomeHasSessions(home)) continue;
+      const realHome = realDirectory(home) ?? home;
+      if (seen.has(realHome)) continue;
+      const sessionDirs = ['sessions', 'archived_sessions']
+        .map((name) => realDirectory(join(home, name)))
+        .filter((dir): dir is string => Boolean(dir));
+      if (sessionDirs.length > 0 && sessionDirs.every((dir) => covered.has(dir))) continue;
+      seen.add(realHome);
+      homes.push(home);
+      for (const dir of sessionDirs) covered.add(dir);
+    }
+  }
+  homes.sort((a, b) => a.localeCompare(b));
+  return homes;
+}
+
+/** Orca Claude account homes whose projects dir is not already scanned. */
+export function orcaClaudeProjectsDirs(existingProjects: string[] = []): string[] {
+  const covered = new Set<string>();
+  for (const dir of existingProjects) {
+    const real = realDirectory(dir);
+    if (real) covered.add(real);
+  }
+
+  const dirs: string[] = [];
+  const seen = new Set<string>();
+  for (const root of orcaUserDataDirs()) {
+    for (const accountDir of listChildDirs(join(root, 'claude-profiles'))) {
+      const projects = join(accountDir, 'home', 'projects');
+      const real = realDirectory(projects);
+      if (!real || covered.has(real) || seen.has(real)) continue;
+      seen.add(real);
+      dirs.push(projects);
+    }
+  }
+  dirs.sort((a, b) => a.localeCompare(b));
+  return dirs;
+}
+
+/** All Claude JSONL project roots: CLI + Desktop Cowork/local-agent + Orca accounts. */
 export function claudeProjectsDirs(): string[] {
   const seen = new Set<string>();
   const dirs: string[] = [];
   for (const dir of [...claudeCliProjectsDirs(), ...claudeDesktopProjectsDirs()]) {
+    if (seen.has(dir)) continue;
+    seen.add(dir);
+    dirs.push(dir);
+  }
+  for (const dir of orcaClaudeProjectsDirs(dirs)) {
     if (seen.has(dir)) continue;
     seen.add(dir);
     dirs.push(dir);
@@ -369,6 +498,9 @@ export function codexHomeCandidates(): string[] {
   const hasCodexHomeEnv = add(process.env.CODEX_HOME);
   const hasExplicitEnvRoot = hasUsageHomeEnv || hasCodexHomeEnv;
   if (!hasExplicitEnvRoot) add(join(homedir(), '.codex'));
+  for (const home of orcaCodexAccountHomes(roots)) {
+    if (!roots.includes(home)) roots.push(home);
+  }
   return roots;
 }
 

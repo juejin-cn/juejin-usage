@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import {
   resolveAntigravityBrainDirs,
+  resolveOrcaAntigravityBrainDirs,
   resolveT3AntigravityBrainDirs,
 } from '../parsers/antigravity.js';
 import { resolveAmpThreadsDir } from '../parsers/amp.js';
@@ -125,6 +126,7 @@ export function isSyncSourcePresent(source: string): boolean {
       return anyExists([
         ...resolveAntigravityBrainDirs(),
         ...resolveT3AntigravityBrainDirs(),
+        ...resolveOrcaAntigravityBrainDirs(),
       ]);
     case 'openclaw':
       return anyExists(openclawRoots());

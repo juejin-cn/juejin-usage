@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, writeFile, mkdir, symlink, rm } from 'node:fs/promises';
 import { join, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -680,4 +680,56 @@ test('parseCodexIncremental caps retained dedup keys', async () => {
     assert.equal(cursors.codex!.seenHashes![0], 'session:event:1');
     assert.equal(cursors.codex!.seenHashes!.at(-1), 'session:event:50000');
   });
+});
+
+test('codexHomeCandidates includes Orca managed account homes', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'ai-usage-codex-orca-'));
+  const snapshot = snapshotCodexEnv();
+  const prevOrca = process.env.ORCA_HOME;
+  const orcaHome = join(tempHome, 'orca');
+  const accountHome = join(orcaHome, 'codex-accounts', 'acct-1', 'home');
+  const sessionsDir = join(accountHome, 'sessions', '2026', '06', '09');
+  await mkdir(sessionsDir, { recursive: true });
+  await writeFile(join(sessionsDir, 'rollout-orca.jsonl'), `${SOURCE_FILE}\n`, 'utf8');
+  process.env.HOME = tempHome;
+  process.env.USERPROFILE = tempHome;
+  delete process.env.CODEX_HOME;
+  delete process.env.AI_USAGE_CODEX_HOME;
+  process.env.ORCA_HOME = orcaHome;
+  try {
+    assert.deepEqual(codexHomeCandidates(), [join(tempHome, '.codex'), accountHome]);
+    const { result } = await parseCodexIncremental({}, '2026-01-01T00:00:00.000Z');
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets[0]?.input_tokens, 50);
+  } finally {
+    restoreCodexEnv(snapshot);
+    if (prevOrca === undefined) delete process.env.ORCA_HOME;
+    else process.env.ORCA_HOME = prevOrca;
+    await rm(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('codexHomeCandidates skips Orca homes whose sessions link back to ~/.codex', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'ai-usage-codex-orca-link-'));
+  const snapshot = snapshotCodexEnv();
+  const prevOrca = process.env.ORCA_HOME;
+  const defaultSessions = join(tempHome, '.codex', 'sessions');
+  const orcaHome = join(tempHome, 'orca');
+  const accountHome = join(orcaHome, 'codex-accounts', 'acct-1', 'home');
+  await mkdir(defaultSessions, { recursive: true });
+  await mkdir(accountHome, { recursive: true });
+  await symlink(defaultSessions, join(accountHome, 'sessions'));
+  process.env.HOME = tempHome;
+  process.env.USERPROFILE = tempHome;
+  delete process.env.CODEX_HOME;
+  delete process.env.AI_USAGE_CODEX_HOME;
+  process.env.ORCA_HOME = orcaHome;
+  try {
+    assert.deepEqual(codexHomeCandidates(), [join(tempHome, '.codex')]);
+  } finally {
+    restoreCodexEnv(snapshot);
+    if (prevOrca === undefined) delete process.env.ORCA_HOME;
+    else process.env.ORCA_HOME = prevOrca;
+    await rm(tempHome, { recursive: true, force: true });
+  }
 });

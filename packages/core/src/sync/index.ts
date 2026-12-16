@@ -703,7 +703,9 @@ export async function syncAntigravity(dataDir: string, config: TudConfig, opts?:
   if (result.replacedSessions.length) {
     // Rewritten exports and newly available native counters replace the same
     // session's estimates. Preserve history for sessions no longer on disk.
-    const sessionKey = (row: { project: string; collector?: string }) => `${row.collector ?? ''}|${row.project}`;
+    // Orca moves a resumed CLI conversation into its own slot, so replacement
+    // follows the conversation id rather than the previous collector.
+    const sessionKey = (row: { project: string }) => row.project;
     const sessions = new Set(result.replacedSessions.map(sessionKey));
     // Only the first migration lacks old month ownership. Steady-state updates
     // read the union of old/new months, including retractions after a date edit.
