@@ -17,7 +17,7 @@ import {
   buildStackedByModel,
 } from '@/lib/chart-data';
 import { formatPct, formatTokens } from '@/lib/format';
-import { CostAmount } from '@/components/CostAmount';
+import { formatCost } from '@/lib/currency';
 import { useCurrency } from '@/hooks/useCurrency';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
@@ -260,6 +260,7 @@ export function ModelUsageCard({ daily, models }: ModelUsageCardProps) {
                           | undefined;
                         const num = Number(value);
                         const tokens = formatTokens(payload?.tokens ?? num);
+                        const cost = formatCost(payload?.costUsd ?? 0);
                         const pct = formatPct(payload?.pct ?? 0);
                         const source = payload?.source;
                         const model = payload?.model ?? String(_name);
@@ -276,12 +277,8 @@ export function ModelUsageCard({ daily, models }: ModelUsageCardProps) {
                                   : model}
                               </span>
                             </span>
-                            <span className="flex flex-wrap items-baseline gap-x-1 text-xs font-medium text-muted">
-                              <span>{tokens}</span>
-                              <span aria-hidden="true">·</span>
-                              <CostAmount align="start" usd={payload?.costUsd ?? 0} />
-                              <span aria-hidden="true">·</span>
-                              <span>{pct}</span>
+                            <span className="text-xs font-medium text-muted">
+                              {tokens} · {cost} · {pct}
                             </span>
                           </div>
                         );
