@@ -77,6 +77,7 @@ import {
   alignUnknownIntoDominant,
   UNKNOWN_MODEL,
   unknownAlignGroupKey,
+  zeroBucket,
 } from '../queue/align-unknown.js';
 
 export interface SyncResult {
@@ -1292,7 +1293,10 @@ export async function syncCursor(
     };
   }
 
-  if (result.buckets.length === 0) {
+  const range = result.billingRange;
+  // CSV cannot prove coverage, so an empty CSV round still leaves history alone.
+  // A fully paginated Billing window can be empty and still retract stale rows.
+  if (result.buckets.length === 0 && !range) {
     if (!shared) await saveCursors(dataDir, cursors);
     await setLastSyncAt(dataDir, config);
     return {
@@ -1304,51 +1308,53 @@ export async function syncCursor(
     };
   }
 
-  const touchedMonths = Array.from(
-    new Set(result.buckets.map((bucket) => monthFromHourStart(bucket.hour_start))),
-  );
-  const existing = await loadBucketsForRange(dataDir, collectSince, touchedMonths);
-  const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
-  const newKeys = new Set(result.buckets.map((b) => bucketKey(b)));
+  const months = new Set(result.buckets.map(b => monthFromHourStart(b.hour_start)));
+  if (range) {
+    // A fully fetched month can be empty even if its neighbours have rows.
+    const month = new Date(range.sinceMs);
+    month.setUTCDate(1);
+    month.setUTCHours(0, 0, 0, 0);
+    while (month.getTime() < range.untilMs) {
+      months.add(monthFromHourStart(month.toISOString()));
+      month.setUTCMonth(month.getUTCMonth() + 1);
+    }
+  }
+  const existing = await loadBucketsForRange(dataDir, collectSince, [...months]);
+  const previous = new Map(existing.map(row => [bucketKey(row), row]));
+  const replacements = new Map(result.buckets.map(row => [bucketKey(row), row]));
 
-  let earliestBucket: string | null = null;
-  for (const bucket of result.buckets) {
-    if (!earliestBucket || bucket.hour_start < earliestBucket) earliestBucket = bucket.hour_start;
+  const halfHourMs = 30 * 60_000;
+  const fullyCovered = (hourStart: string): boolean => {
+    if (!range) return false;
+    const start = Date.parse(hourStart);
+    return start >= range.sinceMs && start + halfHourMs <= range.untilMs;
+  };
+
+  // The open half hour is only partially billed. Keep a larger previous
+  // snapshot so a lagging ledger cannot shrink usage already collected.
+  if (range) {
+    for (const [key, bucket] of replacements) {
+      if (fullyCovered(bucket.hour_start)) continue;
+      const prev = previous.get(key);
+      if (prev && prev.total_tokens > bucket.total_tokens) replacements.set(key, prev);
+    }
+  }
+
+  // Absence is meaningful only inside a complete Billing window. Never
+  // retract the open half hour, a later segment or rows omitted by CSV.
+  if (range) {
+    for (const row of existing) {
+      if (row.source !== 'cursor') continue;
+      if (!fullyCovered(row.hour_start)) continue;
+      const key = bucketKey(row);
+      if (!replacements.has(key)) replacements.set(key, zeroBucket(row));
+    }
   }
 
   const toAppend: QueueBucket[] = [];
-  for (const bucket of result.buckets) {
-    const key = bucketKey(bucket);
-    const prev = existingMap.get(key);
-    if (!prev || bucketChanged(prev, bucket)) {
-      toAppend.push(bucket);
-      existingMap.set(key, bucket);
-    }
-  }
-
-  if (earliestBucket) {
-    for (const row of existing) {
-      if (row.source !== 'cursor') continue;
-      if (row.hour_start < earliestBucket) continue;
-      const key = bucketKey(row);
-      if (newKeys.has(key)) continue;
-      const zeroed: QueueBucket = {
-        ...row,
-        input_tokens: 0,
-        output_tokens: 0,
-        cached_input_tokens: 0,
-        cache_creation_input_tokens: 0,
-        reasoning_output_tokens: 0,
-        total_tokens: 0,
-        conversation_count: 0,
-        ...(row.local_metrics ? { local_metrics: localEvidence(0) } : {}),
-      };
-      const prev = existingMap.get(key);
-      if (!prev || bucketChanged(prev, zeroed)) {
-        toAppend.push(zeroed);
-        existingMap.set(key, zeroed);
-      }
-    }
+  for (const [key, bucket] of replacements) {
+    const prev = previous.get(key);
+    if (!prev || bucketChanged(prev, bucket)) toAppend.push(bucket);
   }
 
   if (toAppend.length > 0) {

@@ -10,15 +10,17 @@ for (const file of [
   new URL('./useDashboardData.ts', import.meta.url),
   new URL('../../../../apps/desktop/src/renderer/hooks/useDashboardData.ts', import.meta.url),
 ]) {
-  for (const warmB of [false, true]) {
-  test(`${file.pathname} (B cached: ${warmB}): cached A → pending B → A restores idle and polling`, async () => {
+  const isDashboard = file.pathname.includes('/packages/dashboard/');
+  const cases = [{ warmB: false, observer: false }, { warmB: true, observer: false }];
+  if (isDashboard) cases.push({ warmB: false, observer: true });
+  for (const { warmB, observer } of cases) {
+  test(`${file.pathname} (B cached: ${warmB}, observer: ${observer}): cached A → pending B → A restores idle and polling`, async () => {
     const slots: unknown[] = [];
     let cursor = 0;
     const effects: Array<() => void | (() => void)> = [];
     const listeners = new Map<string, () => void>();
     const timers = new Map<number, () => void>();
     let timerId = 0;
-    const isDashboard = file.pathname.includes('/packages/dashboard/');
     const desktopPush = warmB && isDashboard;
     let pollInterval = 0;
     const empty = {};
@@ -53,7 +55,9 @@ for (const file of [
       '@/hooks/JuejinAuthContext': { useJuejinAuth: () => ({ authStatus: 'authenticated' }) },
       '@/lib/api': {
         isCliBackend: () => true,
-        ensureLocalRange: async () => {},
+        ensureLocalRange: async () => {
+          if (observer) throw new Error('OBSERVER_READ_ONLY');
+        },
         fetchUsageDataset: fetchDataset,
         fetchUsageDatasetThin: fetchDataset,
         fetchSyncStatus: async () => ({ lastSyncAt: 'changed' }),
@@ -76,6 +80,7 @@ for (const file of [
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText, {
       exports,
+      Error,
       require: (name: string) => {
         if (!(name in modules)) throw new Error(`Unexpected dependency ${name}`);
         return modules[name];

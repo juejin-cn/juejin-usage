@@ -15,6 +15,7 @@ import {
   clearCursors,
   loadRecentBuckets,
   loadCursors,
+  readCursorSyncError,
 } from '../queue/index.js';
 import { bucketKey } from '../queue/keys.js';
 import {
@@ -90,6 +91,8 @@ export class BucketStore {
 }
 
 export interface LocalApiDeps {
+  /** Only the desktop owner may change settings, collect or upload usage. */
+  readOnly?: boolean;
   dataDir: string;
   getConfig: () => TudConfig;
   bucketStore: BucketStore;
@@ -339,6 +342,7 @@ export async function runSync(
   deps: LocalApiDeps,
   source?: string,
 ): Promise<{ ok: boolean; results: Awaited<ReturnType<typeof syncAll>>; cloudUpload: CloudUploadOutcome }> {
+  if (deps.readOnly) throw new Error('OBSERVER_READ_ONLY');
   // Prefer shared runner so manual sync cannot overlap poll/notify.
   if (deps.runSyncViaRunner) {
     // The runner already applies results and notifies the UI exactly once
@@ -373,6 +377,7 @@ export async function ensureLocalCollectRange(
   config: TudConfig;
   sync: Awaited<ReturnType<typeof runSync>> | null;
 }> {
+  if (deps.readOnly) throw new Error('OBSERVER_READ_ONLY');
   if (!isSupportedLocalRangeDays(days)) {
     throw new Error(`INVALID_RANGE_DAYS:${days}`);
   }
@@ -422,10 +427,13 @@ export async function getSyncStatusPayload(
   config: TudConfig,
   rows: QueueBucket[],
   hooks?: HookStatus,
+  readOnly = false,
 ): Promise<SyncStatus> {
   const hookStatus = hooks ?? (await getHookStatus(dataDir));
-  const cursors = await loadCursors(dataDir);
-  return buildSyncStatus(config, rows, hookStatus, cursors.cursor?.lastError ?? null);
+  const cursorError = readOnly
+    ? await readCursorSyncError(dataDir)
+    : (await loadCursors(dataDir)).cursor?.lastError;
+  return buildSyncStatus(config, rows, hookStatus, cursorError);
 }
 
 /**

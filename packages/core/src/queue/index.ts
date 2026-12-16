@@ -249,6 +249,19 @@ function isDirectory(path: string): boolean {
   }
 }
 
+/** Observer reads must not migrate the owner's legacy file or cache stale shards. */
+export async function readCursorSyncError(dataDir: string): Promise<string | null> {
+  const sharded = isDirectory(cursorsDir(dataDir));
+  const path = sharded ? cursorsShardPath(dataDir, 'cursor') : cursorsPath(dataDir);
+  try {
+    const parsed = JSON.parse(await readFile(path, 'utf8'));
+    const error = (sharded ? parsed : parsed?.cursor)?.lastError;
+    return typeof error === 'string' ? error : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadCursors(dataDir: string): Promise<CursorsFile> {
   const hit = cursorsCache.get(dataDir);
   if (hit) return hit.value;

@@ -219,7 +219,7 @@ export function AppShell() {
     void (async () => {
       try {
         const config = await fetchConfig();
-        if (config.juejin.userId) return;
+        if (config.readOnly || config.juejin.userId) return;
         if (sessionStorage.getItem(AUTO_JUEJIN_LOGIN_KEY)) return;
         sessionStorage.setItem(AUTO_JUEJIN_LOGIN_KEY, '1');
         await openJuejinLogin();

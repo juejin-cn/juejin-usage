@@ -34,9 +34,8 @@ const BILLING_MAX_WINDOWS_PER_SYNC = 2;
  * ledger still has rows). localCollectSince can be years earlier and must not
  * be walked raw.
  */
-const BILLING_MIGRATION_LOOKBACK_MS = 365 * 24 * 60 * 60 * 1000;
-/** After the watermark exists, clamp any floor repair to this window. */
-const BILLING_MAX_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
+const BILLING_MAX_LOOKBACK_MS = 365 * 24 * 60 * 60 * 1000;
+const HALF_HOUR_MS = 30 * 60 * 1000;
 const BILLING_PAGE_SIZE = 500;
 const BILLING_MAX_PAGES_PER_WINDOW = 200;
 const BILLING_RETRY_DELAYS_MS = [1_000, 3_000, 9_000];
@@ -659,6 +658,8 @@ export function recordsToBuckets(
 }
 
 export interface ParseCursorResult {
+  /** Fully paginated Billing interval [sinceMs, untilMs). CSV has no guaranteed coverage. */
+  billingRange?: { sinceMs: number; untilMs: number };
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
@@ -687,17 +688,17 @@ export function resolveCursorBillingSinceMs(
   billingSyncedThrough?: string | null,
   nowMs: number = Date.now(),
 ): number | null {
-  const migrating = !billingSyncedThrough;
-  const lookbackFloor =
-    nowMs - (migrating ? BILLING_MIGRATION_LOOKBACK_MS : BILLING_MAX_LOOKBACK_MS);
+  // A 365-day backfill takes several rounds. Keep the same lookback on
+  // resume so the second round cannot skip directly to the recent 90 days.
   const configured = Date.parse(statsSince);
-  const floorMs = Number.isFinite(configured) ? Math.max(configured, lookbackFloor) : lookbackFloor;
-  const floorOk = Number.isFinite(floorMs) && floorMs < nowMs;
-  if (migrating) return floorOk ? floorMs : null;
-  const resumeMs = Date.parse(billingSyncedThrough!) - BILLING_RESUME_OVERLAP_MS;
-  if (!Number.isFinite(resumeMs)) return floorOk ? floorMs : null;
-  if (floorOk) return Math.max(floorMs, Math.min(resumeMs, nowMs));
-  return resumeMs < nowMs ? resumeMs : null;
+  const floor = Math.max(nowMs - BILLING_MAX_LOOKBACK_MS, Number.isFinite(configured) ? configured : 0);
+  if (!Number.isFinite(floor) || floor >= nowMs) return null;
+  const watermark = Date.parse(billingSyncedThrough ?? '');
+  const start = Number.isFinite(watermark) && watermark <= nowMs
+    ? Math.max(floor, watermark - BILLING_RESUME_OVERLAP_MS)
+    : floor;
+  // Snap before querying. Each fetched bucket replaces the whole half hour.
+  return Math.floor(start / HALF_HOUR_MS) * HALF_HOUR_MS;
 }
 
 /** End of this sync's fetch: catch up toward now, but at most N 30-day windows. */
@@ -718,8 +719,7 @@ async function loadCursorUsageRecords(
 ): Promise<{
   records: CursorCsvRecord[];
   cookie: string;
-  /** Set when Billing V2 answered this round (advance cursors.billingSyncedThrough). */
-  billingFetchedThrough?: string;
+  billingRange?: ParseCursorResult['billingRange'];
 }> {
   const nowMs = Date.now();
   const sinceMs = resolveCursorBillingSinceMs(statsSince, billingSyncedThrough, nowMs);
@@ -734,7 +734,7 @@ async function loadCursorUsageRecords(
       records: billing.value,
       cookie: billing.cookie,
       // Watermark the range end we fully walked, even when a window had zero rows.
-      billingFetchedThrough: rangeOk ? new Date(untilMs).toISOString() : undefined,
+      billingRange: rangeOk ? { sinceMs, untilMs } : undefined,
     };
   } catch (err) {
     if (!(err instanceof CursorBillingUnavailableError)) throw err;
@@ -840,11 +840,7 @@ export async function parseCursorIncremental(
     }
 
     const billingSyncedThrough = cursors.cursor.billingSyncedThrough ?? null;
-    let fetched: {
-      records: CursorCsvRecord[];
-      cookie: string;
-      billingFetchedThrough?: string;
-    };
+    let fetched: Awaited<ReturnType<typeof loadCursorUsageRecords>>;
     try {
       fetched = await loadCursorUsageRecords(cookies, statsSince, billingSyncedThrough);
     } catch (err) {
@@ -871,11 +867,8 @@ export async function parseCursorIncremental(
     }
 
     cursors.cursor.lastRecordTimestamp = latestTs;
-    if (fetched.billingFetchedThrough) {
-      const prev = cursors.cursor.billingSyncedThrough;
-      if (!prev || fetched.billingFetchedThrough > prev) {
-        cursors.cursor.billingSyncedThrough = fetched.billingFetchedThrough;
-      }
+    if (fetched.billingRange) {
+      cursors.cursor.billingSyncedThrough = new Date(fetched.billingRange.untilMs).toISOString();
     }
     cursors.cursor.lastSyncAt = new Date().toISOString();
     cursors.cursor.lastError = null;
@@ -883,6 +876,7 @@ export async function parseCursorIncremental(
     return {
       result: {
         buckets,
+        billingRange: fetched.billingRange,
         eventsParsed: records.length,
         filesProcessed: 1,
       },

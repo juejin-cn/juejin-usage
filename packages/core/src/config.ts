@@ -346,6 +346,15 @@ export async function loadConfig(dataDir?: string): Promise<LoadConfigResult> {
   return withConfigLock(dir, () => loadConfigUnlocked(dir));
 }
 
+/** The desktop owner handles initialization, migrations and recovery. */
+export async function readObserverConfig(dir: string): Promise<TudConfig> {
+  const config = await readPersistedConfig(dir);
+  if (!config?.juejin || !config.deviceId || !resolveLocalCollectSince(config)) {
+    throw new Error('桌面端配置尚未就绪，请等待桌面端启动后重试');
+  }
+  return config;
+}
+
 /** Caller holds the config lock, including initialization and migration writes. */
 async function loadConfigUnlocked(dir: string): Promise<LoadConfigResult> {
   const path = configPath(dir);

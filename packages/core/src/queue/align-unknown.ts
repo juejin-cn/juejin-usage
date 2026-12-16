@@ -37,7 +37,7 @@ function addBucketTotals(a: QueueBucket, b: QueueBucket): QueueBucket {
   };
 }
 
-function zeroBucket(row: QueueBucket): QueueBucket {
+export function zeroBucket(row: QueueBucket): QueueBucket {
   return {
     ...row,
     input_tokens: 0,

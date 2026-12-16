@@ -65,7 +65,9 @@ export function useDashboardData(
   const cachedHourlyDaysRef = useRef(0);
   const rangeFetchInFlightRef = useRef(false);
   const lastFingerprintRef = useRef<string | null>(null);
-  const completedViewRef = useRef<{ rangeDays: number; state: DashboardDataState } | null>(null);
+  const completedViewRef = useRef<{
+    rangeDays: number; state: DashboardDataState; fingerprint: string | null;
+  } | null>(null);
   const rangeViewCacheRef = useRef<
     Map<number, { state: DashboardDataState; hourlyDays: number; fingerprint: string | null }>
   >(new Map());
@@ -152,6 +154,7 @@ export function useDashboardData(
     if (!revisionChanged && hourlyAlreadyCovered) {
       // A pending revalidation may already have shown another range's cache.
       const completed = completedViewRef.current!.state;
+      lastFingerprintRef.current = completedViewRef.current!.fingerprint;
       dataRef.current = completed.data;
       setState(completed);
       return () => {
@@ -204,7 +207,7 @@ export function useDashboardData(
         lastFetchedRangeDaysRef.current = rangeDays;
         rangeFetchInFlightRef.current = false;
         dataRef.current = next.data;
-        completedViewRef.current = { rangeDays, state: next };
+        completedViewRef.current = { rangeDays, state: next, fingerprint: lastFingerprintRef.current };
         if (next.data !== emptyDashboardData && !next.error) {
           rangeViewCacheRef.current.set(rangeDays, {
             state: next,
@@ -219,7 +222,12 @@ export function useDashboardData(
     const run = async () => {
       try {
         if (needsEnsure) {
-          await ensureLocalRange(rangeDays);
+          try {
+            await ensureLocalRange(rangeDays);
+          } catch (error) {
+            // The observer can still display every day already collected by Desktop.
+            if (!(error instanceof Error && error.message === 'OBSERVER_READ_ONLY')) throw error;
+          }
           if (cancelled) return;
           ensuredMaxDaysRef.current = Math.max(
             ensuredMaxDaysRef.current,
@@ -232,6 +240,7 @@ export function useDashboardData(
         }
 
         const canReuseDaily =
+          !revisionChanged &&
           datasetCacheRef.current != null &&
           cachedDailyDaysRef.current >= fetchDays.dailyDays &&
           !needsEnsure &&
@@ -274,7 +283,7 @@ export function useDashboardData(
                 syncingRange: false,
                 error: null,
               };
-              completedViewRef.current = { rangeDays, state: next };
+              completedViewRef.current = { rangeDays, state: next, fingerprint };
               setState((current) => {
                 if (
                   !current.loading &&

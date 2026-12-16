@@ -9,6 +9,7 @@ export function watchSyncSignals(
   dataDir: string,
   onDebounced: (filename: WatchedSyncSignal) => void | Promise<void>,
   debounceMs = 400,
+  only?: WatchedSyncSignal,
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending: WatchedSyncSignal | null = null;
@@ -34,6 +35,7 @@ export function watchSyncSignals(
   try {
     watcher = watch(dataDir, (_eventType, filename) => {
       if (!filename || !WATCHED_FILES.has(filename)) return;
+      if (only && filename !== only) return;
       schedule(filename as WatchedSyncSignal);
     });
   } catch {

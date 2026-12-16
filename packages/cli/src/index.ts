@@ -5,18 +5,22 @@ import type { Server } from 'node:http';
 import {
   appendJsonLog,
   BucketStore,
+  claimRuntimeOwner,
   createAggregateCache,
   createApplyAfterSync,
   createHttpServer,
   createLocalApiApp,
   createPollBackoff,
+  DEFAULT_DATA_DIR,
   DEFAULT_PORT,
   getHookStatus,
   getRunningOwner,
   listenServer,
+  loadCachedPricingOverlay,
   loadConfig,
   POLL_INTERVAL_MS,
   pollIntervalLabel,
+  readObserverConfig,
   releaseRuntimeOwner,
   resolveLocalCollectSince,
   runtimeKindLabel,
@@ -55,7 +59,6 @@ import {
   resolveDaysAgo,
   resolveSyncSource,
 } from './args.js';
-import { writePid } from './daemon.js';
 import { printDoctorReport } from './doctor.js';
 import { cmdServiceStart, cmdServiceStatus, cmdServiceStop } from './service.js';
 
@@ -73,7 +76,7 @@ let runtime: {
   dir: string;
   config: TudConfig;
   bucketStore: BucketStore;
-  aggregateCache: AggregateCache;
+  aggregateCache?: AggregateCache;
 } | null = null;
 let runtimeDataDir: string | null = null;
 /** True only when this process wrote `tud.pid` as sync/upload owner. */
@@ -99,7 +102,7 @@ async function startPricingOverlayRefresh(
       const current = runtime;
       if (!current) return;
       void current.aggregateCache
-        .rebuildFromRows(current.bucketStore.getRows())
+        ?.rebuildFromRows(current.bucketStore.getRows())
         .catch((err) => {
           console.warn(
             '定价覆盖层刷新后重建缓存失败:',
@@ -139,7 +142,7 @@ async function refreshRuntimeFromDisk(
       if (written.length > 0) {
         runtime.bucketStore.apply(written);
       }
-      await runtime.aggregateCache.onBucketsChanged(
+      await runtime.aggregateCache?.onBucketsChanged(
         runtime.bucketStore.getRows(),
         written,
       );
@@ -156,7 +159,7 @@ async function refreshRuntimeFromDisk(
       runtime.dir,
       resolveLocalCollectSince(config),
     );
-    await runtime.aggregateCache.rebuildFromRows(runtime.bucketStore.getRows());
+    await runtime.aggregateCache?.rebuildFromRows(runtime.bucketStore.getRows());
     await appendJsonLog(syncLogPath(runtime.dir), {
       event: 'bucket_refresh',
       statsSince: config.statsSince,
@@ -172,35 +175,29 @@ async function refreshRuntimeFromDisk(
 }
 
 async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): Promise<void> {
-  const { dir, config } = await loadConfig();
-
-  const existing = await getRunningOwner(dir);
-  if (existing != null && existing.pid !== process.pid && existing.kind === 'cli') {
+  const dir = DEFAULT_DATA_DIR;
+  // Resolve ownership before any config initialization, migrations or hook setup.
+  const claim = await claimRuntimeOwner(dir, { kind: 'cli' });
+  if (claim.role === 'observer' && claim.ownerKind === 'cli') {
     throw new Error(
-      `服务已在运行（CLI pid ${existing.pid}），请先 jusage service stop 或结束该进程`,
+      `服务已在运行（CLI pid ${claim.ownerPid}），请先 jusage service stop 或结束该进程`,
     );
   }
 
-  // Desktop already owns sync/upload → serve panel only (observer).
-  const isObserver =
-    existing != null && existing.pid !== process.pid && existing.kind === 'desktop';
-  runtimeRole = isObserver ? 'observer' : 'owner';
-  ownedPid = false;
+  const isObserver = claim.role === 'observer';
+  runtimeRole = claim.role;
+  ownedPid = !isObserver;
   runtimeDataDir = dir;
-
-  // Claim ownership before hook/bucket/listen work so `jusage service start`
-  // can observe the pid file within its wait window.
-  if (!isObserver) {
-    await writePid(process.pid, dir, 'cli');
-    ownedPid = true;
-  }
-
-  await touchStatsSince(dir, config, daysAgo != null ? { daysAgo } : undefined);
+  const config = isObserver ? await readObserverConfig(dir) : (await loadConfig(dir)).config;
   const port = portArg ?? config.serverPort ?? DEFAULT_PORT;
   const host = hostArg ?? config.serverHost ?? DEFAULT_HOST;
-  config.serverPort = port;
-  config.serverHost = host;
-  await saveConfig(dir, config);
+
+  if (!isObserver) {
+    await touchStatsSince(dir, config, daysAgo != null ? { daysAgo } : undefined);
+    config.serverPort = port;
+    config.serverHost = host;
+    await saveConfig(dir, config);
+  }
 
   console.log(`设备 UUID: ${config.deviceId}`);
   console.log(
@@ -209,32 +206,36 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
   console.log(`云端地址: ${config.juejin.apiUrl}`);
   console.log(`云端同步: ${config.juejin.enabled ? '已开启' : '未开启'}`);
 
-  if (isObserver && existing) {
+  if (isObserver) {
     console.log(
-      `\n◎ 观察模式：${runtimeKindLabel(existing.kind)} (pid ${existing.pid}) 负责同步/上报`,
+      `\n◎ 观察模式：${runtimeKindLabel(claim.ownerKind)} (pid ${claim.ownerPid}) 负责同步/上报`,
     );
     console.log('  本进程只提供面板读数，不抢占 runtime、不轮询、不上报\n');
   }
 
-  const { hookOk: claudeHookOk } = await setupClaudeHook(dir);
-  const { hookOk: codexHookOk } = await setupCodexHook(dir);
-  if (!isObserver) {
+  let claudeHookOk = false;
+  let codexHookOk = false;
+  let refreshed = config;
+  if (isObserver) {
+    loadCachedPricingOverlay(dir);
+  } else {
+    ({ hookOk: claudeHookOk } = await setupClaudeHook(dir));
+    ({ hookOk: codexHookOk } = await setupCodexHook(dir));
     if (!claudeHookOk) {
       console.warn(`⚠ Claude Hook 未注册成功，将使用定时轮询（${pollIntervalLabel()}）同步`);
     }
     if (!codexHookOk) {
       console.warn(`⚠ Codex Hook 未注册成功，将使用定时轮询（${pollIntervalLabel()}）同步`);
     }
+    refreshed = (await loadConfig(dir)).config;
+    await startPricingOverlayRefresh(dir, refreshed);
   }
-
-  const { config: refreshed } = await loadConfig(dir);
-  await startPricingOverlayRefresh(dir, refreshed);
 
   const bucketStore = new BucketStore();
   await bucketStore.reload(dir, resolveLocalCollectSince(refreshed));
-  const aggregateCache = await createAggregateCache(dir, bucketStore.getRows());
+  // The observer reads the desktop queue directly, without persisting sealed days.
+  const aggregateCache = isObserver ? undefined : await createAggregateCache(dir, bucketStore.getRows());
   runtime = { dir, config: refreshed, bucketStore, aggregateCache };
-  runtimeDataDir = dir;
 
   // Idle rounds back off 1min → 2min → 5min; hook/manual activity re-arms at 1min.
   const pollBackoff = createPollBackoff();
@@ -246,11 +247,19 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
   };
 
   if (isObserver) {
-    syncWatcherStop = watchSyncSignals(dir, async (filename) => {
-      if (filename === 'sync.done') {
-        await refreshRuntimeFromDisk();
-      }
-    });
+    // Never run the owner's reload path: it migrates config and persists cache/logs.
+    // Serialize desktop notifications so a slow read cannot restore older rows.
+    let pending = Promise.resolve();
+    syncWatcherStop = watchSyncSignals(dir, () => {
+      pending = pending.then(async () => {
+        const next = await readObserverConfig(dir);
+        await bucketStore.reload(dir, resolveLocalCollectSince(next));
+        if (!runtime) return;
+        runtime.config = next;
+        loadCachedPricingOverlay(dir);
+      }).catch(err => console.warn('观察面板读取失败:', err.message));
+      return pending;
+    }, 400, 'sync.done');
     runSyncFn = null;
   } else {
     const applyAfterSync = createApplyAfterSync({
@@ -285,6 +294,7 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
 
   const app = createLocalApiApp({
     dataDir: dir,
+    readOnly: isObserver,
     getConfig,
     bucketStore,
     aggregateCache,
@@ -304,16 +314,7 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
     port,
   });
 
-  let actualPort: number;
-  try {
-    ({ port: actualPort } = await listenServer(httpServer, host, port));
-  } catch (err) {
-    if (ownedPid) {
-      await releaseRuntimeOwner(dir);
-      ownedPid = false;
-    }
-    throw err;
-  }
+  const { port: actualPort } = await listenServer(httpServer, host, port);
   server = httpServer;
 
   if (!isObserver) {
@@ -369,10 +370,17 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
   console.log(`\n按 Ctrl+C 停止\n`);
 }
 
+async function assertDesktopNotRunning(): Promise<void> {
+  if ((await getRunningOwner())?.kind === 'desktop') {
+    throw new Error('桌面端正在负责同步和上报，请在桌面端操作');
+  }
+}
+
 async function cmdSync(source?: string): Promise<void> {
   // Reject unknown sources before touching config/log/lastSync state, so a
   // typo exits non-zero instead of refreshing "上次同步" with zero work done.
   const filter = resolveSyncSource(source);
+  await assertDesktopNotRunning();
   const { dir, config } = await loadConfig();
   await touchStatsSince(dir, config);
   const scope = filter ?? 'all';
@@ -419,9 +427,10 @@ async function cmdSync(source?: string): Promise<void> {
 }
 
 async function cmdStatus(): Promise<void> {
-  const { dir, config } = await loadConfig();
-  const hooks = await getHookStatus(dir);
+  const dir = DEFAULT_DATA_DIR;
   const owner = await getRunningOwner(dir);
+  const config = owner?.kind === 'desktop' ? await readObserverConfig(dir) : (await loadConfig(dir)).config;
+  const hooks = await getHookStatus(dir);
   const panelUp = server != null;
   const port = config.serverPort || DEFAULT_PORT;
   const host = config.serverHost || DEFAULT_HOST;
@@ -455,11 +464,16 @@ async function cmdStatus(): Promise<void> {
 }
 
 async function cmdDoctor(port?: number): Promise<void> {
-  const report = await runDoctorDiagnostics({ port });
+  const observer = (await getRunningOwner())?.kind === 'desktop';
+  const report = await runDoctorDiagnostics({
+    port,
+    config: observer ? await readObserverConfig(DEFAULT_DATA_DIR) : undefined,
+  });
   printDoctorReport(report);
 }
 
 async function cmdUpload(force = false, reconcile = false): Promise<void> {
+  await assertDesktopNotRunning();
   const { dir, config } = await loadConfig();
   await touchStatsSince(dir, config);
   const result = await uploadToServer(dir, config, {
@@ -577,6 +591,7 @@ async function main(): Promise<void> {
         process.exit(1);
     }
   } catch (err) {
+    if (ownedPid && runtimeDataDir) await releaseRuntimeOwner(runtimeDataDir);
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);
   }

@@ -291,6 +291,7 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
 
   function readConfigView(): TudConfigView {
     const view = toConfigView(deps.getConfig());
+    if (deps.readOnly) return { ...view, readOnly: true };
     const userId = view.juejin.originUserId;
     if (!view.juejin.userId || !userId || !looksLikePlainJuejinUserId(userId)) return view;
 
@@ -314,6 +315,14 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
   }
 
   app.use('*', cors());
+  if (deps.readOnly) {
+    app.use('*', async (c, next) => {
+      if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+        return c.json({ success: false, message: 'OBSERVER_READ_ONLY', data: null }, 403);
+      }
+      await next();
+    });
+  }
   app.route('/functions/tud-subscription', createSubscriptionApi());
 
   app.get('/health', (c) => c.json({ ok: true }));
@@ -550,7 +559,7 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
     const hooks = deps.getHookStatus
       ? await deps.getHookStatus()
       : await getHookStatus(deps.dataDir);
-    return c.json(ok(await getSyncStatusPayload(deps.dataDir, config, rows, hooks)));
+    return c.json(ok(await getSyncStatusPayload(deps.dataDir, config, rows, hooks, deps.readOnly)));
   });
 
   app.get('/functions/tud-config', (c) => {
