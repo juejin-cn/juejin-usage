@@ -59,6 +59,8 @@ export interface CloudUploadOutcome {
 }
 
 export interface UploadOptions {
+  /** Long-lived runtimes may replace their config while batches are pending. */
+  getConfig?: () => TudConfig;
   /** Skip juejin.enabled check (for `jusage upload`). */
   force?: boolean;
   /**
@@ -111,6 +113,7 @@ export async function postBatch(
   token: string,
   deviceId: string,
   events: NonNullable<ReturnType<typeof bucketToIngestEvent>>[],
+  canSend?: () => boolean,
 ): Promise<{ accepted: number; duplicate: number; reportId: string }> {
   const payload = {
     schema_version: 1,
@@ -121,6 +124,8 @@ export async function postBatch(
   };
 
   for (let attempt = 0; attempt < 4; attempt++) {
+    // Check again after a 429 sleep, immediately before dispatch.
+    if (canSend && !canSend()) throw new UploadCancelled();
     const res = await fetch(`${apiUrl}/v1/model-usage/reports`, {
       method: 'POST',
       headers: {
@@ -222,6 +227,14 @@ function uploadTarget(
   return { apiUrl, token, deviceId };
 }
 
+class UploadCancelled extends Error {}
+
+/** Do not replay work for an old login, device or server after a settings change. */
+function matchesTarget(config: TudConfig, target: NonNullable<ReturnType<typeof uploadTarget>>): boolean {
+  const active = uploadTarget(config);
+  return active?.apiUrl === target.apiUrl && active.deviceId === target.deviceId && active.token === target.token;
+}
+
 function loadSinceIso(config: TudConfig, nowMs = Date.now()): string {
   const productSince = productWindowSinceIso(nowMs);
   return maxIso(config.statsSince, productSince) ?? productSince;
@@ -288,6 +301,8 @@ export async function uploadToServer(
   }
 
   const { apiUrl, token, deviceId } = target;
+  const getConfig = options?.getConfig ?? (() => config);
+  const canSend = () => Boolean(options?.force) || matchesTarget(getConfig(), target);
   const nowMs = Date.now();
   const loadSince = loadSinceIso(config, nowMs);
 
@@ -306,6 +321,7 @@ export async function uploadToServer(
     let slot: UploadSlotState = getUploadSlot(file, apiUrl, deviceId);
     let hasPriorUpload = Object.keys(slot.buckets).length > 0;
 
+    if (!canSend()) return null;
     const watermark = await fetchRemoteUploadWatermark(apiUrl, token, deviceId);
 
     if (hasPriorUpload && watermark.ingestMinOccurredAt && !watermark.dataThrough) {
@@ -455,7 +471,7 @@ export async function uploadToServer(
             .map((bucket) => bucketToIngestEvent(bucket, deviceId))
             .filter((ev): ev is NonNullable<typeof ev> => ev !== null);
           if (batch.length === 0) continue;
-          const result = await postBatch(apiUrl, token, deviceId, batch);
+          const result = await postBatch(apiUrl, token, deviceId, batch, canSend);
           requestCount += 1;
           acceptedTotal += result.accepted;
           duplicateTotal += result.duplicate;
@@ -483,6 +499,7 @@ export async function uploadToServer(
           file = await persistSlot(dataDir, file, apiUrl, deviceId, slot);
         }
       } catch (err) {
+        if (err instanceof UploadCancelled) return null;
         await appendJsonLog(logPath, {
           event: 'error',
           lane: 'live',
@@ -539,7 +556,8 @@ export async function uploadToServer(
     };
   });
 
-  if (!options?.skipDrain) kickBackfillDrain(dataDir, () => config);
+  if (!canSend()) return null;
+  if (!options?.skipDrain) kickBackfillDrain(dataDir, getConfig);
   return result;
 }
 
@@ -553,7 +571,7 @@ export interface DrainRoundResult {
 export async function drainBackfillRound(
   dataDir: string,
   config: TudConfig,
-  opts?: { nowMs?: number },
+  opts?: { nowMs?: number; getConfig?: () => TudConfig | null },
 ): Promise<DrainRoundResult> {
   const logPath = uploadLogPath(dataDir);
   const target = uploadTarget(config, false);
@@ -561,6 +579,10 @@ export async function drainBackfillRound(
     return { idle: true, waitMs: 0, posted: 0, held: 0 };
   }
   const { apiUrl, token, deviceId } = target;
+  const canSend = () => {
+    const current = opts?.getConfig ? opts.getConfig() : config;
+    return current != null && matchesTarget(current, target);
+  };
   const nowMs = opts?.nowMs ?? Date.now();
   const productSince = productWindowSinceIso(nowMs);
 
@@ -568,8 +590,8 @@ export async function drainBackfillRound(
     const file = await loadUploadStateFile(dataDir);
     const slot = getUploadSlot(file, apiUrl, deviceId);
     const pruned = pruneBackfillItems(slot.backfill?.items ?? [], productSince);
-    if (pruned.kept.length === 0) {
-      if (pruned.dropped > 0) {
+    if (pruned.kept.length === 0 || !canSend()) {
+      if (pruned.kept.length === 0 && pruned.dropped > 0) {
         await persistSlot(dataDir, file, apiUrl, deviceId, {
           buckets: slot.buckets,
           backfill: {
@@ -679,7 +701,7 @@ export async function drainBackfillRound(
   let failed = false;
   if (events.length > 0) {
     try {
-      const posted = await postBatch(apiUrl, token, deviceId, events);
+      const posted = await postBatch(apiUrl, token, deviceId, events, canSend);
       accepted = posted.accepted;
       duplicate = posted.duplicate;
       failed = !shouldCommitBackfillBatch({
@@ -692,6 +714,8 @@ export async function drainBackfillRound(
       // 否则 15d 软丢弃会再次把 hash 误标成已上报。
       if (prepared.usedFallback && accepted === 0) failed = true;
     } catch (err) {
+      // Leave pending keys untouched so enabling sync can resume them.
+      if (err instanceof UploadCancelled) return { idle: true, waitMs: 0, posted: 0, held: prepared.held };
       failed = true;
       await appendJsonLog(logPath, {
         event: 'error',
@@ -758,7 +782,9 @@ let drainHandle: DrainHandle | null = null;
 async function runDrainLoop(handle: DrainHandle): Promise<void> {
   while (handle.running) {
     const config = handle.getConfig();
-    const result = await drainBackfillRound(handle.dataDir, config);
+    const result = await drainBackfillRound(handle.dataDir, config, {
+      getConfig: () => handle.running ? handle.getConfig() : null,
+    });
     if (!handle.running) return;
     if (result.idle) return;
     await sleep(result.waitMs);
@@ -789,8 +815,8 @@ export function kickBackfillDrain(
   });
 }
 
-export function stopBackfillDrain(): void {
-  if (!drainHandle) return;
+export function stopBackfillDrain(dataDir?: string): void {
+  if (!drainHandle || (dataDir && drainHandle.dataDir !== dataDir)) return;
   drainHandle.running = false;
   drainHandle = null;
 }
@@ -821,6 +847,7 @@ export async function maybeUploadAfterSync(
   dataDir: string,
   config: TudConfig,
   recentBuckets?: QueueBucket[],
+  getConfig: () => TudConfig = () => config,
 ): Promise<CloudUploadOutcome> {
   try {
     const target = uploadTarget(config);
@@ -833,6 +860,7 @@ export async function maybeUploadAfterSync(
       fullScan = Boolean(slot.needsFullScan) || !fullScannedSlots.has(slotId);
     }
     const result = await uploadToServer(dataDir, config, {
+      getConfig,
       recentBuckets: fullScan ? undefined : recentBuckets,
       fullScan,
     });
@@ -844,7 +872,7 @@ export async function maybeUploadAfterSync(
     return { status: slot.backfill?.items.length ? 'pending' : 'uploaded' };
   } catch (err) {
     console.warn('云端上报失败:', err instanceof Error ? err.message : err);
-    kickBackfillDrain(dataDir, () => config);
+    kickBackfillDrain(dataDir, getConfig);
     return { status: 'failed' };
   }
 }

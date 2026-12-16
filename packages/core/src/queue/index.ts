@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import type { ManifestFile, QueueBucket } from '../types.js';
-import { bucketKey, monthFromHourStart } from './keys.js';
+import { bucketKey, monthFromHourStart, toUtcHalfHourStart } from './keys.js';
 import { cursorsDir, cursorsPath, manifestPath, queueDir } from '../paths.js';
 import { matchesCursorJson } from './cursor-json.js';
 import { pruneMissingCursorFiles } from './prune-cursor-files.js';
@@ -59,15 +59,21 @@ export async function loadBucketsForRange(
   dataDir: string,
   statsSince: string,
   months?: string[],
+  options?: { includePartialCursor?: boolean },
 ): Promise<QueueBucket[]> {
   const monthList = months ?? (await listQueueMonths(dataDir));
   const since = new Date(statsSince).getTime();
+  // Cursor already clipped events to the exact local floor before bucketing.
+  // Keep cloud and calibration ranges strict.
+  const cursorSince = options?.includePartialCursor
+    ? Date.parse(toUtcHalfHourStart(statsSince) ?? statsSince)
+    : since;
   const seen = new Map<string, QueueBucket>();
   for (const month of monthList) {
     await visitJsonlFile(
       join(queueDir(dataDir), `${month}.jsonl`),
       (row) => {
-        if (new Date(row.hour_start).getTime() < since) return;
+        if (Date.parse(row.hour_start) < (row.source === 'cursor' ? cursorSince : since)) return;
         seen.set(bucketKey(row), row);
       },
     );
@@ -80,7 +86,7 @@ export async function loadRecentBuckets(
   statsSince: string,
 ): Promise<QueueBucket[]> {
   // Load every month from the collect floor through now (today/7D/30D/90D).
-  return loadBucketsForRange(dataDir, statsSince);
+  return loadBucketsForRange(dataDir, statsSince, undefined, { includePartialCursor: true });
 }
 
 export async function clearQueueBuckets(dataDir: string): Promise<void> {

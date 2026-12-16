@@ -75,7 +75,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Re-read the session cookie from state.vscdb at most this often (invalidated on 401). */
+/** Prefer a previously accepted cookie only while it belongs to the current session. */
 const COOKIE_CACHE_TTL_MS = 30 * 60_000;
 
 let cookieCache: { cookie: string; cachedAt: number } | null = null;
@@ -318,6 +318,22 @@ export function normalizeCursorBillingItem(item: unknown): CursorCsvRecord | nul
   };
 }
 
+/** A token-bearing row we cannot parse is not evidence that prior usage vanished. */
+function validateBillingUsage(item: unknown, record: CursorCsvRecord | null): void {
+  if (!item || typeof item !== 'object') return;
+  const row = item as Record<string, unknown>;
+  if (typeof row.product !== 'string' || !BILLING_PRODUCTS.has(row.product)) return;
+  if (typeof row.chargeCategory === 'string' && row.chargeCategory !== 'usage') return;
+  const total = cursorBillingCount(row.totalTokens);
+  const hasMeters = row.usage && typeof row.usage === 'object' &&
+    Object.keys(row.usage).some(name => normalizeCursorBillingMeter(name).includes('token'));
+  if (!record && !hasMeters && row.hasTokenMeters !== true && !(total && total > 0)) return;
+  if (!record || (total != null && total > 0 &&
+    record.inputTokens + record.outputTokens + record.cacheReadTokens + record.cacheWriteTokens < total)) {
+    throw new CursorSyncSkippedError('Cursor 账单 Token 字段不完整，已保留上次用量');
+  }
+}
+
 interface BillingPage {
   data: unknown[];
   pagination: { hasMore: boolean; nextCursor?: string };
@@ -454,6 +470,7 @@ export async function fetchCursorBillingItems(
       const body = await requestBillingPage(cookie, windowStart, windowEnd, pageCursor);
       for (const item of body.data) {
         const record = normalizeCursorBillingItem(item);
+        validateBillingUsage(item, record);
         if (!record) continue;
         const ts = Date.parse(record.date);
         if (!Number.isFinite(ts) || ts < windowStart || ts >= windowEnd) continue;
@@ -635,8 +652,10 @@ export function recordsToBuckets(
   for (const record of records) {
     const delta = normalizeCursorRecord(record);
     if (!delta) continue;
+    // Apply the exact collection floor before rounding to a queue key.
+    if (Date.parse(record.date) < sinceMs) continue;
     const hourStart = toUtcHalfHourStart(record.date);
-    if (!hourStart || new Date(hourStart).getTime() < sinceMs) continue;
+    if (!hourStart) continue;
 
     const model = record.model || 'unknown';
     accumulateBucket(bucketState, 'cursor', model, 'unknown', hourStart, delta);
@@ -815,49 +834,20 @@ export async function parseCursorIncremental(
   };
 
   try {
-    const cookies: string[] = [];
-    if (cachedCookie) {
-      const loaded = await loadCookies();
-      if ('skip' in loaded) {
-        cookieCache = null;
-        cursors.cursor.lastError = loaded.skip;
-        return {
-          result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: loaded.skip },
-          cursors,
-        };
-      }
-      cookies.push(cachedCookie);
-    } else {
-      const loaded = await loadCookies();
-      if ('skip' in loaded) {
-        cursors.cursor.lastError = loaded.skip;
-        return {
-          result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: loaded.skip },
-          cursors,
-        };
-      }
-      cookies.push(...loaded.cookies);
-    }
-
-    const billingSyncedThrough = cursors.cursor.billingSyncedThrough ?? null;
-    let fetched: Awaited<ReturnType<typeof loadCursorUsageRecords>>;
-    try {
-      fetched = await loadCursorUsageRecords(cookies, statsSince, billingSyncedThrough);
-    } catch (err) {
-      if (!(cachedCookie && err instanceof CursorNotLoggedInError)) throw err;
+    const loaded = await loadCookies();
+    if ('skip' in loaded) {
       cookieCache = null;
-      const loaded = await loadCookies();
-      if ('skip' in loaded) {
-        cursors.cursor.lastError = loaded.skip;
-        return {
-          result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: loaded.skip },
-          cursors,
-        };
-      }
-      fetched = await loadCursorUsageRecords(loaded.cookies, statsSince, billingSyncedThrough);
+      throw new CursorSyncSkippedError(loaded.skip);
     }
-
-    cookieCache = { cookie: fetched.cookie, cachedAt: Date.now() };
+    // A still-valid previous login must not win after a profile or token change.
+    const preferred = cachedCookie && loaded.cookies.includes(cachedCookie) ? cachedCookie : null;
+    const cookies = preferred
+      ? [preferred, ...loaded.cookies.filter(cookie => cookie !== preferred)]
+      : loaded.cookies;
+    const fetched = await loadCursorUsageRecords(cookies, statsSince, cursors.cursor.billingSyncedThrough);
+    if (fetched.cookie !== preferred) {
+      cookieCache = { cookie: fetched.cookie, cachedAt: Date.now() };
+    }
     const records = fetched.records;
     const buckets = recordsToBuckets(records, statsSince);
 

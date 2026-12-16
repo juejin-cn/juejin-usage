@@ -209,3 +209,44 @@ test('watchRuntimeSignals runSyncOverride bypasses in-process createSyncRunner',
     stop();
   }
 });
+
+test('overlapping requests for distinct sources serialize and return their own results', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'sync-sources-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = baseConfig(dir);
+  const calls: string[] = [];
+  let running = false;
+  const { runSync } = createSyncRunner({
+    dataDir: dir, getConfig: () => config, loadConfig: async () => ({ dir, config }),
+    syncAllFn: async (_dir, _cfg, source) => {
+      assert.equal(running, false);
+      running = true;
+      calls.push(source ?? 'all');
+      await new Promise(resolve => setTimeout(resolve, 5));
+      running = false;
+      return [{ source: source ?? 'all', eventsParsed: 0, filesProcessed: 0, bucketsWritten: 0, writtenBuckets: [] }];
+    },
+  });
+  const results = await Promise.all(['codex', 'cursor', 'cursor', undefined].map(s => runSync('manual', s)));
+  assert.deepEqual(results.map(rows => rows[0]?.source), ['codex', 'cursor', 'cursor', 'all']);
+  assert.deepEqual(calls, ['codex', 'cursor', 'all']);
+});
+
+test('an error in one source does not cancel another queued source', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'sync-recover-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = baseConfig(dir);
+  const runner = createSyncRunner({
+    dataDir: dir, getConfig: () => config, loadConfig: async () => ({ dir, config }),
+    syncAllFn: async (_dir, _cfg, source) => {
+      if (source === 'cursor') throw new Error('offline');
+      return [];
+    },
+  });
+  const failed = runner.runSync('manual', 'cursor');
+  const next = runner.runSync('manual', 'codex');
+  assert.equal(runner.isBusy(), true);
+  await assert.rejects(failed, /offline/);
+  assert.equal((await next).length, 0);
+  assert.equal(runner.isBusy(), false);
+});
