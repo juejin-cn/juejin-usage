@@ -185,7 +185,7 @@ export function buildSyncStatus(
       ),
       antigravity: poll(
         'antigravity',
-        'Antigravity 读取 ~/.gemini/{antigravity,antigravity-ide,antigravity-cli}/brain transcript（估算 token），定时轮询同步',
+        'Antigravity 读取 ~/.gemini/{antigravity,antigravity-ide,antigravity-cli}/brain 与 T3 Code ~/.t3/.../antigravity-acp/brain transcript，定时轮询同步',
         countAntigravityRows(rows),
       ),
       openclaw: poll(

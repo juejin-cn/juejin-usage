@@ -3,7 +3,10 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { resolveAntigravityBrainDirs } from '../parsers/antigravity.js';
+import {
+  resolveAntigravityBrainDirs,
+  resolveT3AntigravityBrainDirs,
+} from '../parsers/antigravity.js';
 import { resolveAmpThreadsDir } from '../parsers/amp.js';
 import { clineSessionDataDir, findClineExtensionDirs } from '../parsers/cline.js';
 import {
@@ -119,7 +122,10 @@ export function isSyncSourcePresent(source: string): boolean {
     case 'copilot':
       return anyExists([copilotSessionStateDir()]);
     case 'antigravity':
-      return anyExists(resolveAntigravityBrainDirs());
+      return anyExists([
+        ...resolveAntigravityBrainDirs(),
+        ...resolveT3AntigravityBrainDirs(),
+      ]);
     case 'openclaw':
       return anyExists(openclawRoots());
     case 'autoclaw':

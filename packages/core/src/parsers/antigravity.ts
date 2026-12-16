@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
 
 import type { AntigravityNativeStep, CursorsFile, QueueBucket, TokenTotals } from '../types.js';
-import { geminiHome } from '../paths.js';
+import { geminiHome, t3codeHome } from '../paths.js';
 import { monthFromHourStart, toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
@@ -17,6 +17,8 @@ export const ANTIGRAVITY_COLLECTOR_APP = 'antigravity-app';
 export const ANTIGRAVITY_COLLECTOR_IDE = 'antigravity-ide';
 /** CLI (`agy`) under `~/.gemini/antigravity-cli`. */
 export const ANTIGRAVITY_COLLECTOR_CLI = 'antigravity-cli';
+/** T3 Code embedded ACP under ~/.t3/userdata/providers/antigravity/.../antigravity-acp. */
+export const ANTIGRAVITY_COLLECTOR_T3 = 'antigravity-t3';
 
 const VARIANT_DIRS = [
   { dir: 'antigravity-cli', collector: ANTIGRAVITY_COLLECTOR_CLI },
@@ -28,11 +30,32 @@ export function resolveAntigravityBrainDirs(home = geminiHome()): string[] {
   return VARIANT_DIRS.map((v) => join(home, v.dir, 'brain'));
 }
 
-/** Infer collector from absolute transcript path (cli/ide before bare antigravity). */
+// T3 Code: ~/.t3/userdata/providers/antigravity/<instance>/antigravity-acp/brain
+export function resolveT3AntigravityBrainDirs(t3Home = t3codeHome()): string[] {
+  const providersRoot = join(t3Home, 'userdata', 'providers', 'antigravity');
+  if (!providersRoot || !existsSync(providersRoot)) return [];
+  let entries;
+  try {
+    entries = readdirSync(providersRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const brain = join(providersRoot, entry.name, 'antigravity-acp', 'brain');
+    if (existsSync(brain)) out.push(brain);
+  }
+  out.sort((a, b) => a.localeCompare(b));
+  return out;
+}
+
+/** Infer collector from absolute transcript path (cli/ide/t3 before bare antigravity). */
 export function antigravityCollectorForPath(filePath: string): string {
   const normalized = filePath.split(/[/\\]/).join('/');
   if (normalized.includes('/antigravity-cli/')) return ANTIGRAVITY_COLLECTOR_CLI;
   if (normalized.includes('/antigravity-ide/')) return ANTIGRAVITY_COLLECTOR_IDE;
+  if (normalized.includes('/antigravity-acp/')) return ANTIGRAVITY_COLLECTOR_T3;
   return ANTIGRAVITY_COLLECTOR_APP;
 }
 
@@ -73,8 +96,15 @@ export function listAntigravitySessionFiles(brainDir: string): string[] {
   return out;
 }
 
-export function listAntigravityTranscripts(home = geminiHome()): string[] {
-  return resolveAntigravityBrainDirs(home).flatMap((dir) => listAntigravitySessionFiles(dir));
+export function listAntigravityTranscripts(
+  home = geminiHome(),
+  t3Home = t3codeHome(),
+): string[] {
+  const dirs = [
+    ...resolveAntigravityBrainDirs(home),
+    ...resolveT3AntigravityBrainDirs(t3Home),
+  ];
+  return dirs.flatMap((dir) => listAntigravitySessionFiles(dir));
 }
 
 export function isCjkCodePoint(code: number | undefined): boolean {
