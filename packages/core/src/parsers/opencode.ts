@@ -13,6 +13,7 @@ import { toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
   bucketsFromState,
+  capCursorMessages,
   type BucketAccumulator,
 } from './shared.js';
 import { queryDbJson } from './sqlite.js';
@@ -416,6 +417,7 @@ export async function parseOpencodeIncremental(
       const msg = err instanceof Error ? err.message : String(err);
       // Fall through to JSON if DB unreadable; surface sqlite-missing as skip.
       if (/sqlite3 CLI not found/i.test(msg)) {
+        capCursorMessages(messageIndex);
         return {
           result: {
             buckets: [],
@@ -436,6 +438,10 @@ export async function parseOpencodeIncremental(
     eventsParsed += json.eventsParsed;
     filesProcessed += json.filesProcessed;
   }
+
+  // Per-message snapshots are dedup state only; keep the newest ones so the
+  // cursor shard cannot grow with every message ever answered.
+  capCursorMessages(messageIndex);
 
   return {
     result: {

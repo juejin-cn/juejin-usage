@@ -8,6 +8,7 @@ import { toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
   bucketsFromState,
+  capCursorMessages,
   type BucketAccumulator,
 } from './shared.js';
 import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
@@ -242,6 +243,7 @@ export async function parseMimoIncremental(
 
   const dbPath = mimoDbPath();
   if (!existsSync(dbPath)) {
+    capCursorMessages(messageIndex);
     return {
       result: { buckets: [], eventsParsed: 0, filesProcessed: 0 },
       cursors,
@@ -250,6 +252,7 @@ export async function parseMimoIncremental(
 
   try {
     const parsed = parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState);
+    capCursorMessages(messageIndex);
     return {
       result: {
         buckets: bucketsFromState(bucketState, 'mimo'),
@@ -261,6 +264,7 @@ export async function parseMimoIncremental(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/sqlite3 CLI not found/i.test(msg)) {
+      capCursorMessages(messageIndex);
       return {
         result: {
           buckets: [],

@@ -28,6 +28,27 @@ export function bucketStateKey(
   return `${source}|${collector}|${model}|${project}|${hourStart}`;
 }
 
+/**
+ * Per-message dedup state carried in `cursors.json` is capped at this many
+ * entries for every parser (claude `seenUsage`, codex `seenHashes`, dsh
+ * `messages`, …). Evicting a message only risks counting it twice when its
+ * source is re-parsed from scratch, which already resets the cursor offset.
+ */
+export const MAX_CURSOR_MESSAGES = 50_000;
+
+/**
+ * Drop the oldest entries of an insertion-ordered per-message cursor map so
+ * `cursors.json` cannot grow with every message ever parsed.
+ */
+export function capCursorMessages<T>(
+  record: Record<string, T>,
+  max = MAX_CURSOR_MESSAGES,
+): void {
+  const keys = Object.keys(record);
+  if (keys.length <= max) return;
+  for (const key of keys.slice(0, keys.length - max)) delete record[key];
+}
+
 interface JsonlWalkEntry {
   mtimeMs: number;
   jsonl: string[];

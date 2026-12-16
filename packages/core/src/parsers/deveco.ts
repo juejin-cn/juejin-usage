@@ -4,7 +4,7 @@ import type { CursorsFile, QueueBucket } from '../types.js';
 import { devecoDbPath } from '../paths.js';
 import { resolveProjectName } from '../project-name.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
-import { accumulateBucket, bucketsFromState, type BucketAccumulator } from './shared.js';
+import { accumulateBucket, bucketsFromState, capCursorMessages, type BucketAccumulator } from './shared.js';
 import { deriveOpencodeMessageKey, normalizeOpencodeTokens, opencodeModelName } from './opencode.js';
 import { queryDbJson } from './sqlite.js';
 import { diffGeminiTotals, sameGeminiTotals } from './gemini.js';
@@ -104,12 +104,14 @@ export async function parseDevecoIncremental(
   let rows: Record<string, unknown>[];
   const dbPath = devecoDbPath();
   if (!existsSync(dbPath)) {
+    capCursorMessages(cursor.messages);
     return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
   }
   try {
     rows = queryDbJson(dbPath, usageQuery(dbPath));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    capCursorMessages(cursor.messages);
     return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: message }, cursors };
   }
   let eventsParsed = 0;
@@ -157,6 +159,9 @@ export async function parseDevecoIncremental(
     );
     eventsParsed += 1;
   }
+  // DevEco rewrites message rows in place, so the snapshot map only needs the
+  // newest entries; the oldest ones are dropped to bound cursors.json.
+  capCursorMessages(cursor.messages);
   return {
     result: {
       buckets: bucketsFromState(state, 'deveco'),
