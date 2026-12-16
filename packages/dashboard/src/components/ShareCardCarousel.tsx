@@ -16,7 +16,7 @@ import hawkingIdle from '../assets/share-pets/hawking-idle.png';
 import yoyoIdle from '../assets/share-pets/yoyo-idle.png';
 import type { DashboardUsageSummary } from '../lib/dashboard-mock-data';
 import { formatTokens } from '../lib/format';
-import { displayCostAmount, formatDisplayCost } from '../lib/currency';
+import { displayCostAmount, formatCostCaption, formatDisplayCost } from '../lib/currency';
 import { useCurrency } from '../hooks/useCurrency';
 import { JUEJIN_ONLINE_PAGE } from '../lib/juejin-client-link';
 import {
@@ -547,10 +547,14 @@ export function ShareCardArtwork({
   const avatarInitial = displayName.slice(0, 1).toUpperCase();
   const filterLabel = `${rangeLabel || '全部时间'} · ${toolLabel || '全部工具'}`;
   const metrics = [
-    { label: '预估费用', value: summary ? formatDisplayCost(displayCostAmount(summary.totalCostUsd)) : '—' },
-    { label: '总 Token', value: summary ? formatTokens(summary.totalTokens) : '—' },
-    { label: '输入 Token', value: summary ? formatTokens(summary.inputTokens) : '—' },
-    { label: '输出 Token', value: summary ? formatTokens(summary.outputTokens) : '—' },
+    {
+      label: '预估费用',
+      value: summary ? formatDisplayCost(displayCostAmount(summary.totalCostUsd)) : '—',
+      caption: summary ? formatCostCaption(summary.totalCostUsd) : null,
+    },
+    { label: '总 Token', value: summary ? formatTokens(summary.totalTokens) : '—', caption: null },
+    { label: '输入 Token', value: summary ? formatTokens(summary.inputTokens) : '—', caption: null },
+    { label: '输出 Token', value: summary ? formatTokens(summary.outputTokens) : '—', caption: null },
   ] as const;
 
   return (
@@ -602,13 +606,18 @@ export function ShareCardArtwork({
                 {metric.label}
               </dt>
               <dd
-                className="relative z-10 mt-2 truncate text-base font-medium tracking-tight tabular-nums"
+                className="relative z-10 mt-2 min-w-0 text-base font-medium tracking-tight tabular-nums"
                 style={{
                   color: valueColor,
                   fontFamily: SHARE_CARD_MONO_FONT_FAMILY,
                 }}
               >
-                {metric.value}
+                <span className="block truncate">{metric.value}</span>
+                {metric.caption ? (
+                  <span className="mt-0.5 block truncate text-xs font-normal text-white/60">
+                    {metric.caption}
+                  </span>
+                ) : null}
               </dd>
             </div>
           );

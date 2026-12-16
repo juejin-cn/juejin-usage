@@ -4,7 +4,8 @@ import { buildUsageTrendChartRows, type UsageTrendChartPoint } from '@juejin-ope
 import { ChartContainer, ChartTooltip, type ChartConfig } from '@/components/ChartPrimitives';
 import type { DashboardDailyUsageRow, DashboardHourlyUsageRow } from '@/lib/dashboard-mock-data';
 import { formatTokens, formatTokensExact } from '@/lib/format';
-import { formatCost } from '@/lib/currency';
+import { CostAmount } from '@/components/CostAmount';
+import { formatDashboardMetricCompact } from '@/lib/dashboard-metric-format';
 import { useCurrency } from '@/hooks/useCurrency';
 import { localDateNow } from '@/lib/stats-timezone';
 import { CompositionBar, CompositionTable } from './UsageComposition';
@@ -27,18 +28,27 @@ function TrendDetails({ point, cost }: { point: UsageTrendChartPoint; cost: bool
   const rows = breakdown.map(key => ({ key, ...config[key], count: point[key] }));
   const hasShares = point.totalTokens > 0 && rows.reduce((sum, row) => sum + row.count, 0) <= point.totalTokens;
   const tokens = formatTokens(point.totalTokens);
-  const amount = formatCost(point.costUsd);
 
   return (
     <div className="web-chart-tooltip w-72 max-w-[90cqw] p-3 text-left">
       <p className="text-sm font-semibold tabular-nums">{point.label}</p>
-      <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
-        <strong className="font-din text-3xl/9 font-bold tabular-nums"
-          title={cost ? amount : formatTokensExact(point.totalTokens)}>
-          {cost ? amount : tokens}
-        </strong>
+      <p className="mt-2 flex flex-wrap items-start gap-x-2">
+        {cost ? (
+          <CostAmount
+            align="start"
+            className="font-din text-3xl/9 font-bold"
+            usd={point.costUsd}
+          />
+        ) : (
+          <strong className="font-din text-3xl/9 font-bold tabular-nums"
+            title={formatTokensExact(point.totalTokens)}>
+            {tokens}
+          </strong>
+        )}
         <span className="text-xs text-muted">{cost ? '预估费用' : '总 Token'}</span>
-        <span className="ml-auto text-sm text-muted tabular-nums">{cost ? `${tokens} Token` : amount}</span>
+        <span className="ml-auto text-sm text-muted tabular-nums">
+          {cost ? `${tokens} Token` : <CostAmount usd={point.costUsd} />}
+        </span>
       </p>
       <CompositionBar total={point.totalTokens} segments={rows} hasShares={hasShares} />
       <CompositionTable ariaLabel="图表 Token 构成明细" categoryLabel="Token 类别"
@@ -53,7 +63,7 @@ function chartAxes(cost = false) {
       <CartesianGrid vertical={false} strokeDasharray="3 3" />
       <XAxis dataKey="label" tickFormatter={(label: string) => label.replace(/^\d{4}-(\d{2}-\d{2})$/, '$1')}
         axisLine={false} tickLine={false} minTickGap={16} tickMargin={8} />
-      <YAxis axisLine={false} tickLine={false} width={46} tickFormatter={cost ? formatCost : formatTokens} />
+      <YAxis axisLine={false} tickLine={false} width={52} tickFormatter={cost ? (value: number) => formatDashboardMetricCompact('cost', value) : formatTokens} />
       <ChartTooltip wrapperStyle={{ zIndex: 10 }} content={({ active, payload }) => {
         const point: UsageTrendChartPoint | undefined = payload?.[0]?.payload;
         return active && point ? <TrendDetails point={point} cost={cost} /> : null;

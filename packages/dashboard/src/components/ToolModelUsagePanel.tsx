@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Card } from '@/components/UsageCard';
 import { CHART_TOOLTIP_SURFACE_CLASSNAME } from '@/components/ChartPrimitives';
+import { CostAmount } from '@/components/CostAmount';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import {
@@ -11,12 +12,19 @@ import {
   type ToolModelStackedChartRow,
 } from '@/lib/chart-data';
 import { formatPct, formatTokens } from '@/lib/format';
-import { formatCost } from '@/lib/currency';
+import { formatCost, getCurrencyState } from '@/lib/currency';
 import { useCurrency } from '@/hooks/useCurrency';
 import { sourceLabel } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
 
 const TOOL_ROW_HEIGHT = 56;
+const TOOL_ROW_HEIGHT_BOTH = 72;
+
+function toolRowHeight() {
+  return getCurrencyState().display === 'both'
+    ? TOOL_ROW_HEIGHT_BOTH
+    : TOOL_ROW_HEIGHT;
+}
 const MAX_VISIBLE_TOOL_ROWS = 7;
 
 function percentage(part: number, total: number) {
@@ -92,7 +100,7 @@ export function ToolModelUsagePanel({
                     hasScrollableRows && 'overflow-y-auto',
                   )}
                   style={{
-                    maxHeight: TOOL_ROW_HEIGHT * MAX_VISIBLE_TOOL_ROWS,
+                    maxHeight: toolRowHeight() * MAX_VISIBLE_TOOL_ROWS,
                   }}
                   tabIndex={hasScrollableRows ? 0 : undefined}
                 >
@@ -131,7 +139,7 @@ function ToolLabelColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
         <div
           className="flex min-w-0 items-center gap-1.5 sm:gap-2"
           key={row.source}
-          style={{ height: TOOL_ROW_HEIGHT }}
+          style={{ height: toolRowHeight() }}
         >
           <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-white sm:size-8 sm:rounded-lg">
             <ProviderIcon provider={row.source} size={18} onLightBackground />
@@ -144,10 +152,11 @@ function ToolLabelColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
               {sourceLabel(row.source)}
             </span>
             <span
-              className="mt-0.5 block truncate text-xs text-muted tabular-nums"
+              className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1 text-xs text-muted tabular-nums"
               title={`${row.modelCount} 个模型 · ${formatCost(row.costUsd)}`}
             >
-              {row.modelCount} 个模型 · {formatCost(row.costUsd)}
+              <span className="shrink-0">{row.modelCount} 个模型 ·</span>
+              <CostAmount align="start" usd={row.costUsd} />
             </span>
           </span>
         </div>
@@ -189,7 +198,7 @@ function ToolStackedBars({
           <div
             className="flex items-center"
             key={row.source}
-            style={{ height: TOOL_ROW_HEIGHT }}
+            style={{ height: toolRowHeight() }}
           >
             <div className="relative h-7 w-full overflow-hidden rounded-[6px] bg-surface-tertiary">
               <div
@@ -278,10 +287,12 @@ function ToolStackedBars({
                   {hovered.segment.model}
                 </span>
               </div>
-              <span className="text-muted tabular-nums">
-                {formatTokens(hovered.segment.tokens)} ·{' '}
-                {formatCost(hovered.segment.costUsd)} ·{' '}
-                {formatPct(hovered.segment.pct)}
+              <span className="flex flex-wrap items-baseline gap-x-1 text-muted tabular-nums">
+                <span>{formatTokens(hovered.segment.tokens)}</span>
+                <span aria-hidden="true">·</span>
+                <CostAmount align="start" usd={hovered.segment.costUsd} />
+                <span aria-hidden="true">·</span>
+                <span>{formatPct(hovered.segment.pct)}</span>
               </span>
               <span className="text-xs text-muted">
                 占 {sourceLabel(hovered.row.source)} Token
@@ -301,7 +312,7 @@ function ToolValueColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
         <div
           className="flex min-w-0 flex-col items-end justify-center text-right"
           key={row.source}
-          style={{ height: TOOL_ROW_HEIGHT }}
+          style={{ height: toolRowHeight() }}
         >
           <strong className="text-xs font-semibold text-foreground tabular-nums sm:text-sm">
             {formatPct(row.pct)}

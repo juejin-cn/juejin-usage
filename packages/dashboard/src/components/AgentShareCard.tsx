@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Card } from '@heroui/react';
 import type { SourceUsageRow } from '@/lib/api';
 import { formatPct, formatTokens } from '@/lib/format';
-import { formatCost } from '@/lib/currency';
+import { CostAmount } from '@/components/CostAmount';
 import { useCurrency } from '@/hooks/useCurrency';
 import { sourceColor, sourceLabel, TOOLTIP_SHADOW } from '@/lib/tokens';
 import { cn } from '@/lib/utils';
@@ -195,8 +195,10 @@ function ModelBreakdownWell({ row }: { row: SourceUsageRow }) {
             {sourceLabel(row.source)}
           </span>
         </div>
-        <span className="shrink-0 text-xs font-medium text-muted">
-          {formatTokens(row.tokens)} · {formatCost(row.costUsd)}
+        <span className="flex shrink-0 items-baseline gap-x-1 text-xs font-medium text-muted">
+          <span>{formatTokens(row.tokens)}</span>
+          <span aria-hidden="true">·</span>
+          <CostAmount usd={row.costUsd} />
         </span>
       </div>
 
@@ -213,9 +215,12 @@ function ModelBreakdownWell({ row }: { row: SourceUsageRow }) {
                 >
                   {model.model}
                 </span>
-                <span className="whitespace-nowrap text-xs font-medium text-muted">
-                  {formatTokens(model.tokens)} · {formatCost(model.costUsd)} ·{' '}
-                  {formatPct(model.pct)}
+                <span className="flex shrink-0 flex-wrap items-baseline justify-end gap-x-1 text-xs font-medium text-muted">
+                  <span>{formatTokens(model.tokens)}</span>
+                  <span aria-hidden="true">·</span>
+                  <CostAmount usd={model.costUsd} />
+                  <span aria-hidden="true">·</span>
+                  <span>{formatPct(model.pct)}</span>
                 </span>
               </div>
               <SourceProgress source={row.source} pct={model.pct} hasData />

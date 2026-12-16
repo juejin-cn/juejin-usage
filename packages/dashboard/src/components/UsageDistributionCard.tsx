@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Card } from '@/components/UsageCard';
+import { CostAmount } from '@/components/CostAmount';
 import { DashboardMetricTabs } from '@/components/DashboardMetricTabs';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import type {
@@ -7,7 +8,8 @@ import type {
   DashboardDistributionRow,
 } from '@/lib/dashboard-mock-data';
 import { formatDashboardMetric } from '@/lib/dashboard-metric-format';
-import { formatPct, formatTokensExact } from '@/lib/format';
+import { formatPct, formatTokens, formatTokensExact } from '@/lib/format';
+import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 
 const METRICS = ['tokens', 'cost'] as const;
@@ -34,11 +36,13 @@ export function UsageDistributionCard({
   rows: DashboardDistributionRow[];
   className?: string;
 }) {
+  const currency = useCurrency();
   const [metric, setMetric] =
     useState<DashboardDistributionMetric>('tokens');
 
   const categoryLabel = category ?? title.replace(/分布$/, '');
   const isToolCategory = categoryLabel === '工具';
+  const dualCost = metric === 'cost' && currency.display === 'both';
 
   const displayRows = useMemo(
     () => buildDistributionRows(rows, metric),
@@ -106,7 +110,7 @@ export function UsageDistributionCard({
             >
               <colgroup>
                 <col />
-                <col className="w-[8ch]" />
+                <col className={dualCost ? 'w-[12ch]' : 'w-[8ch]'} />
                 <col className="w-[7ch]" />
               </colgroup>
               <thead className="text-muted">
@@ -158,7 +162,8 @@ export function UsageDistributionCard({
                     </th>
                     <td
                       className={cn(
-                        'whitespace-nowrap text-right text-muted',
+                        'text-right text-muted',
+                        metric === 'tokens' && 'whitespace-nowrap',
                         index === 0 ? 'pt-2 pb-1' : 'py-1',
                       )}
                       title={
@@ -167,7 +172,11 @@ export function UsageDistributionCard({
                           : formatDashboardMetric(metric, row.value)
                       }
                     >
-                      {formatDashboardMetric(metric, row.value)}
+                      {metric === 'tokens' ? (
+                        formatTokens(row.value)
+                      ) : (
+                        <CostAmount usd={row.value} />
+                      )}
                     </td>
                     <td
                       className={cn(

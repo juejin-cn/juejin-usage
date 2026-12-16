@@ -16,6 +16,7 @@ import {
   type ProjectModelChartSeries,
   type ProjectModelStackedChartRow,
 } from '@/lib/chart-data';
+import { CostAmount } from '@/components/CostAmount';
 import { formatPct, formatTokens, formatTokensExact } from '@/lib/format';
 import { formatCost } from '@/lib/currency';
 import { useCurrency } from '@/hooks/useCurrency';
@@ -287,8 +288,17 @@ function ProjectFolderGrid({
                     {formatPct(row.pct)}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-xs text-muted tabular-nums">
-                  {formatTokens(row.tokens)} · {formatCost(row.costUsd)} · {row.modelCount} 模型
+                <p
+                  className="mt-0.5 text-xs text-muted tabular-nums"
+                  title={`${formatTokens(row.tokens)} · ${formatCost(row.costUsd)} · ${row.modelCount} 模型`}
+                >
+                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-1">
+                    <span>{formatTokens(row.tokens)}</span>
+                    <span aria-hidden="true">·</span>
+                    <CostAmount align="start" usd={row.costUsd} />
+                    <span aria-hidden="true">·</span>
+                    <span>{row.modelCount} 模型</span>
+                  </span>
                 </p>
                 <div
                   aria-hidden="true"
@@ -411,7 +421,7 @@ function ProjectFolderTooltip({
           </span>
         </div>
 
-        <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+        <p className="mt-2 flex flex-wrap items-start gap-x-2">
           <strong
             className="font-[family-name:var(--font-dashboard-din)] text-2xl/7 font-bold tabular-nums text-foreground"
             title={formatTokensExact(row.tokens)}
@@ -419,9 +429,10 @@ function ProjectFolderTooltip({
             {formatTokens(row.tokens)}
           </strong>
           <span className="text-sm text-muted">总 Token</span>
-          <span className="ml-auto font-[family-name:var(--font-dashboard-din)] text-sm font-semibold text-muted tabular-nums">
-            {formatCost(row.costUsd)}
-          </span>
+          <CostAmount
+            className="ml-auto font-[family-name:var(--font-dashboard-din)] text-sm font-semibold text-muted"
+            usd={row.costUsd}
+          />
         </p>
 
         {tableRows.length > 0 && (

@@ -16,6 +16,7 @@ import {
   type ChartConfig,
 } from '@/components/ChartPrimitives';
 import { DashboardMetricTabs } from '@/components/DashboardMetricTabs';
+import { CostAmount } from '@/components/CostAmount';
 import { CompositionBar, CompositionTable } from '@/components/UsageComposition';
 import {
   buildUsageTrendChartRows,
@@ -30,7 +31,6 @@ import { ALL_RANGE_DAYS } from '@/components/DashboardFilter';
 import { formatTokens, formatTokensExact } from '@/lib/format';
 import {
   displayCostAmount,
-  formatCost,
   formatCostCaption,
   formatDisplayCost,
 } from '@/lib/currency';
@@ -181,10 +181,12 @@ export function DailyUsageTrendCard({
               ) : (
                 <YAxis
                   axisLine={false}
-                  tickFormatter={(value: number) => formatCost(value)}
+                  tickFormatter={(value: number) =>
+                    formatDashboardMetricCompact('cost', value)
+                  }
                   tickLine={false}
                   tickMargin={8}
-                  width="auto"
+                  width={52}
                 />
               )}
               <ChartTooltip
@@ -305,9 +307,11 @@ function DailyTrendTooltip({
           {cost ? '预估费用' : '总 Token'}
         </span>
         <span className="ml-auto text-sm text-muted tabular-nums">
-          {cost
-            ? `${tokens} Token${amountCaption ? ` · ${amountCaption}` : ''}`
-            : formatCost(point.costUsd)}
+          {cost ? (
+            `${tokens} Token${amountCaption ? ` · ${amountCaption}` : ''}`
+          ) : (
+            <CostAmount usd={point.costUsd} />
+          )}
         </span>
       </p>
       <CompositionBar

@@ -4,7 +4,7 @@ import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import type { DailyUsageRow } from '@/lib/api';
 import { buildTokenTrend } from '@/lib/chart-data';
 import { formatTokens } from '@/lib/format';
-import { formatCost } from '@/lib/currency';
+import { CostAmount } from '@/components/CostAmount';
 import { useCurrency } from '@/hooks/useCurrency';
 import {
   ChartContainer,
@@ -85,7 +85,7 @@ export function TokenTrendChart({ data }: TokenTrendChartProps) {
                         return [formatTokens(Number(value)), 'Token'];
                       }
                       if (name === 'costUsd') {
-                        return [formatCost(Number(value)), '费用'];
+                        return [<CostAmount key="cost" usd={Number(value)} />, '费用'];
                       }
                       return [String(value), String(name)];
                     }}
