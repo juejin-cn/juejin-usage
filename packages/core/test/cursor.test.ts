@@ -456,6 +456,33 @@ test('Cursor leaves the open half hour intact when its events are not yet billed
   assert.deepEqual((await f.read()).find(row => row.hour_start === open.hour_start), open);
 });
 
+test('an empty Billing window still retracts stale complete buckets', async t => {
+  const f = await cursorFixture(t, '2026-12-01T00:00:00Z');
+  const stale = {
+    ...recordsToBuckets(parseCursorCsv(SAMPLE_CSV), '2026-01-01')[0]!,
+    hour_start: '2026-12-15T11:30:00.000Z',
+    reported_cost_usd: 1,
+  };
+  const open = { ...stale, hour_start: '2026-12-15T12:00:00.000Z' };
+  await appendBuckets(f.dir, [stale, open]);
+  await f.sync();
+  const rows = await f.read();
+  assert.equal(rows.find(row => row.hour_start === stale.hour_start)?.total_tokens, 0);
+  assert.equal(rows.find(row => row.hour_start === stale.hour_start)?.reported_cost_usd, 0);
+  assert.deepEqual(rows.find(row => row.hour_start === open.hour_start), open);
+});
+
+test('a lagging open half hour cannot shrink usage already collected', async t => {
+  const f = await cursorFixture(t, '2026-12-01T00:00:00Z');
+  f.data.push(usageAt('2026-12-15T12:05:00Z', 100));
+  await f.sync();
+  assert.equal((await f.read()).find(row => row.hour_start === '2026-12-15T12:00:00.000Z')?.total_tokens, 100);
+  f.data.length = 0;
+  f.data.push(usageAt('2026-12-15T12:10:00Z', 20));
+  await f.sync();
+  assert.equal((await f.read()).find(row => row.hour_start === '2026-12-15T12:00:00.000Z')?.total_tokens, 100);
+});
+
 test('a partial CSV export cannot retract other Cursor history in the same month', async t => {
   const f = await cursorFixture(t, '2026-07-01T00:00:00Z', SAMPLE_CSV);
   const later = {

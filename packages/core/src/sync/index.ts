@@ -1293,7 +1293,10 @@ export async function syncCursor(
     };
   }
 
-  if (result.buckets.length === 0) {
+  const range = result.billingRange;
+  // CSV cannot prove coverage, so an empty CSV round still leaves history alone.
+  // A fully paginated Billing window can be empty and still retract stale rows.
+  if (result.buckets.length === 0 && !range) {
     if (!shared) await saveCursors(dataDir, cursors);
     await setLastSyncAt(dataDir, config);
     return {
@@ -1305,7 +1308,6 @@ export async function syncCursor(
     };
   }
 
-  const range = result.billingRange;
   const months = new Set(result.buckets.map(b => monthFromHourStart(b.hour_start)));
   if (range) {
     // A fully fetched month can be empty even if its neighbours have rows.
@@ -1321,13 +1323,29 @@ export async function syncCursor(
   const previous = new Map(existing.map(row => [bucketKey(row), row]));
   const replacements = new Map(result.buckets.map(row => [bucketKey(row), row]));
 
+  const halfHourMs = 30 * 60_000;
+  const fullyCovered = (hourStart: string): boolean => {
+    if (!range) return false;
+    const start = Date.parse(hourStart);
+    return start >= range.sinceMs && start + halfHourMs <= range.untilMs;
+  };
+
+  // The open half hour is only partially billed. Keep a larger previous
+  // snapshot so a lagging ledger cannot shrink usage already collected.
+  if (range) {
+    for (const [key, bucket] of replacements) {
+      if (fullyCovered(bucket.hour_start)) continue;
+      const prev = previous.get(key);
+      if (prev && prev.total_tokens > bucket.total_tokens) replacements.set(key, prev);
+    }
+  }
+
   // Absence is meaningful only inside a complete Billing window. Never
   // retract the open half hour, a later segment or rows omitted by CSV.
   if (range) {
     for (const row of existing) {
       if (row.source !== 'cursor') continue;
-      const start = Date.parse(row.hour_start);
-      if (!(start >= range.sinceMs && start + 30 * 60_000 <= range.untilMs)) continue;
+      if (!fullyCovered(row.hour_start)) continue;
       const key = bucketKey(row);
       if (!replacements.has(key)) replacements.set(key, zeroBucket(row));
     }
