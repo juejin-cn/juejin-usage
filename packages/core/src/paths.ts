@@ -527,6 +527,15 @@ export function geminiHome(): string {
   return join(homedir(), '.gemini');
 }
 
+/** T3 Code data root (`~/.t3` or `$T3CODE_HOME`). */
+export function t3codeHome(): string {
+  const env = process.env.T3CODE_HOME?.trim();
+  if (env) {
+    return env.startsWith('~') ? join(homedir(), env.slice(1)) : env;
+  }
+  return join(homedir(), '.t3');
+}
+
 export function geminiTmpDir(): string {
   return join(geminiHome(), 'tmp');
 }

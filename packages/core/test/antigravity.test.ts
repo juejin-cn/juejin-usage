@@ -8,12 +8,14 @@ import {
   ANTIGRAVITY_COLLECTOR_APP,
   ANTIGRAVITY_COLLECTOR_CLI,
   ANTIGRAVITY_COLLECTOR_IDE,
+  ANTIGRAVITY_COLLECTOR_T3,
   antigravityCollectorForPath,
   estimateAntigravityTokens,
   listAntigravitySessionFiles,
   listAntigravityTranscripts,
   parseAntigravityIncremental,
   parseAntigravityModelSelection,
+  resolveT3AntigravityBrainDirs,
 } from '../src/parsers/antigravity.js';
 import { appendBuckets, loadRecentBuckets, loadCursors, saveCursors } from '../src/queue/index.js';
 import { syncAntigravity } from '../src/sync/index.js';
@@ -21,6 +23,38 @@ import type { TudConfig } from '../src/types.js';
 import { bucketToIngestEvent } from '../src/upload/events.js';
 
 const SINCE = '2020-01-01T00:00:00.000Z';
+
+/** Point GEMINI_HOME + T3CODE_HOME at temp dirs so parse does not scan the real ~/.t3. */
+function useTempAntigravityHomes(geminiHome: string, t3Home: string): () => void {
+  const prevGemini = process.env.GEMINI_HOME;
+  const prevT3 = process.env.T3CODE_HOME;
+  process.env.GEMINI_HOME = geminiHome;
+  process.env.T3CODE_HOME = t3Home;
+  return () => {
+    if (prevGemini === undefined) delete process.env.GEMINI_HOME;
+    else process.env.GEMINI_HOME = prevGemini;
+    if (prevT3 === undefined) delete process.env.T3CODE_HOME;
+    else process.env.T3CODE_HOME = prevT3;
+  };
+}
+
+async function writeT3Transcript(
+  t3Home: string,
+  instanceHash: string,
+  sessionId: string,
+  lines: unknown[],
+  settingsModel?: string,
+): Promise<string> {
+  const acpRoot = join(t3Home, 'userdata', 'providers', 'antigravity', instanceHash, 'antigravity-acp');
+  const logsDir = join(acpRoot, 'brain', sessionId, '.system_generated', 'logs');
+  await mkdir(logsDir, { recursive: true });
+  const full = join(logsDir, 'transcript_full.jsonl');
+  await writeFile(full, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+  if (settingsModel) {
+    await writeFile(join(acpRoot, 'settings.json'), JSON.stringify({ model: settingsModel }));
+  }
+  return full;
+}
 
 async function writeTranscript(
   home: string,
@@ -52,7 +86,7 @@ async function writeTranscript(
   return transcriptPath;
 }
 
-test('antigravityCollectorForPath tags cli / ide / app', () => {
+test('antigravityCollectorForPath tags cli / ide / app / t3', () => {
   assert.equal(
     antigravityCollectorForPath('/Users/x/.gemini/antigravity-cli/brain/s/logs/t.jsonl'),
     ANTIGRAVITY_COLLECTOR_CLI,
@@ -65,22 +99,29 @@ test('antigravityCollectorForPath tags cli / ide / app', () => {
     antigravityCollectorForPath('/Users/x/.gemini/antigravity/brain/s/logs/t.jsonl'),
     ANTIGRAVITY_COLLECTOR_APP,
   );
+  assert.equal(
+    antigravityCollectorForPath(
+      '/Users/x/.t3/userdata/providers/antigravity/abc/antigravity-acp/brain/s/.system_generated/logs/transcript_full.jsonl',
+    ),
+    ANTIGRAVITY_COLLECTOR_T3,
+  );
 });
 
 test('listAntigravityTranscripts discovers cli + ide + legacy brains', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-agy-discover-'));
-  const prev = process.env.GEMINI_HOME;
-  process.env.GEMINI_HOME = home;
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const restore = useTempAntigravityHomes(home, t3Home);
   try {
     const legacy = await writeTranscript(home, 'antigravity', 'session-legacy', []);
     const ide = await writeTranscript(home, 'antigravity-ide', 'session-ide', []);
     const cli = await writeTranscript(home, 'antigravity-cli', 'session-cli', []);
-    const all = listAntigravityTranscripts(home).sort();
+    const all = listAntigravityTranscripts(home, t3Home).sort();
     assert.deepEqual(all, [cli, ide, legacy].sort());
     assert.deepEqual(listAntigravitySessionFiles(join(home, 'missing', 'brain')), []);
   } finally {
-    if (prev === undefined) delete process.env.GEMINI_HOME;
-    else process.env.GEMINI_HOME = prev;
+    restore();
+    await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
   }
 });
 
@@ -93,8 +134,8 @@ test('parseAntigravityModelSelection normalizes Gemini Flash', () => {
 
 test('parseAntigravityIncremental bills delta context for CLI + IDE collectors', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-agy-parse-'));
-  const prev = process.env.GEMINI_HOME;
-  process.env.GEMINI_HOME = home;
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const restore = useTempAntigravityHomes(home, t3Home);
   try {
     const modelSelection =
       'changed setting `Model Selection` from Auto to Gemini 3.5 Flash.\n';
@@ -160,15 +201,16 @@ test('parseAntigravityIncremental bills delta context for CLI + IDE collectors',
     const again = await parseAntigravityIncremental(cursors, SINCE);
     assert.equal(again.result.eventsParsed, 0);
   } finally {
-    if (prev === undefined) delete process.env.GEMINI_HOME;
-    else process.env.GEMINI_HOME = prev;
+    restore();
+    await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
   }
 });
 
 test('parseAntigravityIncremental replaces the session after append (trailing newline safe)', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-agy-append-'));
-  const prev = process.env.GEMINI_HOME;
-  process.env.GEMINI_HOME = home;
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const restore = useTempAntigravityHomes(home, t3Home);
   try {
     const firstLine = {
       type: 'USER_INPUT',
@@ -203,8 +245,9 @@ test('parseAntigravityIncremental replaces the session after append (trailing ne
     assert.equal(second.result.buckets[0]!.collector, ANTIGRAVITY_COLLECTOR_CLI);
     assert.equal(second.result.buckets[0]!.model, 'gemini-3.5-flash');
   } finally {
-    if (prev === undefined) delete process.env.GEMINI_HOME;
-    else process.env.GEMINI_HOME = prev;
+    restore();
+    await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
   }
 });
 
@@ -256,8 +299,8 @@ async function writeNative(home: string, session: string, lines: unknown[]) {
 
 test('native export uses exact counters, latest step and historical model, not current settings', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-agy-native-'));
-  const prev = process.env.GEMINI_HOME;
-  process.env.GEMINI_HOME = home;
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const restore = useTempAntigravityHomes(home, t3Home);
   try {
     const full = await writeNative(home, 'native', [
       nativeStep(2, { input_tokens: 1 }),
@@ -278,7 +321,7 @@ test('native export uses exact counters, latest step and historical model, not c
       { type: 'USER_INPUT', created_at: '2026-04-05T14:00:00Z', content: 'x'.repeat(4000) },
       { type: 'PLANNER_RESPONSE', created_at: '2026-04-05T14:00:01Z', content: 'y'.repeat(4000) },
     ]);
-    assert.deepEqual(listAntigravityTranscripts(home), [full]);
+    assert.deepEqual(listAntigravityTranscripts(home, t3Home), [full]);
     const { result, cursors } = await parseAntigravityIncremental({}, SINCE);
     assert.equal(result.eventsParsed, 2);
     const gemini = result.buckets.find((b) => b.model === 'gemini-3.5-flash')!;
@@ -292,9 +335,34 @@ test('native export uses exact counters, latest step and historical model, not c
     assert.equal((await parseAntigravityIncremental(cursors, SINCE)).result.buckets.length, 0);
     assert.equal((await parseAntigravityIncremental({}, '2026-04-06T00:00:00Z')).result.buckets.length, 0);
   } finally {
-    if (prev === undefined) delete process.env.GEMINI_HOME;
-    else process.env.GEMINI_HOME = prev;
+    restore();
     await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
+  }
+});
+
+test('listAntigravityTranscripts discovers T3 Code antigravity-acp brains', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-agy-gemini-empty-'));
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-discover-'));
+  const restore = useTempAntigravityHomes(home, t3Home);
+  try {
+    const full = await writeT3Transcript(t3Home, 'hash1', 'session-t3', [
+      nativeStep(1, { input_tokens: 10, output_tokens: 2, cache_read_tokens: 0, cache_write_tokens: 0 }),
+    ], 'gemini-3.5-flash');
+    assert.deepEqual(resolveT3AntigravityBrainDirs(t3Home), [
+      join(t3Home, 'userdata', 'providers', 'antigravity', 'hash1', 'antigravity-acp', 'brain'),
+    ]);
+    assert.deepEqual(listAntigravityTranscripts(home, t3Home), [full]);
+    const { result } = await parseAntigravityIncremental({}, SINCE);
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets[0]?.collector, ANTIGRAVITY_COLLECTOR_T3);
+    assert.equal(result.buckets[0]?.project, 'session-t3');
+    assert.equal(result.buckets[0]?.input_tokens, 10);
+    assert.equal(result.buckets[0]?.output_tokens, 2);
+  } finally {
+    restore();
+    await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
   }
 });
 
@@ -302,8 +370,8 @@ test('sync replaces legacy estimates, upgrades old cursors and corrects rewritte
   const home = await mkdtemp(join(tmpdir(), 'tud-agy-migrate-'));
   const dataDir = join(home, 'data');
   await mkdir(dataDir);
-  const prev = process.env.GEMINI_HOME;
-  process.env.GEMINI_HOME = home;
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const restore = useTempAntigravityHomes(home, t3Home);
   const config = {
     dataDir,
     statsSince: SINCE,
@@ -382,17 +450,17 @@ test('sync replaces legacy estimates, upgrades old cursors and corrects rewritte
     assert.deepEqual(allRows.find((b) => b.source === 'codex'), unrelated);
     assert.deepEqual(allRows.find((b) => b.project === 'missing-session'), missingSession);
   } finally {
-    if (prev === undefined) delete process.env.GEMINI_HOME;
-    else process.env.GEMINI_HOME = prev;
+    restore();
     await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
   }
 });
 
 for (const format of ['native', 'legacy'] as const) {
   test(`${format} export skips a damaged middle line but retries an incomplete final line`, async () => {
     const home = await mkdtemp(join(tmpdir(), 'tud-agy-damaged-'));
-    const prev = process.env.GEMINI_HOME;
-    process.env.GEMINI_HOME = home;
+    const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+    const restore = useTempAntigravityHomes(home, t3Home);
     try {
       const records = format === 'native'
         ? [nativeStep(1), nativeStep(2)]
@@ -422,17 +490,17 @@ for (const format of ['native', 'legacy'] as const) {
       const repairedTail = await parseAntigravityIncremental(incomplete.cursors, SINCE);
       assert.deepEqual(repairedTail.result.buckets, first.result.buckets);
     } finally {
-      if (prev === undefined) delete process.env.GEMINI_HOME;
-      else process.env.GEMINI_HOME = prev;
+      restore();
       await rm(home, { recursive: true, force: true });
+      await rm(t3Home, { recursive: true, force: true });
     }
   });
 }
 
 test('native cursors compact older bucket records and prune steps outside the window even when unchanged', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-agy-cursor-'));
-  const prev = process.env.GEMINI_HOME;
-  process.env.GEMINI_HOME = home;
+  const t3Home = await mkdtemp(join(tmpdir(), 'tud-agy-t3-empty-'));
+  const restore = useTempAntigravityHomes(home, t3Home);
   try {
     const full = await writeNative(home, 'cursor', [
       nativeStep(1),
@@ -475,8 +543,8 @@ test('native cursors compact older bucket records and prune steps outside the wi
     assert.deepEqual(outside.cursors.antigravity!.files[full]!.nativeSteps, {});
     assert.deepEqual(outside.result.replacedSessions[0]!.months, ['2026-05']);
   } finally {
-    if (prev === undefined) delete process.env.GEMINI_HOME;
-    else process.env.GEMINI_HOME = prev;
+    restore();
     await rm(home, { recursive: true, force: true });
+    await rm(t3Home, { recursive: true, force: true });
   }
 });
