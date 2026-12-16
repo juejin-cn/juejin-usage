@@ -29,24 +29,21 @@ export function bucketStateKey(
 }
 
 /**
- * Per-message dedup state carried in `cursors.json` is capped at this many
- * entries for every parser (claude `seenUsage`, codex `seenHashes`, dsh
- * `messages`, …). Evicting a message only risks counting it twice when its
- * source is re-parsed from scratch, which already resets the cursor offset.
+ * Full-scan parsers (opencode / mimo / deveco) re-read every live message and
+ * rely on this map for dedup. Drop only keys that disappeared from the source;
+ * never evict a message that is still present, or the next round recounts it.
  */
-export const MAX_CURSOR_MESSAGES = 50_000;
-
-/**
- * Drop the oldest entries of an insertion-ordered per-message cursor map so
- * `cursors.json` cannot grow with every message ever parsed.
- */
-export function capCursorMessages<T>(
+export function pruneUnseenCursorMessages<T>(
   record: Record<string, T>,
-  max = MAX_CURSOR_MESSAGES,
+  seen: ReadonlySet<string>,
 ): void {
-  const keys = Object.keys(record);
-  if (keys.length <= max) return;
-  for (const key of keys.slice(0, keys.length - max)) delete record[key];
+  // An empty live set is not proof the source is gone: a leftover empty
+  // directory, a schema mismatch, or a filter that dropped every row would
+  // otherwise wipe snapshots and recount on the next successful read.
+  if (seen.size === 0 && Object.keys(record).length > 0) return;
+  for (const key of Object.keys(record)) {
+    if (!seen.has(key)) delete record[key];
+  }
 }
 
 interface JsonlWalkEntry {
