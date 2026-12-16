@@ -5,8 +5,9 @@ import { useTauriUpdateStatus } from '@/hooks/useTauriUpdateStatus';
 import {
   getTauriLatestUpdateVersion,
   getTauriUpdateStatusMessage,
-  getTauriUpdateToolbarAction,
+  resolveTauriUpdateButtonState,
 } from '@/lib/tauri-update';
+import { cn } from '@/lib/utils';
 import { SettingsInfoRow } from './SettingsInfoRow';
 
 export function TauriUpdateSettings() {
@@ -21,7 +22,11 @@ export function TauriUpdateSettings() {
     || phase === 'downloaded'
     || phase === 'installing';
   // Check failures can be retried with the persistent check button.
-  const updateAction = phase === 'error' ? null : getTauriUpdateToolbarAction(status);
+  const updateAction = phase === 'error'
+    ? null
+    : resolveTauriUpdateButtonState(status, {
+        pendingKind: installPending ? 'install' : null,
+      });
   const latestVersion = getTauriLatestUpdateVersion(status);
   const statusMessage = getTauriUpdateStatusMessage(status);
   const errorMessage = error ?? (phase === 'error' ? status?.message : null);
@@ -66,9 +71,13 @@ export function TauriUpdateSettings() {
           </Button>
           {updateAction ? (
             <Button
-              aria-busy={installPending || updateAction.request === null}
-              className="shrink-0"
-              isDisabled={installPending || updateAction.request === null}
+              aria-busy={updateAction.loading}
+              className={cn(
+                'shrink-0 tabular-nums',
+                !updateAction.loading && updateAction.request !== null && 'cursor-pointer',
+              )}
+              isDisabled={!updateAction.loading && updateAction.request === null}
+              isPending={updateAction.loading}
               onPress={() => {
                 if (updateAction.request === 'install') void install();
                 if (updateAction.request === 'check') void check();

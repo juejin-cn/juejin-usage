@@ -1,5 +1,30 @@
 import type { TauriUpdateSnapshot } from './tauri-desktop';
 
+export type TauriUpdatePendingKind = 'install' | 'check' | null;
+
+export interface TauriUpdateButtonState {
+  label: string;
+  request: 'install' | 'check' | null;
+  loading: boolean;
+  progress: number | null;
+}
+
+export function getTauriDownloadPercent(state: TauriUpdateSnapshot | null): number | null {
+  if (state?.status !== 'downloading') return null;
+  const total = state.totalBytes;
+  const transferred = state.downloadedBytes;
+  if (
+    total == null
+    || !Number.isFinite(total)
+    || total <= 0
+    || transferred == null
+    || !Number.isFinite(transferred)
+  ) {
+    return null;
+  }
+  return Math.round(Math.max(0, Math.min(100, transferred / total * 100)));
+}
+
 /** Match the Electron toolbar while using Tauri's verified download/check flow. */
 export function getTauriUpdateToolbarAction(state: TauriUpdateSnapshot | null): {
   label: string;
@@ -10,12 +35,7 @@ export function getTauriUpdateToolbarAction(state: TauriUpdateSnapshot | null): 
       // Tauri has no portable channel; click resumes the native check+download flow.
       return { label: '发现新版本', request: 'check' };
     case 'downloading': {
-      const total = state.totalBytes;
-      const transferred = state.downloadedBytes;
-      const percent = total != null && Number.isFinite(total) && total > 0
-        && transferred != null && Number.isFinite(transferred)
-        ? Math.round(Math.max(0, Math.min(100, transferred / total * 100)))
-        : null;
+      const percent = getTauriDownloadPercent(state);
       return { label: percent === null ? '正在下载…' : `下载 ${percent}%`, request: null };
     }
     case 'downloaded':
@@ -28,6 +48,64 @@ export function getTauriUpdateToolbarAction(state: TauriUpdateSnapshot | null): 
     default:
       return null;
   }
+}
+
+/**
+ * Resolve stable button UI state for the toolbar update action.
+ * Keeps in-flight install/check requests in a loading state so transient
+ * backend snapshots (e.g. `downloading` emitted before `installing`, or
+ * `checking` during a manual retry) never cause label or mount flicker.
+ */
+export function resolveTauriUpdateButtonState(
+  state: TauriUpdateSnapshot | null,
+  options: {
+    pendingKind?: TauriUpdatePendingKind;
+    actionError?: string | null;
+  } = {},
+): TauriUpdateButtonState | null {
+  const { pendingKind = null, actionError = null } = options;
+
+  if (pendingKind === 'install') {
+    return { label: '正在重启…', request: null, loading: true, progress: null };
+  }
+
+  if (pendingKind === 'check') {
+    if (state?.status === 'downloading') {
+      const percent = getTauriDownloadPercent(state);
+      return {
+        label: percent === null ? '正在下载…' : `下载 ${percent}%`,
+        request: null,
+        loading: true,
+        progress: percent,
+      };
+    }
+    if (state?.status === 'downloaded') {
+      return { label: '更新并重启', request: 'install', loading: false, progress: null };
+    }
+    return { label: '正在检查…', request: null, loading: true, progress: null };
+  }
+
+  const action = getTauriUpdateToolbarAction(state);
+  if (!action) return null;
+
+  if (actionError) {
+    return { label: '重试更新', request: 'check', loading: false, progress: null };
+  }
+
+  if (state?.status === 'downloading') {
+    return {
+      label: action.label,
+      request: null,
+      loading: true,
+      progress: getTauriDownloadPercent(state),
+    };
+  }
+
+  if (state?.status === 'installing') {
+    return { label: action.label, request: null, loading: true, progress: null };
+  }
+
+  return { label: action.label, request: action.request, loading: false, progress: null };
 }
 
 /** Same as Electron: only show the latest-version row while an update is in flight. */
