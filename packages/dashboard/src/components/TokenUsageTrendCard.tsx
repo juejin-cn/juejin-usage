@@ -15,6 +15,7 @@ import {
   ChartTooltip,
   type ChartConfig,
 } from '@/components/ChartPrimitives';
+import { CostAmount } from '@/components/CostAmount';
 import { CompositionBar, CompositionTable } from '@/components/UsageComposition';
 import {
   buildUsageTrendChartRows,
@@ -25,7 +26,6 @@ import type {
   DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
 import { formatTokens, formatTokensExact } from '@/lib/format';
-import { formatCost } from '@/lib/currency';
 import { useCurrency } from '@/hooks/useCurrency';
 import { cn } from '@/lib/utils';
 
@@ -255,7 +255,7 @@ function TokenDayTooltip({
       )}
     >
       <p className="text-sm font-semibold tabular-nums">{row.label}</p>
-      <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+      <p className="mt-2 flex flex-wrap items-start gap-x-2">
         <strong
           className="font-[family-name:var(--font-dashboard-din)] text-2xl/7 font-bold tabular-nums"
           title={formatTokensExact(row.totalTokens)}
@@ -263,9 +263,10 @@ function TokenDayTooltip({
           {formatTokens(row.totalTokens)}
         </strong>
         <span className="text-sm text-muted">总 Token</span>
-        <span className="ml-auto text-sm text-muted tabular-nums">
-          {formatCost(row.costUsd)}
-        </span>
+        <CostAmount
+          className="ml-auto text-sm text-muted"
+          usd={row.costUsd}
+        />
       </p>
       <CompositionBar
         total={row.totalTokens}
