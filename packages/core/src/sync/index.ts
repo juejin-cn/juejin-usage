@@ -9,7 +9,7 @@ import {
   TRAE_API_MIN_FETCH_INTERVAL_MS,
   syncLogPath,
 } from '../paths.js';
-import { measureCpuPhase } from '../debug-log.js';
+import { appendJsonLog, measureCpuPhase } from '../debug-log.js';
 import { isSyncSourcePresent } from './source-presence.js';
 import { parseClaudeIncremental } from '../parsers/claude.js';
 import { parseCommandCodeIncremental } from '../parsers/command-code.js';
@@ -65,6 +65,7 @@ import { parseMiniMaxCodeIncremental } from '../parsers/minimax-code.js';
 import { parseWpsComateIncremental } from '../parsers/wps-comate.js';
 import {
   appendBuckets,
+  compactQueueMonths,
   loadBucketsForRange,
   loadCursors,
   loadRecentBuckets,
@@ -1589,6 +1590,28 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * A full round is the natural place to fold old month files: appends already
+ * compact their own month, but months that only carry history never receive
+ * one, so bloat left by earlier versions would otherwise stay forever.
+ */
+async function compactQueueAfterRound(dataDir: string, logPath: string): Promise<void> {
+  const compacted = await measureCpuPhase(logPath, 'compact_queue', {}, () =>
+    compactQueueMonths(dataDir),
+  );
+  for (const item of compacted) {
+    await appendJsonLog(logPath, {
+      event: 'queue_compacted',
+      month: item.month,
+      pid: process.pid,
+      beforeBytes: item.beforeBytes,
+      afterBytes: item.afterBytes,
+      beforeRows: item.beforeRows,
+      afterRows: item.afterRows,
+    });
+  }
+}
+
+/**
  * Fast path: sync one or all sources back-to-back (manual / hook).
  */
 export async function syncAll(
@@ -1629,6 +1652,7 @@ export async function syncAll(
         saveCursors(dataDir, sharedCursors),
       );
     }
+    await compactQueueAfterRound(dataDir, logPath);
   }
   return results;
 }
@@ -1715,6 +1739,7 @@ export async function syncAllStaggered(
         saveCursors(dataDir, sharedCursors),
       );
     }
+    await compactQueueAfterRound(dataDir, logPath);
   }
 
   return results;
