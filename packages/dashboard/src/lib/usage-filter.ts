@@ -617,6 +617,67 @@ export function filterProjectRowsBySources(
   return next.sort((a, b) => b.tokens - a.tokens);
 }
 
+/** Aggregate a project's nested models into tool rows for pie charts. */
+export function buildToolRowsFromProject(
+  project: Pick<DashboardProjectUsageRow, 'models'> | null | undefined,
+): DashboardToolUsageRow[] {
+  if (!project?.models?.length) return [];
+
+  const bySource = new Map<
+    string,
+    {
+      tokens: number;
+      costUsd: number;
+      models: Map<string, { tokens: number; costUsd: number }>;
+    }
+  >();
+
+  for (const model of project.models) {
+    if (!model.model || model.tokens <= 0) continue;
+    const source = model.source || 'unknown';
+    const tool = bySource.get(source) ?? {
+      tokens: 0,
+      costUsd: 0,
+      models: new Map(),
+    };
+    tool.tokens += model.tokens;
+    tool.costUsd += model.costUsd;
+    const entry = tool.models.get(model.model) ?? { tokens: 0, costUsd: 0 };
+    entry.tokens += model.tokens;
+    entry.costUsd += model.costUsd;
+    tool.models.set(model.model, entry);
+    bySource.set(source, tool);
+  }
+
+  const totalTokens = [...bySource.values()].reduce(
+    (sum, tool) => sum + tool.tokens,
+    0,
+  );
+
+  return [...bySource.entries()]
+    .map(([source, tool]) => ({
+      source,
+      tokens: tool.tokens,
+      costUsd: tool.costUsd,
+      pct:
+        totalTokens > 0
+          ? Math.round((tool.tokens / totalTokens) * 1_000) / 10
+          : 0,
+      models: [...tool.models.entries()]
+        .map(([model, usage]) => ({
+          model,
+          tokens: usage.tokens,
+          costUsd: usage.costUsd,
+          pct:
+            tool.tokens > 0
+              ? Math.round((usage.tokens / tool.tokens) * 1_000) / 10
+              : 0,
+        }))
+        .sort((a, b) => b.tokens - a.tokens),
+    }))
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
 /**
  * Build tool / model pie rows from visible tool usage.
  * Uses source keys as tool ids and chart colors by rank (not source brand color).
