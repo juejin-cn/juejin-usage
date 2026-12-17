@@ -372,6 +372,30 @@ test('December 7 sync adds Qwen4 35B A3B global and China-region prices', () => 
   }
 });
 
+test('December 17 sync adds new official models and follows the Doubao Seed Evolving cut', () => {
+  const added = [
+    { model: 'minimax/MiniMax-M4-Highspeed', input: 1.6, output: 6.2, cache_read: 0.1 },
+    { model: 'minimax-cn/MiniMax-M4-Highspeed', input: 1.4981, output: 5.9925, cache_read: 0.0899 },
+    { model: 'openai/gpt-6.1-terra-healthcare', input: 1, output: 5, cache_read: 0.05, cache_write: 1.25 },
+    { model: 'openai/gpt-6.3-astra-healthcare', input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+    { model: 'openai/gpt-6-luna-healthcare', input: 0.1, output: 0.5, cache_read: 0.01, cache_write: 0.125 },
+    { model: 'volcengine/doubao-seed-2-2-turbo-261215', input: 0.44765, output: 2.23823, cache_read: 0.02238 },
+  ];
+  for (const entry of added) {
+    const rates = getModelPricing(entry.model);
+    assert.equal(rates.input, entry.input, entry.model);
+    assert.equal(rates.output, entry.output, entry.model);
+    assert.equal(rates.cache_read, entry.cache_read, entry.model);
+    if ('cache_write' in entry) assert.equal(rates.cache_write, entry.cache_write, entry.model);
+  }
+
+  // models.dev halved the Doubao Seed Evolving rates on 2026-12-17.
+  const evolving = getModelPricing('volcengine/doubao-seed-evolving');
+  assert.equal(evolving.input, 0.44765);
+  assert.equal(evolving.output, 2.23823);
+  assert.equal(evolving.cache_read, 0.02238);
+});
+
 test('free 0.00 entries are the known-free set, and cost computes as zero', () => {
   const data = JSON.parse(
     readFileSync(new URL('../src/pricing/pricing.json', import.meta.url), 'utf8'),
