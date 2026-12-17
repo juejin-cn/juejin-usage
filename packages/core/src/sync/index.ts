@@ -1322,33 +1322,32 @@ export async function syncCursor(
       month.setUTCMonth(month.getUTCMonth() + 1);
     }
   }
-  const existing = await loadBucketsForRange(dataDir, collectSince, [...months]);
+  const existing = await loadBucketsForRange(dataDir, collectSince, [...months], { includePartialCursor: true });
   const previous = new Map(existing.map(row => [bucketKey(row), row]));
   const replacements = new Map(result.buckets.map(row => [bucketKey(row), row]));
 
-  const halfHourMs = 30 * 60_000;
-  const fullyCovered = (hourStart: string): boolean => {
-    if (!range) return false;
-    const start = Date.parse(hourStart);
-    return start >= range.sinceMs && start + halfHourMs <= range.untilMs;
-  };
-
-  // The open half hour is only partially billed. Keep a larger previous
-  // snapshot so a lagging ledger cannot shrink usage already collected.
   if (range) {
-    for (const [key, bucket] of replacements) {
-      if (fullyCovered(bucket.hour_start)) continue;
-      const prev = previous.get(key);
-      if (prev && prev.total_tokens > bucket.total_tokens) replacements.set(key, prev);
+    // The ledger can rename a model without changing the underlying request.
+    // Compare the open half hour as a whole so we never add two snapshots
+    // together. Keep the previous view while the ledger is lagging.
+    const halfHourMs = 30 * 60_000;
+    const openStart = Math.floor(range.untilMs / halfHourMs) * halfHourMs;
+    const open = new Date(openStart).toISOString();
+    const priorOpen = existing.filter(row => row.source === 'cursor' && row.hour_start === open);
+    const nextOpen = result.buckets.filter(row => row.hour_start === open);
+    const tokens = (rows: QueueBucket[]) => rows.reduce((sum, row) => sum + row.total_tokens, 0);
+    const requests = (rows: QueueBucket[]) => rows.reduce((sum, row) => sum + row.conversation_count, 0);
+    const replaceOpen = openStart < range.untilMs && nextOpen.length > 0 &&
+      tokens(nextOpen) >= tokens(priorOpen) && requests(nextOpen) >= requests(priorOpen);
+    if (!replaceOpen) {
+      for (const row of nextOpen) replacements.delete(bucketKey(row));
     }
-  }
 
-  // Absence is meaningful only inside a complete Billing window. Never
-  // retract the open half hour, a later segment or rows omitted by CSV.
-  if (range) {
+    // Never infer retractions outside a fully paginated interval or from CSV.
     for (const row of existing) {
       if (row.source !== 'cursor') continue;
-      if (!fullyCovered(row.hour_start)) continue;
+      const start = Date.parse(row.hour_start);
+      if (!(start >= range.sinceMs && (start < openStart || (replaceOpen && start === openStart)))) continue;
       const key = bucketKey(row);
       if (!replacements.has(key)) replacements.set(key, zeroBucket(row));
     }

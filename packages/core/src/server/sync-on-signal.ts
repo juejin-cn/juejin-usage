@@ -89,15 +89,20 @@ export function createSyncRunner(deps: {
   runSync: (reason: string, source?: string) => Promise<SyncResult[]>;
   isBusy: () => boolean;
 } {
-  let inFlight: Promise<SyncResult[]> | null = null;
+  const pending = new Map<string | undefined, Promise<SyncResult[]>>();
+  let tail: Promise<SyncResult[]> | undefined;
   const runSyncAll = deps.syncAllFn ?? syncAll;
 
   const runSync = async (
     reason: string,
     source?: string,
   ): Promise<SyncResult[]> => {
-    if (inFlight) return inFlight;
-    inFlight = (async () => {
+    // Share equivalent work, but never return one channel's results for another.
+    // A full sweep also covers a background notification for a single channel.
+    const shared = pending.get(source) ?? (reason === 'notify.signal' ? pending.get(undefined) : undefined);
+    if (shared) return shared;
+
+    const execute = async () => {
       const logPath = syncLogPath(deps.dataDir);
       const started = Date.now();
       const staggered = shouldStagger(reason, source);
@@ -158,6 +163,7 @@ export function createSyncRunner(deps: {
             deps.dataDir,
             cfg,
             collectWrittenBuckets(results),
+            deps.getConfig,
           ),
         );
         await writeSyncDone(deps.dataDir);
@@ -190,15 +196,20 @@ export function createSyncRunner(deps: {
         });
         throw err;
       }
-    })().finally(() => {
-      inFlight = null;
+    };
+    // A failed round must not prevent the next queued source from running.
+    const round = (tail ? tail.then(execute, execute) : execute()).finally(() => {
+      pending.delete(source);
+      if (tail === round) tail = undefined;
     });
-    return inFlight;
+    pending.set(source, round);
+    tail = round;
+    return round;
   };
 
   return {
     runSync,
-    isBusy: () => inFlight != null,
+    isBusy: () => pending.size > 0,
   };
 }
 

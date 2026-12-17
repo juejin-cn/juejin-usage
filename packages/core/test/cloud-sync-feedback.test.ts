@@ -3,7 +3,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { maybeUploadAfterSync, stopBackfillDrain } from '../src/upload/client.js';
+import { createLocalApiApp } from '../src/server/local-api.js';
+import { BACKFILL_BATCH_LIMIT, BACKFILL_GAP_MS } from '../src/upload/backfill.js';
+import { maybeUploadAfterSync, stopBackfillDrain, uploadToServer } from '../src/upload/client.js';
+import { getUploadSlot, loadUploadStateFile } from '../src/upload/state.js';
 import { appendBuckets } from '../src/queue/index.js';
 import { runSync, BucketStore } from '../src/server/state.js';
 import { createSyncRunner } from '../src/server/sync-on-signal.js';
@@ -61,4 +64,84 @@ test('manual sync preserves local success and exposes skipped/failed/uploaded ou
     stopBackfillDrain(); globalThis.fetch = originalFetch;
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('turning off upload stops the remaining backfill batches', { timeout: 20_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'cloud-cancel-'));
+  t.after(async () => { stopBackfillDrain(dir); await rm(dir, { recursive: true, force: true, maxRetries: 3 }); });
+  const config = configFor(dir);
+  config.juejin.enabled = false;
+  const start = Math.floor(Date.now() / 1_800_000) * 1_800_000;
+  config.statsSince = new Date(start - 60 * 86_400_000).toISOString();
+  const rows = Array.from({ length: BACKFILL_BATCH_LIMIT + 1 }, (_, index) => ({
+    hour_start: new Date(start - (200 + index) * 1_800_000).toISOString(),
+    source: 'codex', model: 'demo', project: '', input_tokens: 7, output_tokens: 0,
+    cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0,
+    total_tokens: 7, conversation_count: 1,
+  }));
+  await appendBuckets(dir, rows);
+  const batches: number[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') {
+      return Response.json({ success: true, data: {
+        ingestMinOccurredAt: config.statsSince,
+        lastUploadAt: batches.length ? new Date().toISOString() : null,
+      } });
+    }
+    const count = JSON.parse(String(init.body)).events.length;
+    batches.push(count);
+    return Response.json({ success: true, data: { accepted_count: count, duplicate_count: 0 } });
+  });
+  const app = createLocalApiApp({ dataDir: dir, getConfig: () => config, bucketStore: new BucketStore() });
+  const setEnabled = async (enabled: boolean) => {
+    const res = await app.request('/functions/tud-config', {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ juejin: { enabled } }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(config.juejin.enabled, enabled);
+  };
+  // Wait for the uploader to persist the batch, not just dispatch the request.
+  const waitForCommit = async (count: number) => {
+    for (let i = 0; i < 200; i++) {
+      const slot = getUploadSlot(await loadUploadStateFile(dir), 'https://example.invalid', config.deviceId);
+      if (Object.keys(slot.buckets).length === count) {
+        assert.equal(slot.backfill?.items.length, rows.length - count);
+        return;
+      }
+      await new Promise(r => setTimeout(r, 25));
+    }
+    assert.fail(`Expected ${count} committed buckets`);
+  };
+  await setEnabled(true);
+  await waitForCommit(BACKFILL_BATCH_LIMIT);
+  assert.deepEqual(batches, [BACKFILL_BATCH_LIMIT]);
+  await setEnabled(false);
+  await new Promise(r => setTimeout(r, BACKFILL_GAP_MS + 500));
+  assert.deepEqual(batches, [BACKFILL_BATCH_LIMIT]);
+  await setEnabled(true);
+  await waitForCommit(rows.length);
+  assert.deepEqual(batches, [BACKFILL_BATCH_LIMIT, 1]);
+});
+
+test('an automatic upload cannot retry a rate-limited batch after logout', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'cloud-logout-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = configFor(dir);
+  let current = config;
+  let posts = 0;
+  await appendBuckets(dir, [{
+    source: 'codex', model: 'demo', project: '', hour_start: new Date().toISOString(),
+    input_tokens: 7, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+    reasoning_output_tokens: 0, total_tokens: 7, conversation_count: 1,
+  }]);
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json({ success: true, data: {} });
+    posts++;
+    current = { ...config, juejin: { ...config.juejin, token: null } };
+    return new Response(null, { status: 429, headers: { 'Retry-After': '0.01' } });
+  });
+  const result = await uploadToServer(dir, config, { getConfig: () => current, skipDrain: true });
+  assert.equal(posts, 1);
+  assert.equal(result, null);
 });

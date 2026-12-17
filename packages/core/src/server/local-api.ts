@@ -27,7 +27,7 @@ import type {
   TudConfigView,
 } from '../types.js';
 import { normalizeSyncSource } from '../sync/index.js';
-import { normalizeApiUrl, uploadToServer } from '../upload/index.js';
+import { normalizeApiUrl, stopBackfillDrain, uploadToServer } from '../upload/index.js';
 import {
   applyCalibrateSelectedDates,
   buildCalibratePreview,
@@ -638,8 +638,9 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
       nextToken !== prevToken ||
       (config.juejin.enabled && !prevEnabled);
 
+    if (remoteChanged || !config.juejin.enabled) stopBackfillDrain(deps.dataDir);
     if (config.juejin.enabled && remoteChanged && nextApiUrl && nextToken) {
-      void uploadToServer(deps.dataDir, config, { fullScan: true }).catch((err) => {
+      void uploadToServer(deps.dataDir, config, { fullScan: true, getConfig: deps.getConfig }).catch((err) => {
         console.warn(
           '换远端后自动补报失败:',
           err instanceof Error ? err.message : err,
@@ -672,6 +673,7 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
       ok({
         ok: result.ok,
         results: result.results,
+        cloudUpload: result.cloudUpload,
         message: 'sync complete',
       }),
     );
@@ -693,7 +695,7 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
           localCollectSince: resolveLocalCollectSince(result.config),
           statsSince: result.config.statsSince,
           sync: result.sync
-            ? { ok: result.sync.ok, results: result.sync.results }
+            ? { ok: result.sync.ok, results: result.sync.results, cloudUpload: result.sync.cloudUpload }
             : null,
           message: result.expanded
             ? 'local range expanded and synced'

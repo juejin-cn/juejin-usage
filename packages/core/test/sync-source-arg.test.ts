@@ -140,3 +140,13 @@ test('tud-trigger-sync normalizes single-source aliases and keeps result fields'
   // no-op apart from a healthy sync.
   assert.deepEqual(envelope.data?.results, runnerResults);
 });
+
+test('manual HTTP sync forwards the upload outcome even when the runner stores it on the array', async () => {
+  for (const status of ['uploaded', 'failed', 'pending', 'skipped'] as const) {
+    const { app, runnerResults } = appWithRunnerSpy();
+    Object.defineProperty(runnerResults, 'cloudUpload', { value: { status } });
+    const res = await postTriggerSync(app);
+    const body = await res.json() as { data: { cloudUpload: { status: string } } };
+    assert.deepEqual(body.data.cloudUpload, { status });
+  }
+});

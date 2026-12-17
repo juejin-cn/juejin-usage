@@ -355,7 +355,7 @@ export async function runSync(
   const config = deps.getConfig();
   const results = await syncAll(deps.dataDir, config, source);
   await applySyncResults(deps, results);
-  const cloudUpload = await maybeUploadAfterSync(deps.dataDir, config, collectWrittenBuckets(results));
+  const cloudUpload = await maybeUploadAfterSync(deps.dataDir, config, collectWrittenBuckets(results), deps.getConfig);
   if (deps.onSync) await deps.onSync(source);
   return { ok: true, results, cloudUpload };
 }
@@ -410,7 +410,7 @@ export async function ensureLocalCollectRange(
 
   if (collectCovered) {
     if (statsNeedsExpand) {
-      await maybeUploadAfterSync(deps.dataDir, config);
+      await maybeUploadAfterSync(deps.dataDir, config, undefined, deps.getConfig);
     }
     return { expanded: false, config, sync: null };
   }

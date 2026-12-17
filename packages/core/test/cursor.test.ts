@@ -493,3 +493,83 @@ test('a partial CSV export cannot retract other Cursor history in the same month
   await f.sync();
   assert.deepEqual((await f.read()).find(row => row.hour_start === later.hour_start), later);
 });
+
+test('Cursor uses the new account on the first fetch after switching profiles', async t => {
+  const f = await cursorFixture(t, '2026-12-01T00:00:00Z');
+  const accounts: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_input: unknown, init?: RequestInit) => {
+    const cookie = new Headers(init?.headers).get('cookie') ?? '';
+    accounts.push(cookie.includes('user_other') ? 'B' : 'A');
+    return Response.json({ data: [], pagination: { hasMore: false } });
+  });
+  await f.sync();
+  const other = join(f.dir, 'other');
+  mkdirSync(other);
+  process.env.CURSOR_STATE_DB_PATH = writeCursorStateDbWithToken(other, 'auth0|user_other');
+  await f.sync();
+  assert.deepEqual(accounts, ['A', 'B']);
+});
+
+test('unreadable Cursor token meters cannot retract history or advance the watermark', async t => {
+  const f = await cursorFixture(t, '2026-12-01T00:00:00Z');
+  const item = usageAt('2026-12-15T11:05:00Z', 100);
+  f.data.push(item);
+  await f.sync();
+  const before = await f.read();
+  const cursors = { cursor: { billingSyncedThrough: '2026-12-15T11:00:00.000Z' } };
+  const prior = cursors.cursor.billingSyncedThrough;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    data: [usageAt('2026-12-15T11:35:00Z', 20), { ...item, usage: { 'future-tokens': '100' } }],
+    pagination: { hasMore: false },
+  }));
+  const { result } = await parseCursorIncremental(cursors, '2026-12-01T00:00:00Z');
+  assert.equal(result.skipped, true);
+  assert.equal(cursors.cursor.billingSyncedThrough, prior);
+  assert.equal((await f.sync()).bucketsWritten, 0);
+  assert.deepEqual(await f.read(), before);
+});
+
+test('a model correction in the open Cursor interval replaces the old attribution once', async t => {
+  const f = await cursorFixture(t, '2026-12-01T00:00:00Z');
+  const row = usageAt('2026-12-15T12:05:00Z', 100);
+  f.data.push({ ...row, displayExtras: { model: '' } });
+  await f.sync();
+  f.data[0] = row;
+  await f.sync();
+  const rows = await f.read();
+  assert.equal(rows.reduce((n, b) => n + b.total_tokens, 0), 100);
+  assert.equal(rows.find(b => b.model === row.displayExtras.model)?.total_tokens, 100);
+  assert.equal((await f.sync()).bucketsWritten, 0);
+});
+
+test('Cursor filters individual events at a partial collect floor and reloads the first bucket', async t => {
+  const f = await cursorFixture(t, '2026-12-15T10:17:00Z');
+  f.data.push(usageAt('2026-12-15T10:04:00Z', 500), usageAt('2026-12-15T10:25:00Z', 100),
+    usageAt('2026-12-15T10:31:00Z', 50));
+  await f.sync();
+  assert.deepEqual((await f.read()).map(b => b.total_tokens).sort((a, b) => a - b), [50, 100]);
+  assert.equal((await f.sync()).bucketsWritten, 0);
+});
+
+test('a lagging Cursor model correction never combines two versions of the same request', async t => {
+  const f = await cursorFixture(t, '2026-12-01T00:00:00Z');
+  const time = '2026-12-15T12:05:00Z';
+  const original = usageAt(time, 100);
+  f.data.push({ ...original, displayExtras: { model: 'old' } });
+  await f.sync();
+  f.data[0] = usageAt(time, 30);
+  await f.sync();
+  assert.equal((await f.read()).reduce((sum, row) => sum + row.total_tokens, 0), 100);
+  f.data[0] = original;
+  f.data.push(usageAt('2026-12-15T12:10:00Z', 20));
+  await f.sync();
+  assert.equal((await f.read()).reduce((sum, row) => sum + row.total_tokens, 0), 120);
+});
+
+test('a non-usage product does not block valid Cursor records', async t => {
+  const f = await cursorFixture(t, '2026-12-01T00:00:00Z');
+  f.data.push({ ...SAMPLE_BILLING_ITEM, product: 'other' }, usageAt('2026-12-15T11:05:00Z', 100));
+  const result = await f.sync();
+  assert.equal(result.eventsParsed, 1);
+  assert.equal((await f.read())[0]?.total_tokens, 100);
+});
