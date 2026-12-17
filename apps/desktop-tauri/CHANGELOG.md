@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- 5c8d784: 项目分布支持点击锁定筛选：工具/模型分布随选中项目联动，hover 浮层加宽以完整展示长模型名。
 - Updated dependencies [f6475e3]
 - Updated dependencies [13d4fb5]
 - Updated dependencies [0bf17a1]

@@ -16,7 +16,7 @@
 - Updated dependencies [daa2ac8]
 - Updated dependencies [9e98088]
   - @juejin-opensource/jusage-core@1.3.1
-  - @juejin-opensource/jusage-dashboard@1.4.0
+  - @juejin-opensource/jusage-dashboard@1.3.1
 
 ## 1.3.0
 
