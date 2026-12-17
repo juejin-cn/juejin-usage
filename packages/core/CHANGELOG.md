@@ -1,5 +1,20 @@
 # @juejin-opensource/jusage-core
 
+## 1.3.1
+
+### Patch Changes
+
+- f6475e3: 关闭云同步后停止后续自动上报，重新开启后可继续补报。修复 Cursor 切换账号后仍读取旧账号、异常账单误清用量、模型更正后重复统计及起始半小时漏计的问题。不同来源的同步请求会依次执行，面板可显示本次云端上报结果。
+- 13d4fb5: opencode / mimo / deveco 只在数据源完整可读时清理已消失的消息快照；数据源缺失、读失败或本轮看不到任何消息时保留原快照。加载游标时清理崩溃/升级遗留的 `cursors*.tmp` 临时文件。已采集用量的去重结果保持不变。
+- 0bf17a1: Detect Antigravity native token counters by record fields (not only `transcript_full.jsonl`), fall back to character estimates when a full export lacks counters, and normalize tiered / placeholder model names.
+- e2c9694: 统计 Orca 启动的 Antigravity、Codex 与 Claude 会话用量，避免会话写到 Orca 数据目录后漏采。
+- a4e2d73: 同步 models.dev 最新价格：新增 MiniMax M4 Highspeed、GPT-6.1 Terra / GPT-6.3 Astra / GPT-6 Luna healthcare 与 Doubao Seed 2.2 Turbo，并将 Doubao Seed Evolving 价格下调约一半。
+- 662ea13: 按渠道压缩本地 `queue/` 月文件：超过 8 MB 的月文件会在追加时和每轮同步结束后折叠成「每个时段/来源/模型/项目一条」，读取结果不变（原本就按最后一条去重）。修复长时间使用后单月文件涨到 GB 级、每次刷新都要全量解析导致面板长时间无数据的问题。
+- 618aa95: 统计 T3 Code 内嵌 Antigravity 的本地 token 用量，会话记录不再只出现在官方 `~/.gemini` 目录时漏采。
+- daa2ac8: - 修复 Cursor 重复同步时半小时内的用量减少、长时间回填跳过历史记录，以及分段查询误清其他时段用量的问题。已撤销记录的费用也会清零。
+  - 桌面端负责采集时，CLI 只读显示已有数据，不再重复同步、上报或改写桌面端配置。
+  - 修复 CLI 和桌面面板在 Token 总量不变时仍显示旧项目、模型、时段或费用的问题。
+
 ## 1.3.0
 
 ### Minor Changes
