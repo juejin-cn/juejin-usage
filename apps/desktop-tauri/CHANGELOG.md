@@ -1,5 +1,19 @@
 # @juejin-opensource/jusage-desktop-tauri
 
+## 1.3.1
+
+### Patch Changes
+
+- Updated dependencies [f6475e3]
+- Updated dependencies [13d4fb5]
+- Updated dependencies [0bf17a1]
+- Updated dependencies [e2c9694]
+- Updated dependencies [a4e2d73]
+- Updated dependencies [662ea13]
+- Updated dependencies [618aa95]
+- Updated dependencies [daa2ac8]
+  - @juejin-opensource/jusage-core@1.3.1
+
 ## 1.3.0
 
 ### Minor Changes

@@ -1,5 +1,27 @@
 # @juejin-opensource/jusage
 
+## 1.4.0
+
+### Minor Changes
+
+- 5c8d784: 项目分布支持点击锁定筛选：工具/模型分布随选中项目联动，hover 浮层加宽以完整展示长模型名。
+
+### Patch Changes
+
+- bac7080: Desktop 与 CLI 面板在同时显示美元和人民币时，工具分布等费用明细改为上下两行，不再挤占占比列。
+- daa2ac8: - 修复 Cursor 重复同步时半小时内的用量减少、长时间回填跳过历史记录，以及分段查询误清其他时段用量的问题。已撤销记录的费用也会清零。
+  - 桌面端负责采集时，CLI 只读显示已有数据，不再重复同步、上报或改写桌面端配置。
+  - 修复 CLI 和桌面面板在 Token 总量不变时仍显示旧项目、模型、时段或费用的问题。
+- Updated dependencies [f6475e3]
+- Updated dependencies [13d4fb5]
+- Updated dependencies [0bf17a1]
+- Updated dependencies [e2c9694]
+- Updated dependencies [a4e2d73]
+- Updated dependencies [662ea13]
+- Updated dependencies [618aa95]
+- Updated dependencies [daa2ac8]
+  - @juejin-opensource/jusage-core@1.3.1
+
 ## 1.3.0
 
 ### Patch Changes
