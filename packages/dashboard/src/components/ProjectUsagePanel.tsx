@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleQuestion } from '@gravity-ui/icons';
-import { Button, Card, Modal, Switch, Tooltip } from '@heroui/react';
+import { CircleQuestion, Xmark } from '@gravity-ui/icons';
+import { Button, Card, Chip, Modal, Switch, Tooltip } from '@heroui/react';
 import { CHART_TOOLTIP_SURFACE_CLASSNAME } from '@/components/ChartPrimitives';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import {
@@ -56,9 +56,13 @@ function isUnknownProject(row: DashboardProjectUsageRow): boolean {
 export function ProjectUsagePanel({
   rows,
   className,
+  selectedProject = null,
+  onSelectProject,
 }: {
   rows: DashboardProjectUsageRow[];
   className?: string;
+  selectedProject?: string | null;
+  onSelectProject?: (project: string | null) => void;
 }) {
   useCurrency();
   const headingId = useId();
@@ -100,6 +104,13 @@ export function ProjectUsagePanel({
     ? chart.rows.slice(0, MAX_VISIBLE_PROJECT_FOLDERS)
     : chart.rows;
 
+  const selectedProjectLabel = useMemo(() => {
+    if (!selectedProject) return null;
+    const index = viewRows.findIndex((row) => row.project === selectedProject);
+    if (index < 0) return null;
+    return getDisplayProjectLabel(viewRows[index]!, index, hideNames);
+  }, [hideNames, selectedProject, viewRows]);
+
   return (
     <Card className={cn('min-w-0 gap-2 overflow-hidden rounded-2xl', className)}>
       <Card.Header className="flex-row flex-nowrap items-center justify-between gap-3 pb-0">
@@ -109,7 +120,23 @@ export function ProjectUsagePanel({
             <ProjectHelpTooltip />
           </Card.Title>
         </div>
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex min-w-0 shrink-0 items-center gap-3">
+          {selectedProjectLabel ? (
+            <Chip className="max-w-44 gap-1.5" size="sm" variant="soft">
+              <Chip.Label className="truncate">
+                当前项目：{selectedProjectLabel}
+              </Chip.Label>
+              <Button
+                aria-label="清除项目筛选"
+                className="h-5 min-w-0 gap-0 px-1"
+                size="sm"
+                variant="ghost"
+                onPress={() => onSelectProject?.(null)}
+              >
+                <Xmark className="size-3.5" />
+              </Button>
+            </Chip>
+          ) : null}
           {hasUnknown ? (
             <Switch
               className="shrink-0"
@@ -158,7 +185,9 @@ export function ProjectUsagePanel({
               disableHover={isAllOpen}
               hideNames={hideNames}
               rows={visibleRows}
+              selectedProject={selectedProject}
               series={chart.series}
+              onSelectProject={onSelectProject}
             />
             {hasMoreRows ? (
               <Button
@@ -194,7 +223,9 @@ export function ProjectUsagePanel({
                     hideNames={hideNames}
                     portalContainerRef={modalPortalRef}
                     rows={chart.rows}
+                    selectedProject={selectedProject}
                     series={chart.series}
+                    onSelectProject={onSelectProject}
                   />
                 </Modal.Body>
               </Modal.Dialog>
@@ -219,6 +250,8 @@ function ProjectFolderGrid({
   compact = false,
   disableHover = false,
   hideNames = false,
+  selectedProject = null,
+  onSelectProject,
   portalContainerRef,
 }: {
   rows: ProjectModelStackedChartRow[];
@@ -226,9 +259,12 @@ function ProjectFolderGrid({
   compact?: boolean;
   disableHover?: boolean;
   hideNames?: boolean;
+  selectedProject?: string | null;
+  onSelectProject?: (project: string | null) => void;
   portalContainerRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   const [hovered, setHovered] = useState<HoveredFolder | null>(null);
+  const selectable = typeof onSelectProject === 'function';
 
   useEffect(() => {
     if (disableHover) setHovered(null);
@@ -240,6 +276,11 @@ function ProjectFolderGrid({
     window.addEventListener('scroll', clear, { capture: true, passive: true });
     return () => window.removeEventListener('scroll', clear, { capture: true });
   }, [hovered]);
+
+  const toggleProject = (project: string) => {
+    if (!onSelectProject) return;
+    onSelectProject(selectedProject === project ? null : project);
+  };
 
   return (
     <>
@@ -253,6 +294,7 @@ function ProjectFolderGrid({
       >
         {rows.map((row, index) => {
           const displayLabel = getDisplayProjectLabel(row, index, hideNames);
+          const isSelected = selectedProject === row.project;
           const activeSegments = series.flatMap((item) => {
             const segment = row.segments[item.key];
             if (!segment || segment.tokens <= 0) return [];
@@ -262,7 +304,23 @@ function ProjectFolderGrid({
           return (
             <div
               key={row.project}
-              className="group relative flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-transparent bg-surface-secondary/50 px-2.5 py-2 text-left transition-colors hover:border-border/70 hover:bg-surface-secondary"
+              aria-pressed={selectable ? isSelected : undefined}
+              className={cn(
+                'group relative flex min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border bg-surface-secondary/50 px-2.5 py-2 text-left transition-colors hover:bg-surface-secondary',
+                isSelected
+                  ? 'border-accent ring-1 ring-accent/30'
+                  : 'border-transparent hover:border-border/70',
+              )}
+              role={selectable ? 'button' : undefined}
+              tabIndex={selectable ? 0 : undefined}
+              onClick={() => toggleProject(row.project)}
+              onKeyDown={(event) => {
+                if (!selectable) return;
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  toggleProject(row.project);
+                }
+              }}
               onMouseEnter={(event) => {
                 if (disableHover) return;
                 const rect = event.currentTarget.getBoundingClientRect();
@@ -348,9 +406,13 @@ function ProjectFolderTooltip({
   series: ProjectModelChartSeries[];
 }) {
   const { row, displayLabel, x, y } = hovered;
+  const halfWidth = 208;
   const clampedX = Math.max(
-    180,
-    Math.min(x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 180),
+    halfWidth,
+    Math.min(
+      x,
+      (typeof window !== 'undefined' ? window.innerWidth : 1200) - halfWidth,
+    ),
   );
   const flipBelow = y < 320;
 
@@ -397,7 +459,7 @@ function ProjectFolderTooltip({
   return createPortal(
     <div
       aria-live="polite"
-      className="usage-heatmap-tooltip pointer-events-none fixed z-9999 w-80 max-w-[calc(100vw-32px)]"
+      className="usage-heatmap-tooltip pointer-events-none fixed z-9999 w-[26rem] max-w-[calc(100vw-32px)]"
       data-side={flipBelow ? 'bottom' : 'top'}
       role="status"
       style={{
@@ -445,6 +507,7 @@ function ProjectFolderTooltip({
               rows={tableRows}
               total={row.tokens}
               hasShares={row.tokens > 0}
+              wrapLabels
             />
           </>
         )}

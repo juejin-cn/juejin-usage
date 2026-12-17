@@ -30,6 +30,7 @@ import { sourceLabel } from '@/lib/tokens';
 import {
   buildVisibleMetricTrends,
   buildToolModelDistributions,
+  buildToolRowsFromProject,
   filterHeatmapDaysBySources,
   filterModelRowsBySources,
   filterProjectRowsBySources,
@@ -107,6 +108,7 @@ export function DashboardPage({
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
+  const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const { publishSnapshot } = useShareSnapshot();
   const dataRange = useDeferredDashboardRange(range);
   const requestedDays = DASHBOARD_RANGE_DAYS[dataRange];
@@ -153,8 +155,13 @@ export function DashboardPage({
   const handleRangeChange = (next: DashboardRange) => {
     if (next === range) return;
     setSelectedDate(null);
+    setSelectedProject(null);
     setRange(next);
   };
+
+  const handleSelectProject = useCallback((project: string | null) => {
+    setSelectedProject(project);
+  }, []);
 
   const visibleToolRows = useMemo(
     () => {
@@ -163,10 +170,6 @@ export function DashboardPage({
       return view.toolModelUsage.filter((row) => selected.has(row.source));
     },
     [selectedTools, view.toolModelUsage],
-  );
-  const visibleDistributions = useMemo(
-    () => buildToolModelDistributions(visibleToolRows),
-    [visibleToolRows],
   );
   const visibleTrendRows = useMemo(
     () =>
@@ -206,6 +209,33 @@ export function DashboardPage({
     () => filterProjectRowsBySources(view.projectModelUsage, selectedTools),
     [selectedTools, view.projectModelUsage],
   );
+
+  useEffect(() => {
+    if (!selectedProject) return;
+    const stillVisible = visibleProjectRows.some(
+      (row) => row.project === selectedProject,
+    );
+    if (!stillVisible) setSelectedProject(null);
+  }, [selectedProject, visibleProjectRows]);
+
+  const selectedProjectRow = useMemo(
+    () =>
+      selectedProject
+        ? visibleProjectRows.find((row) => row.project === selectedProject) ??
+          null
+        : null,
+    [selectedProject, visibleProjectRows],
+  );
+
+  const visibleDistributions = useMemo(() => {
+    if (selectedProjectRow) {
+      return buildToolModelDistributions(
+        buildToolRowsFromProject(selectedProjectRow),
+      );
+    }
+    return buildToolModelDistributions(visibleToolRows);
+  }, [selectedProjectRow, visibleToolRows]);
+
   const visibleSummary = useMemo(
     () =>
       summarizeTrendRows({
@@ -415,6 +445,8 @@ export function DashboardPage({
               <MemoProjectUsagePanel
                 className="md:col-span-2"
                 rows={projectStage}
+                selectedProject={selectedProject}
+                onSelectProject={handleSelectProject}
               />
             )}
             {/* 终端分布：暂无真实 API，先隐藏 mock 占位

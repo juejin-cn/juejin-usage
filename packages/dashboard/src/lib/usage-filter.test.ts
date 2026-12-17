@@ -10,6 +10,7 @@ import type {
 import {
   buildVisibleMetricTrends,
   buildToolModelDistributions,
+  buildToolRowsFromProject,
   filterHeatmapDaysBySources,
   filterModelRowsBySources,
   filterProjectRowsBySources,
@@ -339,6 +340,53 @@ describe('filterProjectRowsBySources', () => {
     assert.equal(result[0]?.tokens, 300);
     assert.equal(result[0]?.models.length, 1);
     assert.equal(result[0]?.models[0]?.source, 'claude');
+  });
+});
+
+describe('buildToolRowsFromProject', () => {
+  it('returns empty when project has no models', () => {
+    assert.deepEqual(buildToolRowsFromProject(null), []);
+    assert.deepEqual(buildToolRowsFromProject({ models: [] }), []);
+  });
+
+  it('aggregates models by source for tool/model distributions', () => {
+    const toolRows = buildToolRowsFromProject({
+      models: [
+        {
+          model: 'gpt-4',
+          source: 'cursor',
+          tokens: 700,
+          costUsd: 0.007,
+          pct: 70,
+        },
+        {
+          model: 'sonnet',
+          source: 'claude',
+          tokens: 200,
+          costUsd: 0.002,
+          pct: 20,
+        },
+        {
+          model: 'haiku',
+          source: 'claude',
+          tokens: 100,
+          costUsd: 0.001,
+          pct: 10,
+        },
+      ],
+    });
+
+    assert.equal(toolRows.length, 2);
+    assert.equal(toolRows[0]?.source, 'cursor');
+    assert.equal(toolRows[0]?.tokens, 700);
+    assert.equal(toolRows[1]?.source, 'claude');
+    assert.equal(toolRows[1]?.tokens, 300);
+    assert.equal(toolRows[1]?.models.length, 2);
+
+    const { tools, models } = buildToolModelDistributions(toolRows);
+    assert.equal(tools.reduce((sum, row) => sum + row.tokens, 0), 1000);
+    assert.equal(models.reduce((sum, row) => sum + row.tokens, 0), 1000);
+    assert.equal(models.length, 3);
   });
 });
 
