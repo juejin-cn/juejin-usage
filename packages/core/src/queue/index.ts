@@ -130,8 +130,80 @@ export async function appendBuckets(
     await mkdir(queueDir(dataDir), { recursive: true });
     const lines = rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
     await appendFile(file, lines, 'utf8');
+    // The queue is append-only, so a busy half-hour keeps rewriting itself into
+    // new lines. Fold the month back to one line per bucket once it gets big.
+    await compactQueueMonth(dataDir, month).catch(() => null);
   }
   await updateManifest(dataDir, Array.from(byMonth.keys()), byMonth);
+}
+
+/** Month files below this size are not worth a rewrite pass. */
+const QUEUE_COMPACT_MIN_BYTES = 8 * 1024 * 1024;
+
+export interface QueueMonthCompaction {
+  month: string;
+  beforeBytes: number;
+  afterBytes: number;
+  beforeRows: number;
+  afterRows: number;
+}
+
+/**
+ * Collapse a month file to one line per bucket (the last line wins), which is
+ * exactly what `loadBucketsForRange` already resolves it to. Rewriting is
+ * lossless — every reader and the uploader only ever see the newest row for a
+ * bucket key — but it keeps month files from growing with every sync round.
+ * Returns `null` when the file is missing, small enough, or already compact.
+ */
+export async function compactQueueMonth(
+  dataDir: string,
+  month: string,
+  minBytes = QUEUE_COMPACT_MIN_BYTES,
+): Promise<QueueMonthCompaction | null> {
+  const file = join(queueDir(dataDir), `${month}.jsonl`);
+  let beforeBytes: number;
+  try {
+    beforeBytes = (await stat(file)).size;
+  } catch {
+    return null;
+  }
+  if (beforeBytes < minBytes) return null;
+
+  const latest = new Map<string, QueueBucket>();
+  let beforeRows = 0;
+  await visitJsonlFile(file, (row) => {
+    beforeRows += 1;
+    // Re-setting keeps the key's original insertion position and swaps in the
+    // newest value, so the rewritten order still resolves last-wins.
+    latest.set(bucketKey(row), row);
+  });
+  if (latest.size === beforeRows) return null;
+
+  const payload = Array.from(latest.values()).map((row) => JSON.stringify(row)).join('\n') + '\n';
+  await writeFileAtomic(file, payload);
+  return {
+    month,
+    beforeBytes,
+    afterBytes: Buffer.byteLength(payload),
+    beforeRows,
+    afterRows: latest.size,
+  };
+}
+
+/**
+ * Sweep every oversized month once per sync round. Catches files left bloated
+ * by earlier versions, which no longer receive appends (old months).
+ */
+export async function compactQueueMonths(
+  dataDir: string,
+  minBytes = QUEUE_COMPACT_MIN_BYTES,
+): Promise<QueueMonthCompaction[]> {
+  const compacted: QueueMonthCompaction[] = [];
+  for (const month of await listQueueMonths(dataDir)) {
+    const result = await compactQueueMonth(dataDir, month, minBytes).catch(() => null);
+    if (result) compacted.push(result);
+  }
+  return compacted;
 }
 
 /** Full rebuild — used after clear or when manifest is missing/corrupt. */
