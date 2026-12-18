@@ -33,6 +33,8 @@
   ·
   <a href="#-用户隐私协议">用户隐私协议</a>
   ·
+  <a href="#-合作伙伴">合作伙伴</a>
+  ·
   <a href="https://juejin.cn">稀土掘金</a>
 </p>
 
@@ -191,3 +193,21 @@ pnpm install
 - [vibe-usage](https://github.com/vibe-cafe/vibe-usage): Token 使用量统计工具（CLI）
 - [OpenUsage](https://github.com/robinebers/openusage): The Only AI Usage Tracker That's Truly Yours
 - [models.dev](https://models.dev): 模型 Token 计价数据源，内置计价表由此增量同步
+
+## 🧩 合作伙伴
+
+<table>
+<thead>
+<tr><th align="center" width="200">客户端</th><th align="left">简介</th></tr>
+</thead>
+<tbody>
+<tr>
+<td align="center" valign="middle"><a href="https://routerone.ai/zh/agents/?utm_source=github.com&utm_medium=readme&utm_campaign=aiusage"><img src="./assets/partners/router-agents.svg" width="24" height="24" alt="Router Agents" align="absmiddle">&nbsp;Router&nbsp;Agents</a></td>
+<td valign="middle">All Agents In One Platform，把常用 Coding Agent 放进同一个桌面工作台，看任务进展、审阅改动，支持直接使用全球主流模型。</td>
+</tr>
+<tr>
+<td align="center" valign="middle"><a href="https://withnomi.app/zh/?utm_source=github.com&utm_medium=readme&utm_campaign=aiusage"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/partners/nomi-light.svg"><img src="./assets/partners/nomi.svg" width="24" height="24" alt="Nomi" align="absmiddle"></picture>&nbsp;Nomi·诺米</a></td>
+<td valign="middle">本地优先的 Agent 工作台，Claude Code / Codex / Gemini CLI 同板并行，蜂群跑在隔离 worktree</td>
+</tr>
+</tbody>
+</table>
