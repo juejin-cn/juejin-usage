@@ -113,12 +113,17 @@ test('deepseek-flash resolves the current official V4.1 Flash price', () => {
   assert.equal(p.cache_read, 0.003);
 });
 
-test('deepseek-v4.1-flash-1017 resolves the official Flash price instead of the generic DeepSeek price', () => {
-  for (const model of ['deepseek-v4.1-flash-1017', 'deepseek/deepseek-v4.1-flash-1017']) {
+test('deepseek-v4.1-flash-1017 and 1214 resolve the official Flash price instead of the generic DeepSeek price', () => {
+  for (const model of [
+    'deepseek-v4.1-flash-1017',
+    'deepseek/deepseek-v4.1-flash-1017',
+    'deepseek-v4.1-flash-1214',
+    'deepseek/deepseek-v4.1-flash-1214',
+  ]) {
     const p = getModelPricing(model);
-    assert.equal(p.input, 0.15);
-    assert.equal(p.output, 0.6);
-    assert.equal(p.cache_read, 0.003);
+    assert.equal(p.input, 0.15, model);
+    assert.equal(p.output, 0.6, model);
+    assert.equal(p.cache_read, 0.003, model);
   }
 });
 
@@ -394,6 +399,44 @@ test('December 17 sync adds new official models and follows the Doubao Seed Evol
   assert.equal(evolving.input, 0.44765);
   assert.equal(evolving.output, 2.23823);
   assert.equal(evolving.cache_read, 0.02238);
+});
+
+test('December 18 sync adds Mistral 5 and latest model aliases resolve their tiers', () => {
+  const nano = getModelPricing('mistral/mistral-5-nano');
+  assert.equal(nano.input, 0.105);
+  assert.equal(nano.output, 0.3);
+  assert.equal(nano.cache_read, 0.0125);
+
+  const flash = getModelPricing('mistral/mistral-5-flash');
+  assert.equal(flash.input, 0.21);
+  assert.equal(flash.output, 0.6);
+  assert.equal(flash.cache_read, 0.025);
+
+  const astra = getModelPricing('gpt-6.3-astra-xhigh-fast', { source: 'codex' });
+  assert.equal(astra.input, 8);
+  assert.equal(astra.output, 40);
+  assert.equal(astra.cache_read, 0.4);
+  assert.equal(astra.cache_write, 10);
+
+  const minimax = getModelPricing('minimax-m4-high');
+  assert.equal(minimax.input, 0.7491);
+  assert.equal(minimax.output, 2.9963);
+
+  const qwen = getModelPricing('qwen4-max-high');
+  assert.equal(qwen.input, 1.497163);
+  assert.equal(qwen.output, 4.491489);
+
+  const glm = getModelPricing('glm-5.4-high');
+  assert.equal(glm.input, 1.4);
+  assert.equal(glm.output, 4.4);
+
+  const kimi = getModelPricing('kimi-k3.1-pro-high');
+  assert.equal(kimi.input, 1.9437);
+  assert.equal(kimi.output, 10.1671);
+
+  const fable = getModelPricing('claude-fable-5-2-thinking', { source: 'cursor' });
+  assert.equal(fable.input, 8);
+  assert.equal(fable.output, 40);
 });
 
 test('free 0.00 entries are the known-free set, and cost computes as zero', () => {
