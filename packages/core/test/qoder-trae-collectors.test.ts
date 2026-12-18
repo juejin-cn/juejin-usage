@@ -11,6 +11,7 @@ import {
   parseClaudeIncremental,
 } from '../src/parsers/claude.js';
 import { parseQoderIncremental } from '../src/parsers/qoder.js';
+import { syncTrae } from '../src/sync/index.js';
 import { parseTraeIncremental } from '../src/parsers/trae.js';
 import {
   decryptTraeDatabase,
@@ -330,6 +331,11 @@ test('parseTraeIncremental skips when encrypted DB exists but key missing', asyn
     });
     assert.equal(result.skipped, true);
     assert.ok(result.error?.includes('trae-cn-ide'));
+    const sync = await syncTrae(dataDir, {
+      deviceId: 'test', dataDir, hostname: 'test', statsSince: '2020-01-01T00:00:00.000Z',
+      juejin: { enabled: false, apiUrl: '', authMode: 'device', token: null },
+    });
+    assert.equal(sync.traeCnIssue, 'missing-key');
   } finally {
     restoreEnv();
   }
@@ -352,4 +358,53 @@ test('verifyTraeSqlcipherKey accepts round-trip encrypted page', async () => {
   await decryptTraeDatabase(encPath, key, outPath);
   const header = readFileSync(outPath).subarray(0, 16);
   assert.equal(header.toString('utf8'), 'SQLite format 3\0');
+});
+
+test('a working Trae IDE database does not hide a missing Trae CN key', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'trae-partial-'));
+  const restore = pinHomeEnv(home);
+  const previous = process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+  try {
+    const folder = join(appSupportDir(home, 'Trae CN'), 'ModularData', 'ai-agent');
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'database.db'), Buffer.alloc(PAGE_SIZE));
+    const plain = join(home, 'plain.db');
+    const db = new DatabaseSync(plain);
+    db.exec('CREATE TABLE chat_turn (id TEXT PRIMARY KEY, context TEXT, created_at TEXT, project_path TEXT)');
+    db.close();
+    process.env.TRAE_DECRYPTED_DB_TRAE_IDE = plain;
+    const { result } = await parseTraeIncremental({}, '2020-01-01T00:00:00.000Z', { dataDir: home });
+    assert.equal(result.filesProcessed, 1);
+    assert.equal(result.skipped, undefined);
+    assert.equal(result.traeCnIssue, 'missing-key');
+  } finally {
+    if (previous == null) delete process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+    else process.env.TRAE_DECRYPTED_DB_TRAE_IDE = previous;
+    restore();
+  }
+});
+
+test('an unreadable Trae CN schema is distinct from a valid empty table', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'trae-schema-'));
+  const restore = pinHomeEnv(home);
+  const previous = process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE;
+  try {
+    const plain = join(home, 'plain.db');
+    process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE = plain;
+    const db = new DatabaseSync(plain);
+    db.exec('CREATE TABLE unrelated (id TEXT PRIMARY KEY)');
+    db.close();
+    const parse = () => parseTraeIncremental({}, '2020-01-01T00:00:00.000Z', { dataDir: home });
+    assert.equal((await parse()).result.traeCnIssue, 'read-failed');
+    const fresh = new DatabaseSync(plain);
+    fresh.exec('CREATE TABLE chat_turn (id TEXT PRIMARY KEY, context TEXT, created_at TEXT)');
+    fresh.close();
+    const { result } = await parse();
+    assert.equal(result.traeCnIssue, undefined);
+    assert.equal(result.filesProcessed, 1);
+  } finally {
+    if (previous == null) delete process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE;
+    else process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE = previous;
+    restore();
+  }
 });

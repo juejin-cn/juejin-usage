@@ -106,7 +106,7 @@ function parseTurnsFromPlainDb(
      FROM chat_turn WHERE context IS NOT NULL AND length(context) > 2`,
   ];
 
-  let rows: Record<string, unknown>[] = [];
+  let rows: Record<string, unknown>[] | undefined;
   for (const sql of sqlVariants) {
     try {
       rows = readSqliteWithSnapshot(dbPath, (snap) => queryDbJson(snap, sql));
@@ -115,10 +115,8 @@ function parseTurnsFromPlainDb(
       // try next shape
     }
   }
-  if (rows.length === 0) {
-    // Last resort: no timestamp column — cannot bucket reliably.
-    return 0;
-  }
+  // An empty table is a successful read. Failure of every query is not.
+  if (!rows) throw new Error('Cannot read Trae chat_turn table');
 
   let eventsParsed = 0;
   for (const row of rows) {
@@ -173,6 +171,7 @@ export interface ParseTraeResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
+  traeCnIssue?: 'missing-key' | 'read-failed';
   skipped?: boolean;
   error?: string;
 }
@@ -200,6 +199,7 @@ export async function parseTraeIncremental(
 
   let eventsParsed = 0;
   let filesProcessed = 0;
+  let traeCnIssue: ParseTraeResult['traeCnIssue'];
   const missingKeys: string[] = [];
   const errors: string[] = [];
 
@@ -208,46 +208,30 @@ export async function parseTraeIncremental(
     const envPath = envDecryptedDbPath(entry.collector);
     const encryptedExists = existsSync(entry.dbPath);
 
-    if (envPath && existsSync(envPath)) {
-      eventsParsed += parseTurnsFromPlainDb(
-        envPath,
-        entry.collector,
-        sinceMs,
-        seenHashes,
-        bucketState,
-      );
-      filesProcessed += 1;
-      continue;
-    }
-
-    if (!encryptedExists) continue;
-
-    const keyPath = traeSqlcipherKeyPath(dataDir, entry.collector);
-    const key = loadTraeSqlcipherKeyFile(keyPath);
-    if (!key) {
-      missingKeys.push(entry.collector);
-      continue;
-    }
-    if (!verifyTraeSqlcipherKey(entry.dbPath, key)) {
-      errors.push(`${entry.collector}: SQLCipher key failed verification`);
-      continue;
-    }
-
     let decryptedPath: string | null = null;
     try {
-      decryptedPath = await decryptTraeDatabaseToTemp(entry.dbPath, key);
+      let plainPath = envPath;
+      if (!plainPath || !existsSync(plainPath)) {
+        if (!encryptedExists) continue;
+        const key = loadTraeSqlcipherKeyFile(traeSqlcipherKeyPath(dataDir, entry.collector));
+        if (!key) {
+          missingKeys.push(entry.collector);
+          if (entry.collector === TRAE_COLLECTOR_CN_IDE) traeCnIssue = 'missing-key';
+          continue;
+        }
+        if (!verifyTraeSqlcipherKey(entry.dbPath, key)) {
+          throw new Error('SQLCipher key failed verification');
+        }
+        decryptedPath = await decryptTraeDatabaseToTemp(entry.dbPath, key);
+        plainPath = decryptedPath;
+      }
       eventsParsed += parseTurnsFromPlainDb(
-        decryptedPath,
-        entry.collector,
-        sinceMs,
-        seenHashes,
-        bucketState,
+        plainPath, entry.collector, sinceMs, seenHashes, bucketState,
       );
       filesProcessed += 1;
     } catch (err) {
-      errors.push(
-        `${entry.collector}: decrypt failed (${err instanceof Error ? err.message : String(err)})`,
-      );
+      if (entry.collector === TRAE_COLLECTOR_CN_IDE) traeCnIssue = 'read-failed';
+      errors.push(`${entry.collector}: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       if (decryptedPath) await unlink(decryptedPath).catch(() => undefined);
     }
@@ -255,45 +239,20 @@ export async function parseTraeIncremental(
 
   trae.seenHashes = Array.from(seenHashes).slice(-50_000);
 
-  const hasAnyDb = traeAgentDbEntries().some((e) => !(options?.skipGlobal && e.collector === TRAE_COLLECTOR_IDE) && existsSync(e.dbPath));
-  if (!hasAnyDb && filesProcessed === 0) {
-    trae.lastError = null;
-    return {
-      result: { buckets: [], eventsParsed: 0, filesProcessed: 0 },
-      cursors,
-    };
-  }
-
-  if (filesProcessed === 0 && (missingKeys.length > 0 || errors.length > 0)) {
-    const parts = [
-      ...missingKeys.map(
-        (c) =>
-          `${c}: place SQLCipher key at ${traeSqlcipherKeyPath(dataDir, c)} (see trae-db-recovery)`,
-      ),
-      ...errors,
-    ];
-    const error = parts.join('; ');
-    trae.lastError = error;
-    return {
-      result: {
-        buckets: [],
-        eventsParsed: 0,
-        filesProcessed: 0,
-        skipped: true,
-        error,
-      },
-      cursors,
-    };
-  }
-
-  trae.lastError = errors.length > 0 ? errors.join('; ') : null;
-
+  const diagnostics = [
+    ...missingKeys.map(c =>
+      `${c}: place SQLCipher key at ${traeSqlcipherKeyPath(dataDir, c)} (see trae-db-recovery)`),
+    ...errors,
+  ];
+  trae.lastError = diagnostics.length ? diagnostics.join('; ') : null;
   return {
     result: {
       buckets: bucketsFromState(bucketState, 'trae'),
       eventsParsed,
       filesProcessed,
-      ...(errors.length > 0 ? { error: errors.join('; ') } : {}),
+      ...(traeCnIssue ? { traeCnIssue } : {}),
+      ...(trae.lastError ? { error: trae.lastError } : {}),
+      ...(trae.lastError && !filesProcessed ? { skipped: true } : {}),
     },
     cursors,
   };
