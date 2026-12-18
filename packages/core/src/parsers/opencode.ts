@@ -242,7 +242,7 @@ function ingestSqliteRows(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: OpencodeTotals }>,
   bucketState: BucketAccumulator,
-  seen: Set<string>,
+  markSeen: (key: string) => void,
 ): number {
   let eventsParsed = 0;
   for (const row of rows) {
@@ -251,7 +251,7 @@ function ingestSqliteRows(
     const messageKey = deriveOpencodeMessageKey(sessionId, msgId);
     // Keep the snapshot even when this round cannot parse tokens, so a later
     // successful read still diffs against the previous totals.
-    if (messageKey) seen.add(messageKey);
+    if (messageKey) markSeen(messageKey);
     if (!isOpencodeUsageRow(row)) continue;
 
     let tokens: Record<string, unknown> | null = null;
@@ -293,7 +293,7 @@ function parseFromSqlite(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: OpencodeTotals }>,
   bucketState: BucketAccumulator,
-  seen: Set<string>,
+  markSeen: (key: string) => void,
 ): { eventsParsed: number; filesProcessed: number } {
   let rows: Record<string, unknown>[];
   try {
@@ -309,7 +309,7 @@ function parseFromSqlite(
   }
 
   return {
-    eventsParsed: ingestSqliteRows(rows, sinceMs, messageIndex, bucketState, seen),
+    eventsParsed: ingestSqliteRows(rows, sinceMs, messageIndex, bucketState, markSeen),
     filesProcessed: rows.length > 0 ? 1 : 0,
   };
 }
@@ -341,7 +341,7 @@ function parseFromJson(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: OpencodeTotals }>,
   bucketState: BucketAccumulator,
-  seen: Set<string>,
+  markSeen: (key: string) => void,
 ): { eventsParsed: number; filesProcessed: number; scanned: boolean } {
   if (!existsSync(messagesDir)) return { eventsParsed: 0, filesProcessed: 0, scanned: false };
 
@@ -372,7 +372,7 @@ function parseFromJson(
     const msgId =
       (typeof data.id === 'string' && data.id) || fallbackMsg;
     const messageKey = deriveOpencodeMessageKey(sessionId, msgId);
-    if (messageKey) seen.add(messageKey);
+    if (messageKey) markSeen(messageKey);
     if (data.role !== 'assistant') continue;
 
     const currentTotals = normalizeOpencodeTokens(
@@ -427,6 +427,17 @@ export async function parseOpencodeIncremental(
   let eventsParsed = 0;
   let filesProcessed = 0;
   const seen = new Set<string>();
+  // The queue retains deleted messages. Restore their last totals before
+  // diffing a reappearing row, including after a JSON / SQLite switch.
+  const missing = new Map(cursors.opencode.recentlyMissing);
+  const markSeen = (key: string) => {
+    seen.add(key);
+    const previous = missing.get(key);
+    if (previous) {
+      messageIndex[key] ??= previous;
+      missing.delete(key);
+    }
+  };
   let scanned = false;
 
   const dbPath = opencodeDbPath();
@@ -435,7 +446,7 @@ export async function parseOpencodeIncremental(
 
   if (existsSync(dbPath)) {
     try {
-      const parsed = parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState, seen);
+      const parsed = parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState, markSeen);
       eventsParsed += parsed.eventsParsed;
       filesProcessed += parsed.filesProcessed;
       scanned = true;
@@ -454,7 +465,7 @@ export async function parseOpencodeIncremental(
           cursors,
         };
       }
-      const json = parseFromJson(opencodeMessagesDir(), sinceMs, messageIndex, bucketState, seen);
+      const json = parseFromJson(opencodeMessagesDir(), sinceMs, messageIndex, bucketState, markSeen);
       eventsParsed += json.eventsParsed;
       filesProcessed += json.filesProcessed;
       // SQLite failed, so JSON is only a fallback read. Do not treat it as a
@@ -462,7 +473,7 @@ export async function parseOpencodeIncremental(
       scanned = false;
     }
   } else {
-    const json = parseFromJson(opencodeMessagesDir(), sinceMs, messageIndex, bucketState, seen);
+    const json = parseFromJson(opencodeMessagesDir(), sinceMs, messageIndex, bucketState, markSeen);
     eventsParsed += json.eventsParsed;
     filesProcessed += json.filesProcessed;
     scanned = json.scanned;
@@ -470,7 +481,15 @@ export async function parseOpencodeIncremental(
 
   // Only drop snapshots after a complete source scan. A missing DB/JSON tree
   // must keep existing totals so the next successful read cannot recount them.
-  if (scanned) pruneUnseenCursorMessages(messageIndex, seen);
+  if (scanned) {
+    pruneUnseenCursorMessages(messageIndex, seen, (key, snapshot) => {
+      missing.set(key, snapshot);
+      // Limit only retired snapshots. Live messages must never age out.
+      if (missing.size > 2048) missing.delete(missing.keys().next().value!);
+    });
+  }
+  if (missing.size) cursors.opencode.recentlyMissing = Array.from(missing);
+  else delete cursors.opencode.recentlyMissing;
 
   return {
     result: {
