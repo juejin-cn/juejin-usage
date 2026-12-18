@@ -22,7 +22,7 @@ import { CODEX_LEDGER_COLLECTOR } from '../parsers/codex-ledger.js';
 import { parseCursorIncremental } from '../parsers/cursor.js';
 import { parseQoderIncremental } from '../parsers/qoder.js';
 import { syncTraeApi } from './trae-api.js';
-import { parseTraeIncremental } from '../parsers/trae.js';
+import { parseTraeIncremental, type ParseTraeResult } from '../parsers/trae.js';
 import { parseGeminiIncremental } from '../parsers/gemini.js';
 import { parseOpencodeIncremental } from '../parsers/opencode.js';
 import { parseDevecoIncremental } from '../parsers/deveco.js';
@@ -88,6 +88,8 @@ export interface SyncResult {
   bucketsWritten: number;
   /** Buckets appended to queue this sync (latest row per key). */
   writtenBuckets: QueueBucket[];
+  /** Safe for user feedback, unlike raw errors which may include local paths. */
+  traeCnIssue?: ParseTraeResult['traeCnIssue'];
   skipped?: boolean;
   error?: string;
 }
@@ -566,9 +568,14 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
     resolveLocalCollectSince(config),
     opts?.cursorMinFetchIntervalMs ? TRAE_API_MIN_FETCH_INTERVAL_MS : 0,
   );
+  let traeCnIssue: ParseTraeResult['traeCnIssue'];
   const local = await syncSourceBuckets(
     dataDir, config, 'trae',
-    (cursors, statsSince) => parseTraeIncremental(cursors, statsSince, { dataDir, skipGlobal: remote.ownsGlobal }),
+    async (cursors, statsSince) => {
+      const parsed = await parseTraeIncremental(cursors, statsSince, { dataDir, skipGlobal: remote.ownsGlobal });
+      traeCnIssue = parsed.result.traeCnIssue;
+      return parsed;
+    },
     { sharedCursors: cursors },
   );
   await saveCursors(dataDir, cursors);
@@ -577,6 +584,7 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
     filesProcessed: local.filesProcessed + remote.result.filesProcessed,
     bucketsWritten: local.bucketsWritten + remote.result.bucketsWritten,
     writtenBuckets: [...local.writtenBuckets, ...remote.result.writtenBuckets],
+    ...(traeCnIssue ? { traeCnIssue } : {}),
     ...(local.error || remote.result.error ? { error: [local.error, remote.result.error].filter(Boolean).join('; ') } : {}),
   };
 }
