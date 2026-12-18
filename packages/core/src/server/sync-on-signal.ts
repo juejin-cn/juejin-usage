@@ -7,8 +7,10 @@ import {
   collectWrittenBuckets,
   syncAll,
   syncAllStaggered,
+  type SyncAllOptions,
   type SyncResult,
 } from '../sync/index.js';
+import type { SyncProgressTracker } from '../sync/progress.js';
 import type { TudConfig } from '../types.js';
 import { maybeUploadAfterSync } from '../upload/client.js';
 import { watchSyncSignals } from './sync-watcher.js';
@@ -19,6 +21,7 @@ export type SyncAllFn = (
   dataDir: string,
   config: TudConfig,
   source?: string,
+  options?: SyncAllOptions,
 ) => Promise<SyncResult[]>;
 
 export interface SignalSyncDeps {
@@ -40,6 +43,8 @@ export interface SignalSyncDeps {
    * not used in this process; the caller is responsible for applying results.
    */
   runSyncOverride?: (reason: string, source?: string) => Promise<SyncResult[]>;
+  /** Live round progress read by local-api (`tud-sync-progress`). */
+  progressTracker?: SyncProgressTracker;
 }
 
 /**
@@ -85,6 +90,8 @@ export function createSyncRunner(deps: {
   /** Fired once after a staggered round so UI can refresh without 30 notifies. */
   onRoundComplete?: (wroteAny: boolean) => void | Promise<void>;
   syncAllFn?: SyncAllFn;
+  /** Updated for the duration of each round (startup / poll / manual / notify). */
+  progressTracker?: SyncProgressTracker;
 }): {
   runSync: (reason: string, source?: string) => Promise<SyncResult[]>;
   isBusy: () => boolean;
@@ -106,6 +113,11 @@ export function createSyncRunner(deps: {
       const logPath = syncLogPath(deps.dataDir);
       const started = Date.now();
       const staggered = shouldStagger(reason, source);
+      const tracker = deps.progressTracker;
+      tracker?.begin(reason);
+      const onSourceStart = (id: string, index: number, total: number) =>
+        tracker?.sourceStart(id, index, total);
+      const onPhase = (phase: 'saving') => tracker?.setPhase(phase);
       await appendJsonLog(logPath, {
         event: 'signal_sync_start',
         reason,
@@ -127,6 +139,8 @@ export function createSyncRunner(deps: {
         if (staggered && !deps.syncAllFn) {
           let wroteAny = false;
           results = await syncAllStaggered(deps.dataDir, cfg, {
+            onSourceStart,
+            onPhase,
             onSourceDone: async (result) => {
               await appendJsonLog(logPath, {
                 event: 'signal_sync_source',
@@ -150,7 +164,10 @@ export function createSyncRunner(deps: {
           });
           await deps.onRoundComplete?.(wroteAny);
         } else {
-          results = await runSyncAll(deps.dataDir, cfg, source);
+          results = await runSyncAll(deps.dataDir, cfg, source, {
+            onSourceStart,
+            onPhase,
+          });
           if (deps.afterSync) {
             await measureCpuPhase(logPath, 'after_sync', {}, () =>
               deps.afterSync?.(results),
@@ -158,6 +175,7 @@ export function createSyncRunner(deps: {
           }
         }
 
+        tracker?.setPhase('uploading');
         const cloudUpload = await measureCpuPhase(logPath, 'upload', {}, () =>
           maybeUploadAfterSync(
             deps.dataDir,
@@ -195,6 +213,8 @@ export function createSyncRunner(deps: {
           error: err instanceof Error ? err.message : String(err),
         });
         throw err;
+      } finally {
+        tracker?.finish();
       }
     };
     // A failed round must not prevent the next queued source from running.
@@ -235,6 +255,7 @@ export function watchRuntimeSignals(
         await deps.refreshFromDisk([], { forceNotify: true });
       },
       syncAllFn: deps.syncAllFn,
+      progressTracker: deps.progressTracker,
     }).runSync;
 
   const stop = watchSyncSignals(

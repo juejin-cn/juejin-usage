@@ -37,6 +37,9 @@ interface DashboardDataState {
 
 export { resolveDashboardFetchDays } from '@/lib/dashboard-fetch-days';
 
+/** Not a failure: the request succeeded but the selected range has no rows. */
+export const EMPTY_RANGE_MESSAGE = '当前时间范围暂无用量记录';
+
 /** Foreground poll interval; use setInterval (not rAF) to avoid 60Hz wakeups. */
 const POLL_MS = 10_000;
 // Tauri pushes data-synced on changes. Keep a slower retry for missed events.
@@ -312,7 +315,7 @@ export function useDashboardData(
           return;
         }
 
-        const emptyMessage = '当前时间范围暂无用量记录';
+        const emptyMessage = EMPTY_RANGE_MESSAGE;
         lastFingerprintRef.current = `empty|${rangeDays}`;
         if (mockEnabled) {
           applyResult({

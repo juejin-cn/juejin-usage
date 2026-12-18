@@ -27,6 +27,7 @@ import type {
   TudConfigView,
 } from '../types.js';
 import { normalizeSyncSource } from '../sync/index.js';
+import { IDLE_SYNC_PROGRESS } from '../sync/progress.js';
 import { normalizeApiUrl, stopBackfillDrain, uploadToServer } from '../upload/index.js';
 import {
   applyCalibrateSelectedDates,
@@ -560,6 +561,11 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
       ? await deps.getHookStatus()
       : await getHookStatus(deps.dataDir);
     return c.json(ok(await getSyncStatusPayload(deps.dataDir, config, rows, hooks, deps.readOnly)));
+  });
+
+  // Live sync-round progress for cold-start loading UI (phase + current channel).
+  app.get('/functions/tud-sync-progress', (c) => {
+    return c.json(ok(deps.getSyncProgress?.() ?? { ...IDLE_SYNC_PROGRESS }));
   });
 
   app.get('/functions/tud-config', (c) => {

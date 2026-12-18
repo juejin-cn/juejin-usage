@@ -28,6 +28,7 @@ import {
   setupClaudeHook,
   setupCodexHook,
   syncAll,
+  SyncProgressTracker,
   collectWrittenBuckets,
   syncLogPath,
   touchStatsSince,
@@ -236,6 +237,8 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
   // The observer reads the desktop queue directly, without persisting sealed days.
   const aggregateCache = isObserver ? undefined : await createAggregateCache(dir, bucketStore.getRows());
   runtime = { dir, config: refreshed, bucketStore, aggregateCache };
+  // Live round progress for the loading UI (`tud-sync-progress`).
+  const syncProgress = new SyncProgressTracker();
 
   // Idle rounds back off 1min → 2min → 5min; hook/manual activity re-arms at 1min.
   const pollBackoff = createPollBackoff();
@@ -285,6 +288,7 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
       },
       isOwner: () => runtimeRole === 'owner',
       loadConfig,
+      progressTracker: syncProgress,
     });
     syncWatcherStop = stop;
     runSyncFn = runSync;
@@ -302,6 +306,7 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
       ? (reason, source) => runSyncFn!(reason, source)
       : undefined,
     getHookStatus: () => getHookStatus(dir),
+    getSyncProgress: () => syncProgress.snapshot(),
     onConfigChange: (next) => {
       if (runtime) runtime.config = next;
     },
