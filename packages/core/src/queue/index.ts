@@ -59,13 +59,13 @@ export async function loadBucketsForRange(
   dataDir: string,
   statsSince: string,
   months?: string[],
-  options?: { includePartialCursor?: boolean },
+  options?: { includePartialCursor?: boolean; includePartialCodebuddy?: boolean },
 ): Promise<QueueBucket[]> {
   const monthList = months ?? (await listQueueMonths(dataDir));
   const since = new Date(statsSince).getTime();
-  // Cursor already clipped events to the exact local floor before bucketing.
+  // Only opt in for parsers that clip individual events before bucketing.
   // Keep cloud and calibration ranges strict.
-  const cursorSince = options?.includePartialCursor
+  const partialSince = options?.includePartialCursor || options?.includePartialCodebuddy
     ? Date.parse(toUtcHalfHourStart(statsSince) ?? statsSince)
     : since;
   const seen = new Map<string, QueueBucket>();
@@ -73,7 +73,9 @@ export async function loadBucketsForRange(
     await visitJsonlFile(
       join(queueDir(dataDir), `${month}.jsonl`),
       (row) => {
-        if (Date.parse(row.hour_start) < (row.source === 'cursor' ? cursorSince : since)) return;
+        const clipped = (row.source === 'cursor' && options?.includePartialCursor) ||
+          (row.source === 'codebuddy' && options?.includePartialCodebuddy);
+        if (Date.parse(row.hour_start) < (clipped ? partialSince : since)) return;
         seen.set(bucketKey(row), row);
       },
     );
@@ -86,7 +88,7 @@ export async function loadRecentBuckets(
   statsSince: string,
 ): Promise<QueueBucket[]> {
   // Load every month from the collect floor through now (today/7D/30D/90D).
-  return loadBucketsForRange(dataDir, statsSince, undefined, { includePartialCursor: true });
+  return loadBucketsForRange(dataDir, statsSince, undefined, { includePartialCursor: true, includePartialCodebuddy: true });
 }
 
 export async function clearQueueBuckets(dataDir: string): Promise<void> {

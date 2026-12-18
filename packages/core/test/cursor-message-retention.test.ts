@@ -125,6 +125,14 @@ test('opencode keeps live snapshots across rescans and drops deleted messages', 
     assert.equal(third.result.eventsParsed, 0);
     assert.ok(third.cursors.opencode!.messages['ses_a|msg_a']);
     assert.equal(third.cursors.opencode!.messages['ses_a|msg_b'], undefined);
+    const db3 = new DatabaseSync(dbPath);
+    db3.prepare('INSERT INTO message (id, session_id, data) VALUES (?, ?, ?)').run(
+      'msg_b', 'ses_a', JSON.stringify(payload),
+    );
+    db3.close();
+    const fourth = await parseOpencodeIncremental(third.cursors, SINCE);
+    assert.equal(fourth.result.eventsParsed, 0);
+    assert.ok(fourth.cursors.opencode!.messages['ses_a|msg_b']);
   } finally {
     restore();
     await rm(home, { recursive: true, force: true });
@@ -257,5 +265,35 @@ test('loadCursors sweeps stale temp files but keeps a recent one', async () => {
   } finally {
     resetCursorsCache(dir);
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('restored OpenCode messages only contribute increases after an intervening scan', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'ai-usage-opencode-return-'));
+  const restore = isolateAgentHome(home);
+  process.env.OPENCODE_HOME = home;
+  try {
+    const dir = join(home, 'storage', 'message', 'session');
+    await mkdir(dir, { recursive: true });
+    const put = (id: string, input: number) => writeFile(join(dir, id + '.json'), JSON.stringify({
+      role: 'assistant', sessionID: 's', id, time: { created: CREATED }, tokens: { input },
+    }));
+    await put('one', 100);
+    await put('two', 100);
+    const first = await parseOpencodeIncremental({}, SINCE);
+    assert.equal(first.result.buckets[0]?.total_tokens, 200);
+    await rm(join(dir, 'two.json'));
+    const second = await parseOpencodeIncremental(first.cursors, SINCE);
+    assert.equal(second.result.eventsParsed, 0);
+    assert.equal(second.cursors.opencode!.messages['s|two'], undefined);
+    await put('two', 100);
+    const restored = await parseOpencodeIncremental(JSON.parse(JSON.stringify(second.cursors)), SINCE);
+    assert.equal(restored.result.eventsParsed, 0);
+    await put('two', 130);
+    const next = await parseOpencodeIncremental(restored.cursors, SINCE);
+    assert.equal(next.result.buckets[0]?.total_tokens, 30);
+  } finally {
+    restore();
+    await rm(home, { recursive: true, force: true });
   }
 });

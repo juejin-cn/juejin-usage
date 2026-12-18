@@ -254,6 +254,8 @@ export interface CursorsFile {
     >;
   };
   opencode?: {
+    /** Bounded dedup history for messages absent from a complete scan. */
+    recentlyMissing?: Array<[string, { lastTotals: Omit<TokenTotals, 'conversation_count'> }]>;
     /** Per message key (`sessionId|msgId`) last token snapshot for rewrite-safe deltas. */
     messages: Record<
       string,
@@ -523,6 +525,9 @@ export interface CursorsFile {
     seenHashes?: string[];
   };
   codebuddy?: {
+    /** Recent CLI requests and project labels across incremental file reads. */
+    recentTurns?: string[];
+    sessionProjects?: Array<[string, string]>;
     seenIds?: string[];
     fileOffsets?: Record<string, { size: number; mtimeMs: number; ino: number }>;
     logModelsByAgent?: Record<string, string>;
