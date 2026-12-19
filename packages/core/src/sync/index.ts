@@ -939,8 +939,7 @@ function codebuddyRowsNeedStepMigration(rows: QueueBucket[], collectSince: strin
  * offsets would keep the history under-counted forever. On the first round
  * after upgrading, legacy CLI rows (`unknown` project) in the collect window
  * trigger a full rescan: both channels replay from byte 0, the queue is
- * replaced by that snapshot, and stale rows are zeroed so nothing is counted
- * twice.
+ * updated for replayed keys, and only covered legacy rows are retracted.
  */
 export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
   const collectSince = resolveLocalCollectSince(config);
@@ -998,7 +997,7 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
   const touchedMonths = Array.from(
     new Set(result.buckets.map((bucket) => monthFromHourStart(bucket.hour_start))),
   );
-  const existing = await loadBucketsForRange(dataDir, collectSince, touchedMonths);
+  const existing = await loadBucketsForRange(dataDir, collectSince, touchedMonths, { includePartialCodebuddy: true });
   const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
 
   const snapshot = result.fullRescan === true || parsedFullRescan(statefulBefore, cursors);
@@ -1027,30 +1026,17 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
     }
   }
 
-  // Retract pre-migration rows: the full rescan re-derives every event from
-  // both channels, so keys it no longer emits (old `unknown` projects,
-  // single-step turn totals) must not keep counting.
-  if (result.fullRescan === true) {
-    const freshKeys = new Set(result.buckets.map((bucket) => bucketKey(bucket)));
+  // A missing project is not evidence of deletion. Only retract legacy
+  // unknown-project rows covered by CLI steps in the same model and interval.
+  if (result.fullRescan) {
+    const freshKeys = new Set(result.buckets.map(bucketKey));
     for (const row of existing) {
-      if (row.source !== 'codebuddy') continue;
+      if (row.source !== 'codebuddy' || row.project !== 'unknown') continue;
       const key = bucketKey(row);
-      if (freshKeys.has(key)) continue;
-      const zeroed: QueueBucket = {
-        ...row,
-        input_tokens: 0,
-        output_tokens: 0,
-        cached_input_tokens: 0,
-        cache_creation_input_tokens: 0,
-        reasoning_output_tokens: 0,
-        total_tokens: 0,
-        conversation_count: 0,
-      };
-      const prev = existingMap.get(key);
-      if (!prev || bucketChanged(prev, zeroed)) {
-        toAppend.push(zeroed);
-        existingMap.set(key, zeroed);
-      }
+      const covered = result.replayedCliTotals?.get(key);
+      if (freshKeys.has(key) || covered == null || covered < row.total_tokens) continue;
+      const zeroed = zeroBucket(row);
+      if (bucketChanged(row, zeroed)) toAppend.push(zeroed);
     }
   }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -239,5 +239,51 @@ test('syncCodebuddy ignores codebuddy rows outside the collect window', async ()
       (cursors as { codebuddy?: { stepUsage?: boolean } }).codebuddy?.stepUsage,
       true,
     );
+  });
+});
+
+test('step migration keeps missing projects and unrelated history from the same month', async () => {
+  const dir = await makeDataDir();
+  await withCodebuddyHome(async home => {
+    await seedStepSession(home);
+    const archived = { ...legacyBucket('archived', 600), hour_start: '2026-12-09T06:00:00.000Z' };
+    const missing = { ...legacyBucket('unknown', 400), hour_start: '2026-12-09T05:00:00.000Z' };
+    await appendBuckets(dir, [legacyBucket('unknown', 300), archived, missing]);
+    await syncCodebuddy(dir, baseConfig(dir));
+    const rows = await loadRecentBuckets(dir, SINCE);
+    assert.equal(codebuddyTotals(rows), 630 + 600 + 400);
+    assert.deepEqual(rows.find(row => row.hour_start === archived.hour_start), archived);
+    assert.equal((await syncCodebuddy(dir, baseConfig(dir))).bucketsWritten, 0);
+  });
+});
+
+test('a turn split across incremental reads keeps one conversation and its project', async () => {
+  const dir = await makeDataDir();
+  await withCodebuddyHome(async home => {
+    const file = await seedStepSession(home);
+    const lines = (await readFile(file, 'utf8')).trim().split('\n');
+    await writeFile(file, lines[0] + '\n');
+    await syncCodebuddy(dir, baseConfig(dir));
+    resetCursorsCache();
+    for (const line of lines.slice(1)) {
+      const step = JSON.parse(line);
+      delete step.cwd;
+      await appendFile(file, JSON.stringify(step) + '\n');
+    }
+    await syncCodebuddy(dir, baseConfig(dir));
+    const rows = await loadRecentBuckets(dir, SINCE);
+    assert.deepEqual(rows.map(r => [r.project, r.total_tokens, r.conversation_count]), [['cb-demo', 630, 1]]);
+  });
+});
+
+test('CodeBuddy clips usage before rounding and restores the first partial interval', async () => {
+  const dir = await makeDataDir();
+  await withCodebuddyHome(async home => {
+    await seedStepSession(home);
+    const config = baseConfig(dir);
+    config.localCollectSince = new Date(TS + 2000).toISOString();
+    await syncCodebuddy(dir, config);
+    assert.equal(codebuddyTotals(await loadRecentBuckets(dir, config.localCollectSince)), 520);
+    assert.equal((await syncCodebuddy(dir, config)).bucketsWritten, 0);
   });
 });
