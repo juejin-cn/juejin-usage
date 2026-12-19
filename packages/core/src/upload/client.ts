@@ -164,9 +164,18 @@ export async function postBatch(
       throw new Error(body.message ?? `上报失败 ${res.status}`);
     }
 
+    // The response has no per-event ids. Retry the entire unconfirmed batch
+    // with the same event ids, leaving earlier confirmed batches intact.
+    const accepted = body.data.accepted_count ?? 0;
+    const duplicate = body.data.duplicate_count ?? 0;
+    if (!Number.isSafeInteger(accepted) || accepted < 0 ||
+        !Number.isSafeInteger(duplicate) || duplicate < 0 ||
+        accepted + duplicate !== events.length) {
+      throw new Error(`上报确认数量异常（提交 ${events.length}，接收 ${accepted}，重复 ${duplicate}）`);
+    }
     return {
-      accepted: body.data.accepted_count ?? 0,
-      duplicate: body.data.duplicate_count ?? 0,
+      accepted,
+      duplicate,
       reportId: body.data.report_id ?? '',
     };
   }
@@ -249,14 +258,18 @@ function loadSinceIso(config: TudConfig, nowMs = Date.now()): string {
 async function loadTouchedIngestBuckets(
   dataDir: string,
   recentBuckets: QueueBucket[],
+  loadSince: string,
 ): Promise<IngestBucket[]> {
+  const floor = Date.parse(loadSince);
+  recentBuckets = recentBuckets.filter(row => Date.parse(row.hour_start) >= floor);
+  if (!recentBuckets.length) return [];
   const keys = new Set(recentBuckets.map((row) => ingestBucketKey(row)));
   const months = [
     ...new Set(recentBuckets.map((row) => monthFromHourStart(row.hour_start))),
   ].sort();
   const queued = await loadBucketsForRange(
     dataDir,
-    new Date(0).toISOString(),
+    loadSince,
     months,
   );
   // recentBuckets were appended last, so they win any key they share.
@@ -369,7 +382,7 @@ export async function uploadToServer(
     }
 
     const loaded = useIncremental
-      ? await loadTouchedIngestBuckets(dataDir, options!.recentBuckets!)
+      ? await loadTouchedIngestBuckets(dataDir, options!.recentBuckets!, loadSince)
       : aggregateForIngest(await loadBucketsForRange(dataDir, loadSince));
 
     const delta = findUploadDelta(loaded, slot);
@@ -510,24 +523,6 @@ export async function uploadToServer(
         throw err;
       }
 
-      if (
-        requestCount > 0 &&
-        acceptedTotal === 0 &&
-        duplicateTotal === 0
-      ) {
-        await appendJsonLog(logPath, {
-          event: 'error',
-          error: 'server rejected all events (accepted=0)',
-          uploaded: committedLive.length,
-          duplicate: duplicateTotal,
-        });
-        await enqueueFailedLive('accepted_zero');
-        throw new Error(
-          `上报未生效：${committedLive.length || liveNow.length} 条事件均被 Server 忽略（accepted=0）。` +
-            '请确认 Server 已更新，或运行 jusage upload --force --reconcile 重新对齐。',
-        );
-      }
-
       if (slot.needsFullScan && forceFullScan) {
         slot = { ...slot, needsFullScan: false };
         file = await persistSlot(dataDir, file, apiUrl, deviceId, slot);
@@ -584,7 +579,7 @@ export async function drainBackfillRound(
     return current != null && matchesTarget(current, target);
   };
   const nowMs = opts?.nowMs ?? Date.now();
-  const productSince = productWindowSinceIso(nowMs);
+  const productSince = loadSinceIso(config, nowMs);
 
   const prepared = await withUploadLock(dataDir, async () => {
     const file = await loadUploadStateFile(dataDir);
