@@ -1618,6 +1618,16 @@ async function compactQueueAfterRound(dataDir: string, logPath: string): Promise
   }
 }
 
+/** Optional observers for a sync round's live progress (loading UI). */
+export interface SyncProgressCallbacks {
+  /** Called right before a present channel begins scanning (index is 0-based). */
+  onSourceStart?: (source: string, index: number, total: number) => void;
+  /** Called when the round leaves the scan loop to persist local state. */
+  onPhase?: (phase: 'saving') => void;
+}
+
+export interface SyncAllOptions extends SyncProgressCallbacks {}
+
 /**
  * Fast path: sync one or all sources back-to-back (manual / hook).
  */
@@ -1625,6 +1635,7 @@ export async function syncAll(
   dataDir: string,
   config: TudConfig,
   source?: string,
+  options: SyncAllOptions = {},
 ): Promise<SyncResult[]> {
   // CLI / local API validate and normalize before calling in; treat `all`
   // as a full sweep here too so no direct caller can hit the
@@ -1634,11 +1645,19 @@ export async function syncAll(
     if (filter === 'omp' && ompAgentDirCollidesWithPi()) {
       return [];
     }
+    options.onSourceStart?.(filter, 0, 1);
     return [await syncOneSource(dataDir, config, filter)];
   }
 
   // One cursors.json load/save per round instead of per channel.
   const logPath = syncLogPath(dataDir);
+  // Only installed channels are worth reporting: absent ones finish instantly
+  // and would otherwise flash through the progress indicator.
+  const plannedIds = SYNC_SOURCE_IDS.filter(
+    (id) => !(id === 'omp' && ompAgentDirCollidesWithPi()) && isSyncSourcePresent(id),
+  );
+  const planned = new Set<string>(plannedIds);
+  let progressIndex = 0;
   const sharedCursors = await measureCpuPhase(logPath, 'load_cursors', {}, () =>
     loadCursors(dataDir),
   );
@@ -1646,6 +1665,9 @@ export async function syncAll(
   try {
     for (const id of SYNC_SOURCE_IDS) {
       if (id === 'omp' && ompAgentDirCollidesWithPi()) continue;
+      if (planned.has(id)) {
+        options.onSourceStart?.(id, progressIndex++, plannedIds.length);
+      }
       results.push(
         await measureCpuPhase(logPath, 'source', { source: id }, () =>
           syncOneSource(dataDir, config, id, { sharedCursors }),
@@ -1653,6 +1675,7 @@ export async function syncAll(
       );
     }
   } finally {
+    options.onPhase?.('saving');
     const prunedFileCount = pruneMissingCursorFiles(sharedCursors);
     if (shouldSaveCursorsAfterSync(results, prunedFileCount)) {
       await measureCpuPhase(logPath, 'save_cursors', {}, () =>
@@ -1664,7 +1687,7 @@ export async function syncAll(
   return results;
 }
 
-export interface SyncStaggeredOptions {
+export interface SyncStaggeredOptions extends SyncProgressCallbacks {
   /** Delay between channels (default SYNC_SOURCE_GAP_MS). */
   gapMs?: number;
   /** Called after each channel so UI can apply deltas without waiting for the round. */
@@ -1685,6 +1708,13 @@ export async function syncAllStaggered(
   const gapMs = options.gapMs ?? SYNC_SOURCE_GAP_MS;
   const results: SyncResult[] = [];
   const logPath = syncLogPath(dataDir);
+  // Absent channels are skipped in microseconds; only report installed ones so
+  // the loading UI never flashes through channels that have nothing to scan.
+  const plannedIds = SYNC_SOURCE_IDS.filter(
+    (id) => !(id === 'omp' && ompAgentDirCollidesWithPi()) && isSyncSourcePresent(id),
+  );
+  const planned = new Set<string>(plannedIds);
+  let progressIndex = 0;
 
   // One cursors.json load/save per round instead of per channel. Background
   // polls also throttle the cursor channel's remote fetch.
@@ -1700,6 +1730,10 @@ export async function syncAllStaggered(
     for (let i = 0; i < SYNC_SOURCE_IDS.length; i++) {
       const id = SYNC_SOURCE_IDS[i]!;
       let result: SyncResult;
+
+      if (planned.has(id)) {
+        options.onSourceStart?.(id, progressIndex++, plannedIds.length);
+      }
 
       if (id === 'omp' && ompAgentDirCollidesWithPi()) {
         result = {
@@ -1740,6 +1774,7 @@ export async function syncAllStaggered(
       }
     }
   } finally {
+    options.onPhase?.('saving');
     const prunedFileCount = pruneMissingCursorFiles(sharedCursors);
     if (shouldSaveCursorsAfterSync(results, prunedFileCount)) {
       await measureCpuPhase(logPath, 'save_cursors', {}, () =>

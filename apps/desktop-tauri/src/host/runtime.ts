@@ -24,6 +24,7 @@ import {
   setupClaudeHook,
   setupCodexHook,
   syncLogPath,
+  SyncProgressTracker,
   startPricingRefresh,
   stopBackfillDrain,
   touchRuntimeHeartbeat,
@@ -264,6 +265,8 @@ export async function boot(options: BootOptions = {}): Promise<void> {
     },
   });
 
+  // Live round progress for the loading UI (`tud-sync-progress`).
+  const syncProgress = new SyncProgressTracker();
   const { stop, runSync } = watchRuntimeSignals({
     dataDir: dir,
     getConfig: () => runtime!.config,
@@ -290,6 +293,7 @@ export async function boot(options: BootOptions = {}): Promise<void> {
     isOwner: () => !closing,
     loadConfig,
     syncAllFn: options.syncAllFn,
+    progressTracker: syncProgress,
   });
   syncWatcherStop = stop;
   runSyncFn = runSync;
@@ -301,6 +305,7 @@ export async function boot(options: BootOptions = {}): Promise<void> {
     aggregateCache,
     runSyncViaRunner: (reason, source) => runSyncFn!(reason, source),
     getHookStatus: () => getHookStatus(dir),
+    getSyncProgress: () => syncProgress.snapshot(),
     onConfigChange: (next) => {
       if (runtime) runtime.config = next;
       readPublisher?.publish();

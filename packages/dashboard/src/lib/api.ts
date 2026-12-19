@@ -530,6 +530,25 @@ export async function fetchSyncStatus(): Promise<SyncStatus> {
   return request<SyncStatus>(`${others}sync-status`, { headers: authHeaders() });
 }
 
+/** Live sync round progress served by the local API (`tud-sync-progress`). */
+export interface SyncProgressSnapshot {
+  active: boolean;
+  phase: 'idle' | 'initializing' | 'scanning' | 'saving' | 'uploading';
+  reason: string | null;
+  source: string | null;
+  completedSources: number;
+  totalSources: number;
+  startedAt: string | null;
+  updatedAt: string | null;
+}
+
+export async function fetchSyncProgress(): Promise<SyncProgressSnapshot> {
+  const { others } = apiPrefixes();
+  return request<SyncProgressSnapshot>(`${others}sync-progress`, {
+    headers: authHeaders(),
+  });
+}
+
 export interface UsageDeviceInfo {
   device_id: string;
   event_count: number;

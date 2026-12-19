@@ -1,4 +1,5 @@
 import type { QueueBucket, SyncStatus, TudConfig } from '../types.js';
+import type { SyncProgressSnapshot } from '../sync/progress.js';
 import { AggregateCache } from '../aggregate-cache.js';
 import { aggregateUsageSummary } from '../aggregate.js';
 import {
@@ -115,6 +116,11 @@ export interface LocalApiDeps {
    */
   onCursorsCleared?: () => void | Promise<void>;
   getHookStatus?: () => Promise<HookStatus>;
+  /**
+   * Live sync-round progress for loading UI. Undefined (observer / tests)
+   * makes `tud-sync-progress` report an idle snapshot.
+   */
+  getSyncProgress?: () => SyncProgressSnapshot;
 }
 
 export interface HookStatus {

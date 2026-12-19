@@ -1,4 +1,6 @@
+import { LoaderCircle } from 'lucide-react';
 import { Card } from '@/components/UsageCard';
+import type { BootStatusText } from '@/lib/boot-status';
 
 const placeholder = 'rounded bg-surface-secondary';
 
@@ -111,26 +113,50 @@ export function DashboardOverviewSlotSkeleton() {
   );
 }
 
-/** Layout-stable pulse skeleton matching Web's smooth loading transition. */
-export function DashboardLoadingSkeleton() {
+/**
+ * Layout-stable pulse skeleton matching Web's smooth loading transition.
+ * When `status` is provided, a caption above the skeleton narrates the
+ * current startup / scan phase (and channel) instead of an unexplained wait.
+ */
+export function DashboardLoadingSkeleton({
+  status,
+}: {
+  status?: BootStatusText | null;
+} = {}) {
   return (
-    <div
-      aria-label="用量数据加载中"
-      className="w-full motion-safe:animate-pulse"
-      role="status"
-    >
-      <DashboardOverviewSlotSkeleton />
-
-      <section
-        aria-hidden="true"
-        className="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2"
+    <div aria-busy="true" className="w-full">
+      <div
+        aria-label="用量数据加载中"
+        aria-live="polite"
+        className="mb-3 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted"
+        data-boot-phase={status?.phase ?? 'loading'}
+        role="status"
       >
-        <DashboardChartSlotSkeleton />
-        <DashboardChartSlotSkeleton />
-        <DashboardProjectSlotSkeleton />
-        <DashboardDistributionSlotSkeleton />
-        <DashboardDistributionSlotSkeleton />
-      </section>
+        <LoaderCircle
+          aria-hidden="true"
+          className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+        />
+        <span className="text-foreground/75">
+          {status?.title ?? '正在加载用量数据…'}
+        </span>
+        {status?.detail && (
+          <span className="text-xs text-muted">{status.detail}</span>
+        )}
+      </div>
+      <div
+        aria-hidden="true"
+        className="w-full motion-safe:animate-pulse"
+      >
+        <DashboardOverviewSlotSkeleton />
+
+        <section className="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+          <DashboardChartSlotSkeleton />
+          <DashboardChartSlotSkeleton />
+          <DashboardProjectSlotSkeleton />
+          <DashboardDistributionSlotSkeleton />
+          <DashboardDistributionSlotSkeleton />
+        </section>
+      </div>
     </div>
   );
 }

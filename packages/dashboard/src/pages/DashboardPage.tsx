@@ -9,6 +9,7 @@ import {
   type DashboardRange,
   type DashboardRangeControlProps,
 } from '@/components/DashboardFilter';
+import { DashboardLoadError } from '@/components/DashboardLoadError';
 import { DashboardLoadingSkeleton } from '@/components/DashboardLoadingSkeleton';
 import { DashboardOverviewCard } from '@/components/DashboardOverviewCard';
 import { DailyUsageTrendCard } from '@/components/DailyUsageTrendCard';
@@ -18,7 +19,8 @@ import { TokenUsageTrendCard } from '@/components/TokenUsageTrendCard';
 import { StatusBanner } from '@/components/StatusBanner';
 import { ProjectUsagePanel } from '@/components/ProjectUsagePanel';
 import { UsageDistributionCard } from '@/components/UsageDistributionCard';
-import { useDashboardData } from '@/hooks/useDashboardData';
+import { EMPTY_RANGE_MESSAGE, useDashboardData } from '@/hooks/useDashboardData';
+import { useSyncProgress } from '@/hooks/useSyncProgress';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useShareSnapshot } from '@/hooks/ShareSnapshotContext';
 import { isCliBackend } from '@/lib/api';
@@ -114,6 +116,14 @@ export function DashboardPage({
   const requestedDays = DASHBOARD_RANGE_DAYS[dataRange];
   const { data, dataRangeDays: rangeDays, error, loading, refreshing, reload, source } =
     useDashboardData(requestedDays, selectedDate, active);
+  // Phase / channel caption while the first screen waits on local sync.
+  const { status: loadingStatus } = useSyncProgress(loading);
+  // A real failure must show an error state; only "no usage in this range" is a banner.
+  const loadFailed =
+    source === 'api' &&
+    !loading &&
+    Boolean(error) &&
+    error !== EMPTY_RANGE_MESSAGE;
   const view = useMemo(
     () => (selectedDate ? projectDashboardForDate(data, selectedDate) : data),
     [data, selectedDate],
@@ -398,14 +408,16 @@ export function DashboardPage({
         </div>
       )}
 
-      {source === 'api' && error && !loading && (
+      {source === 'api' && error && !loading && !loadFailed && (
         <div className="mb-4">
           <StatusBanner description={error} title="暂无用量数据" tone="warn" />
         </div>
       )}
 
       {loading ? (
-        <DashboardLoadingSkeleton />
+        <DashboardLoadingSkeleton status={loadingStatus} />
+      ) : loadFailed ? (
+        <DashboardLoadError message={error!} onRetry={reload} />
       ) : (
         <div className="panel-fade-in relative isolate min-h-48">
           <MemoDashboardOverviewCard
