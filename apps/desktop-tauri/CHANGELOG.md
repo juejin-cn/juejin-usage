@@ -1,5 +1,21 @@
 # @juejin-opensource/jusage-desktop-tauri
 
+## 1.3.2
+
+### Patch Changes
+
+- cb0db60: 冷启动与首次打开面板时先展示品牌启动壳，不再长时间白屏；扫描本地日志期间在加载区域显示当前阶段、正在扫描的应用与进度（初始化 → 扫描应用 → 写入本地 → 同步云端）。首屏加载失败时展示明确错误态、重试按钮与日志路径提示，快速路径不增加额外等待。
+- 124eaac: Trae CN 缺少数据库密钥或用量读取失败时，手动同步会提示具体原因，即使其他渠道同步成功也不会误报全部完成。
+- 4fd14dd: 修复 Qoder 新版 App 用量缺失：官方模型 JSONL 只有 Credits、Token 为 0 时仍计入对话，并从 Desktop `main.sqlite` 读取 `turn_total_tokens` 计入 Token 统计。
+- da4eb1b: 同步 2026-12-18 models.dev 最新内置模型价格，新增 Mistral 5 Nano / Flash 计价，补充 DeepSeek V4.1 Flash 1214 的官方价格映射，并为 GPT-6.3 Astra、Claude Fable 5.2、MiniMax M4、Qwen4、GLM-5.4、Kimi K3.1 Pro 等新模型补齐解析映射。
+- 356c9e6: 云端未完整确认的批次会保留并重试，已确认的批次不会重复补报。增量上报和补报遵守设置的上报范围及最近 90 天的限制。
+- Updated dependencies [124eaac]
+- Updated dependencies [4fd14dd]
+- Updated dependencies [cb0db60]
+- Updated dependencies [da4eb1b]
+- Updated dependencies [356c9e6]
+  - @juejin-opensource/jusage-core@1.3.2
+
 ## 1.3.1
 
 ### Patch Changes

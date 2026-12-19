@@ -1,5 +1,17 @@
 # @juejin-opensource/jusage-web
 
+## 1.3.2
+
+### Patch Changes
+
+- Updated dependencies [124eaac]
+- Updated dependencies [4fd14dd]
+- Updated dependencies [cb0db60]
+- Updated dependencies [da4eb1b]
+- Updated dependencies [356c9e6]
+  - @juejin-opensource/jusage-core@1.3.2
+  - @juejin-opensource/jusage-dashboard@1.3.2
+
 ## 1.3.1
 
 ### Patch Changes
