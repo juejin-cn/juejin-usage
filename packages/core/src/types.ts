@@ -463,6 +463,20 @@ export interface CursorsFile {
       }
     >;
   };
+  cindy?: {
+    /** Per `db|day|provider|billing|model|harness` last observed cumulative ledger totals. */
+    rows: Record<
+      string,
+      {
+        last: {
+          input_tokens: number;
+          output_tokens: number;
+          cached_input_tokens: number;
+          cache_creation_input_tokens: number;
+        };
+      }
+    >;
+  };
   kimi?: {
     seenIds?: string[];
     fileOffsets?: Record<string, { size: number; inode?: number; ino?: number; mtimeMs?: number; offset?: number; model?: string }>;

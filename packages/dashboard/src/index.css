@@ -83,6 +83,7 @@
   --source-teleagent: #0077be;
   --source-kinetaios: #7c5cff;
   --source-codearts-agent: #e60012;
+  --source-cindy: #ff6b9d;
   /* Blue heatmap scale (empty → peak), aligned with Web. */
   --heatmap-0: #eee;
   --heatmap-1: #bfdbfe;
@@ -142,6 +143,7 @@
   --source-teleagent: #3d9be8;
   --source-kinetaios: #9d85ff;
   --source-codearts-agent: #ff4d4d;
+  --source-cindy: #ff8fb3;
   --heatmap-0: #303030;
   --heatmap-1: #0c2d4d;
   --heatmap-2: #0f4d82;
