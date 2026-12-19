@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>合作伙伴 · 侧边栏设计对比</title>
+<style>
+:root {
+  --bg: #f2f3f5;
+  --card: #ffffff;
+  --text: #515767;
+  --muted: #8a919f;
+  --line: #f0f0f0;
+  --accent: #1f80ff;
+  --hover: #f7f8fa;
+  --soft: #e8f3ff;
+  --brand-1: #ff8e65;
+  --brand-2: #ff657c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9ebef; color: #1f2329; font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+header { padding: 28px 32px 8px; }
+h1 { margin: 0 0 6px; font-size: 20px; }
+header p { margin: 0 0 14px; color: #5b6270; }
+.toggles { display: flex; flex-wrap: wrap; gap: 10px; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; background: #fff; border-radius: 6px; font-size: 13px; cursor: pointer; }
+main { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 32px 24px; padding: 20px 32px 56px; align-items: start; }
+.variant { display: flex; flex-direction: column; gap: 10px; }
+.variant h2 { margin: 0; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.badge { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: #1f2329; color: #fff; font-size: 12px; }
+.note { margin: 0; font-size: 12px; color: #6b7280; max-width: 196px; }
+
+/* ===== 侧边栏复刻 ===== */
+.frame { width: 204px; background: var(--bg); padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--card); overflow: hidden; }
+.ic { width: 19px; height: 19px; flex: none; color: var(--muted); }
+.nav { background: var(--card); padding: 8px; display: grid; }
+.nav-item { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 16px; border-radius: 6px; font-size: 16px; color: var(--text); text-decoration: none; }
+.nav-item:hover { background: var(--hover); color: var(--accent); }
+.nav-item.active { background: var(--soft); color: var(--accent); font-weight: 500; }
+.nav-item.active .ic { color: currentColor; }
+.nav-item.rank .ic { color: #e6ad4c; }
+.tiles { display: flex; align-items: stretch; }
+.tile { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px 0; font-size: 14px; line-height: 20px; color: var(--muted); text-decoration: none; }
+.tile:hover { background: var(--hover); color: var(--accent); }
+.tile .ic { width: 22px; height: 22px; }
+.tile span { margin-top: 8px; white-space: nowrap; }
+.vline { width: 1px; margin: 16px 0; background: var(--line); }
+.dl { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); text-decoration: none; }
+.dl:hover { background: var(--hover); color: var(--accent); }
+.dl .ic { width: 18px; height: 18px; }
+
+/* ===== 合作伙伴通用件 ===== */
+.cap { margin: 0; padding: 12px 16px 4px; font-size: 12px; color: var(--muted); }
+.logo { width: 24px; height: 24px; flex: none; color: #000; }
+.pl { display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; text-decoration: none; transition: background-color .15s, color .15s; }
+.pl:hover { background: var(--hover); }
+.pl-row { display: flex; align-items: center; gap: 16px; padding: 8px 12px 14px; }
+body.mono .logo { color: #000; }
+
+/* A 标题 + 一行 logo */
+.a .pl-row { padding: 8px 12px 14px; }
+
+/* C 三等分 tile */
+.c .ptiles { display: flex; align-items: stretch; }
+.c .pl { flex: 1; min-width: 0; min-height: 56px; border-radius: 0; }
+.c .pl + .pl { border-left: 1px solid var(--line); }
+.c .logo { width: 26px; height: 26px; }
+
+/* D 品牌卡 */
+.d .partner { background: radial-gradient(ellipse at top right, rgb(31 128 255 / 13%), transparent 62%), linear-gradient(to bottom, rgb(31 128 255 / 3%), transparent), var(--card); }
+.d .pl-row { justify-content: center; gap: 20px; padding: 10px 12px 16px; }
+.d .logo { width: 26px; height: 26px; }
+
+/* G 大 logo */
+.g .pl-row { justify-content: center; gap: 20px; padding: 10px 12px 18px; }
+.g .logo { width: 32px; height: 32px; }
+
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="ro-brand" x1="52" y1="15" x2="549" y2="585" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF8E65"/>
+      <stop offset="0.5" stop-color="#FF7673"/>
+      <stop offset="1" stop-color="#FF657C"/>
+    </linearGradient>
+    <linearGradient id="ark-paint0" x1="8.71204" y1="37.0223" x2="8.71204" y2="4.35792" gradientUnits="userSpaceOnUse">
+<stop offset="0.12" stop-color="#CB63FF"/>
+<stop offset="0.24" stop-color="#936CFF"/>
+<stop offset="0.38" stop-color="#5476FF"/>
+<stop offset="0.5" stop-color="#267DFF"/>
+<stop offset="0.6" stop-color="#0A82FF"/>
+<stop offset="0.65" stop-color="#0084FF"/>
+<stop offset="0.96" stop-color="#25DFF7"/>
+</linearGradient>
+    <linearGradient id="ark-paint1" x1="1.06465" y1="37.0223" x2="1.06465" y2="4.35787" gradientUnits="userSpaceOnUse">
+<stop offset="0.12" stop-color="#CB63FF"/>
+<stop offset="0.24" stop-color="#936CFF"/>
+<stop offset="0.38" stop-color="#5476FF"/>
+<stop offset="0.5" stop-color="#267DFF"/>
+<stop offset="0.6" stop-color="#0A82FF"/>
+<stop offset="0.65" stop-color="#0084FF"/>
+<stop offset="0.96" stop-color="#25DFF7"/>
+</linearGradient>
+    <linearGradient id="ark-paint2" x1="12.7901" y1="37.0224" x2="12.7901" y2="4.35797" gradientUnits="userSpaceOnUse">
+<stop offset="0.12" stop-color="#CB63FF"/>
+<stop offset="0.24" stop-color="#936CFF"/>
+<stop offset="0.38" stop-color="#5476FF"/>
+<stop offset="0.5" stop-color="#267DFF"/>
+<stop offset="0.6" stop-color="#0A82FF"/>
+<stop offset="0.65" stop-color="#0084FF"/>
+<stop offset="0.96" stop-color="#25DFF7"/>
+</linearGradient>
+    <linearGradient id="ark-paint3" x1="16.357" y1="37.0223" x2="16.357" y2="4.35787" gradientUnits="userSpaceOnUse">
+<stop offset="0.12" stop-color="#CB63FF"/>
+<stop offset="0.24" stop-color="#936CFF"/>
+<stop offset="0.38" stop-color="#5476FF"/>
+<stop offset="0.5" stop-color="#267DFF"/>
+<stop offset="0.6" stop-color="#0A82FF"/>
+<stop offset="0.65" stop-color="#0084FF"/>
+<stop offset="0.96" stop-color="#25DFF7"/>
+</linearGradient>
+    <linearGradient id="ark-paint4" x1="4.63381" y1="37.0224" x2="4.63381" y2="4.35797" gradientUnits="userSpaceOnUse">
+<stop offset="0.12" stop-color="#CB63FF"/>
+<stop offset="0.24" stop-color="#936CFF"/>
+<stop offset="0.38" stop-color="#5476FF"/>
+<stop offset="0.5" stop-color="#267DFF"/>
+<stop offset="0.6" stop-color="#0A82FF"/>
+<stop offset="0.65" stop-color="#0084FF"/>
+<stop offset="0.96" stop-color="#25DFF7"/>
+</linearGradient>
+  </defs>
+  
+  <symbol id="ro" viewBox="15.6175 14.946 570.054 570.054"><path fill="url(#ro-brand)" fill-rule="evenodd" d="M53.684 16.796C51.32 19.409 51.047 515.964 53.408 517.924C54.469 518.805 99.053 519.143 234.158 519.296L413.5 519.5L413.764 552.25C413.924 572.12 414.402 585 414.979 585C416.047 585 418.231 583.177 436 567.45C442.875 561.365 455.925 549.899 465 541.97C474.075 534.041 481.725 527.316 482 527.027C482.275 526.737 486.322 523.125 490.994 519C495.666 514.875 501.291 509.873 503.494 507.884C512.608 499.657 535.862 479.06 542.797 473.072L550.242 466.643L541.371 458.134C522.18 439.724 481.723 400.73 467.009 386.459C458.479 378.186 444.75 364.941 436.5 357.025C428.25 349.11 420.469 341.591 419.21 340.317C417.95 339.042 416.487 338 415.96 338C415.372 338 414.983 348.366 414.956 364.75L414.911 391.5L408.815 385C405.462 381.425 392.128 366.8 379.183 352.5C366.239 338.2 354.803 325.672 353.77 324.661C350.928 321.877 351.658 320.767 358 318.233C370.836 313.103 374.799 311.287 381.519 307.458C453.856 266.235 477.417 171.392 434.174 95.5C414.127 60.317 379.194 33.159 339.5 21.898C315.88 15.196 324.912 15.581 183.434 15.242C59.615 14.946 55.313 14.997 53.684 16.796M165.743 123.188C164.079 124.43 163.999 131.983 164.243 265.5L164.5 406.5L231.25 406.757C272.369 406.915 298 406.654 298 406.075C298 405.559 294.288 400.758 289.75 395.407C285.212 390.056 277.9 381.315 273.5 375.982C269.1 370.65 261.91 362.06 257.523 356.893C253.135 351.727 248.635 346.409 247.523 345.075C246.41 343.741 243.475 340.364 241 337.571C238.525 334.777 234.758 330.356 232.63 327.746L228.759 323L221.334 323C214.784 323 213.62 322.711 211.455 320.545L209 318.091L209 276.045C209 235.333 209.063 233.937 211 232C212.935 230.065 214.333 230 254.042 230C303.275 230 309.702 229.142 321.477 221.002C336.701 210.479 344.265 196.113 344.38 177.5C344.54 151.633 329.614 131.799 304.437 124.42C296.476 122.087 168.737 120.952 165.743 123.188"/></symbol>
+  <symbol id="ro-b" viewBox="15.6175 14.946 570.054 570.054"><path fill="currentColor" fill-rule="evenodd" d="M53.684 16.796C51.32 19.409 51.047 515.964 53.408 517.924C54.469 518.805 99.053 519.143 234.158 519.296L413.5 519.5L413.764 552.25C413.924 572.12 414.402 585 414.979 585C416.047 585 418.231 583.177 436 567.45C442.875 561.365 455.925 549.899 465 541.97C474.075 534.041 481.725 527.316 482 527.027C482.275 526.737 486.322 523.125 490.994 519C495.666 514.875 501.291 509.873 503.494 507.884C512.608 499.657 535.862 479.06 542.797 473.072L550.242 466.643L541.371 458.134C522.18 439.724 481.723 400.73 467.009 386.459C458.479 378.186 444.75 364.941 436.5 357.025C428.25 349.11 420.469 341.591 419.21 340.317C417.95 339.042 416.487 338 415.96 338C415.372 338 414.983 348.366 414.956 364.75L414.911 391.5L408.815 385C405.462 381.425 392.128 366.8 379.183 352.5C366.239 338.2 354.803 325.672 353.77 324.661C350.928 321.877 351.658 320.767 358 318.233C370.836 313.103 374.799 311.287 381.519 307.458C453.856 266.235 477.417 171.392 434.174 95.5C414.127 60.317 379.194 33.159 339.5 21.898C315.88 15.196 324.912 15.581 183.434 15.242C59.615 14.946 55.313 14.997 53.684 16.796M165.743 123.188C164.079 124.43 163.999 131.983 164.243 265.5L164.5 406.5L231.25 406.757C272.369 406.915 298 406.654 298 406.075C298 405.559 294.288 400.758 289.75 395.407C285.212 390.056 277.9 381.315 273.5 375.982C269.1 370.65 261.91 362.06 257.523 356.893C253.135 351.727 248.635 346.409 247.523 345.075C246.41 343.741 243.475 340.364 241 337.571C238.525 334.777 234.758 330.356 232.63 327.746L228.759 323L221.334 323C214.784 323 213.62 322.711 211.455 320.545L209 318.091L209 276.045C209 235.333 209.063 233.937 211 232C212.935 230.065 214.333 230 254.042 230C303.275 230 309.702 229.142 321.477 221.002C336.701 210.479 344.265 196.113 344.38 177.5C344.54 151.633 329.614 131.799 304.437 124.42C296.476 122.087 168.737 120.952 165.743 123.188"/></symbol>
+  <symbol id="volc" viewBox="0 -4.635 84.27 84.27"><path fill="#00dcff" d="M34.82,28.93l-14.97,46.07h32.16l-14.97-46.07c-.35-1.08-1.88-1.08-2.23,0Z"/><path fill="#00dcff" d="M12.83,42.36c-.35-1.08-1.88-1.08-2.23,0L0,75h9.42l7.01-21.57-3.59-11.06Z"/><path fill="#006aff" d="M29.52,20c-.35-1.08-1.88-1.08-2.23,0l-17.87,55h10.43l13.77-42.37-4.1-12.63Z"/><path fill="#00dcff" d="M71.73,36.43c-.35-1.08-1.88-1.08-2.23,0l-3.55,10.94,8.98,27.63h9.34l-12.53-38.57Z"/><path fill="#006aff" d="M50.82.81c-.35-1.08-1.88-1.08-2.23,0l-10.34,31.82,13.77,42.37h22.9L50.82.81Z"/></symbol>
+  <symbol id="volc-b" viewBox="0 -4.635 84.27 84.27"><path fill="currentColor" d="M34.82,28.93l-14.97,46.07h32.16l-14.97-46.07c-.35-1.08-1.88-1.08-2.23,0Z"/><path fill="currentColor" d="M12.83,42.36c-.35-1.08-1.88-1.08-2.23,0L0,75h9.42l7.01-21.57-3.59-11.06Z"/><path fill="currentColor" d="M29.52,20c-.35-1.08-1.88-1.08-2.23,0l-17.87,55h10.43l13.77-42.37-4.1-12.63Z"/><path fill="currentColor" d="M71.73,36.43c-.35-1.08-1.88-1.08-2.23,0l-3.55,10.94,8.98,27.63h9.34l-12.53-38.57Z"/><path fill="currentColor" d="M50.82.81c-.35-1.08-1.88-1.08-2.23,0l-10.34,31.82,13.77,42.37h22.9L50.82.81Z"/></symbol>
+  <symbol id="ark" viewBox="-6.1 3.38 29.62 29.62"><path fill="url(#ark-paint0)" d="M8.71203 3.37964C8.24962 3.37964 7.85923 3.70263 7.81276 4.1302C7.80346 4.20688 7.79649 4.28589 7.7872 4.36257C7.47582 7.44381 7.30387 10.532 7.45955 13.6226C7.53856 15.1655 8.07069 30.33 8.14273 32.4539C8.15202 32.7606 8.4053 33.0023 8.71203 33C9.01644 33 9.26508 32.7583 9.27437 32.4539C9.3557 30.0605 9.88551 15.1655 9.96452 13.6226C10.1202 10.5297 9.94825 7.44381 9.63687 4.36257C9.62758 4.28589 9.62061 4.20688 9.61131 4.1302C9.56484 3.70263 9.17213 3.37964 8.71203 3.37964Z"/><path fill="url(#ark-paint1)" d="M2.0685 19.1948C1.99181 18.6347 1.94069 18.0933 1.80127 17.5682C1.71762 17.2521 1.41553 17.0267 1.06465 17.0267C0.713772 17.0267 0.41169 17.2521 0.328036 17.5682C0.188613 18.0956 0.137492 18.6371 0.0608097 19.1948C-0.0925552 20.2032 0.081723 21.2024 0.172348 22.1993C0.237412 22.9499 0.397748 24.6857 0.49302 25.4316C0.509286 25.564 0.527876 25.6965 0.546465 25.8313C0.567379 26.1008 0.790455 26.3146 1.06465 26.3146C1.33885 26.3146 1.56425 26.1008 1.58284 25.8313C1.59911 25.6988 1.6177 25.5664 1.63629 25.4316C1.73156 24.6857 1.89189 22.9499 1.95696 22.1993C2.04758 21.2024 2.22186 20.2032 2.0685 19.1948Z"/><path fill="url(#ark-paint2)" d="M13.6312 9.98599C13.6173 9.85587 13.5917 9.73039 13.5708 9.60026C13.5151 9.2517 13.1944 8.99609 12.8156 8.99609C12.8063 8.99609 12.7994 8.99609 12.7901 8.99609C12.7808 8.99609 12.7738 8.99609 12.7645 8.99609C12.3857 8.99609 12.0674 9.25403 12.0093 9.60026C11.9884 9.72806 11.9628 9.85587 11.9489 9.98599C11.6259 13.123 11.5655 13.9572 11.6514 16.9432C11.6724 17.6542 11.9837 25.9452 12.2184 29.4889C12.237 29.7724 12.474 29.9931 12.7598 29.9931C12.7715 29.9931 12.7808 29.9908 12.7924 29.9908C12.804 29.9908 12.8133 29.9931 12.8249 29.9931C13.1107 29.9931 13.3477 29.7724 13.3663 29.4889C13.601 25.9452 13.9124 17.6542 13.9333 16.9432C14.0193 13.9572 13.9566 13.123 13.6359 9.98599H13.6312Z"/><path fill="url(#ark-paint3)" d="M17.3609 19.1948C17.2842 18.6347 17.2331 18.0933 17.0936 17.5682C17.01 17.2521 16.7079 17.0267 16.357 17.0267C16.0061 17.0267 15.704 17.2521 15.6204 17.5682C15.481 18.0956 15.4299 18.6371 15.3532 19.1948C15.1998 20.2032 15.3741 21.2024 15.4647 22.1993C15.5298 22.9499 15.6901 24.6857 15.7854 25.4316C15.8016 25.564 15.8202 25.6965 15.8388 25.8313C15.8597 26.1008 16.0828 26.3146 16.357 26.3146C16.6312 26.3146 16.8566 26.1008 16.8752 25.8313C16.8915 25.6988 16.9101 25.5664 16.9286 25.4316C17.0239 24.6857 17.1843 22.9499 17.2493 22.1993C17.3399 21.2024 17.5142 20.2032 17.3609 19.1948Z"/><path fill="url(#ark-paint4)" d="M5.47499 9.98599C5.46105 9.85587 5.43549 9.73039 5.41457 9.60026C5.3588 9.2517 5.03813 8.99609 4.65937 8.99609C4.65007 8.99609 4.6431 8.99609 4.63381 8.99609C4.62451 8.99609 4.61754 8.99609 4.60825 8.99609C4.22948 8.99609 3.91113 9.25403 3.85304 9.60026C3.83213 9.72806 3.80656 9.85587 3.79262 9.98599C3.46963 13.123 3.40921 13.9572 3.49519 16.9432C3.5161 17.6542 3.82748 25.9452 4.06217 29.4889C4.08076 29.7724 4.31778 29.9931 4.6036 29.9931C4.61522 29.9931 4.62451 29.9908 4.63613 29.9908C4.64775 29.9908 4.65704 29.9931 4.66866 29.9931C4.95448 29.9931 5.1915 29.7724 5.21009 29.4889C5.44478 25.9452 5.75616 17.6542 5.77707 16.9432C5.86305 13.9572 5.80031 13.123 5.47964 9.98599H5.47499Z"/></symbol>
+  <symbol id="ark-b" viewBox="-6.1 3.38 29.62 29.62"><path fill="currentColor" d="M8.71203 3.37964C8.24962 3.37964 7.85923 3.70263 7.81276 4.1302C7.80346 4.20688 7.79649 4.28589 7.7872 4.36257C7.47582 7.44381 7.30387 10.532 7.45955 13.6226C7.53856 15.1655 8.07069 30.33 8.14273 32.4539C8.15202 32.7606 8.4053 33.0023 8.71203 33C9.01644 33 9.26508 32.7583 9.27437 32.4539C9.3557 30.0605 9.88551 15.1655 9.96452 13.6226C10.1202 10.5297 9.94825 7.44381 9.63687 4.36257C9.62758 4.28589 9.62061 4.20688 9.61131 4.1302C9.56484 3.70263 9.17213 3.37964 8.71203 3.37964Z"/><path fill="currentColor" d="M2.0685 19.1948C1.99181 18.6347 1.94069 18.0933 1.80127 17.5682C1.71762 17.2521 1.41553 17.0267 1.06465 17.0267C0.713772 17.0267 0.41169 17.2521 0.328036 17.5682C0.188613 18.0956 0.137492 18.6371 0.0608097 19.1948C-0.0925552 20.2032 0.081723 21.2024 0.172348 22.1993C0.237412 22.9499 0.397748 24.6857 0.49302 25.4316C0.509286 25.564 0.527876 25.6965 0.546465 25.8313C0.567379 26.1008 0.790455 26.3146 1.06465 26.3146C1.33885 26.3146 1.56425 26.1008 1.58284 25.8313C1.59911 25.6988 1.6177 25.5664 1.63629 25.4316C1.73156 24.6857 1.89189 22.9499 1.95696 22.1993C2.04758 21.2024 2.22186 20.2032 2.0685 19.1948Z"/><path fill="currentColor" d="M13.6312 9.98599C13.6173 9.85587 13.5917 9.73039 13.5708 9.60026C13.5151 9.2517 13.1944 8.99609 12.8156 8.99609C12.8063 8.99609 12.7994 8.99609 12.7901 8.99609C12.7808 8.99609 12.7738 8.99609 12.7645 8.99609C12.3857 8.99609 12.0674 9.25403 12.0093 9.60026C11.9884 9.72806 11.9628 9.85587 11.9489 9.98599C11.6259 13.123 11.5655 13.9572 11.6514 16.9432C11.6724 17.6542 11.9837 25.9452 12.2184 29.4889C12.237 29.7724 12.474 29.9931 12.7598 29.9931C12.7715 29.9931 12.7808 29.9908 12.7924 29.9908C12.804 29.9908 12.8133 29.9931 12.8249 29.9931C13.1107 29.9931 13.3477 29.7724 13.3663 29.4889C13.601 25.9452 13.9124 17.6542 13.9333 16.9432C14.0193 13.9572 13.9566 13.123 13.6359 9.98599H13.6312Z"/><path fill="currentColor" d="M17.3609 19.1948C17.2842 18.6347 17.2331 18.0933 17.0936 17.5682C17.01 17.2521 16.7079 17.0267 16.357 17.0267C16.0061 17.0267 15.704 17.2521 15.6204 17.5682C15.481 18.0956 15.4299 18.6371 15.3532 19.1948C15.1998 20.2032 15.3741 21.2024 15.4647 22.1993C15.5298 22.9499 15.6901 24.6857 15.7854 25.4316C15.8016 25.564 15.8202 25.6965 15.8388 25.8313C15.8597 26.1008 16.0828 26.3146 16.357 26.3146C16.6312 26.3146 16.8566 26.1008 16.8752 25.8313C16.8915 25.6988 16.9101 25.5664 16.9286 25.4316C17.0239 24.6857 17.1843 22.9499 17.2493 22.1993C17.3399 21.2024 17.5142 20.2032 17.3609 19.1948Z"/><path fill="currentColor" d="M5.47499 9.98599C5.46105 9.85587 5.43549 9.73039 5.41457 9.60026C5.3588 9.2517 5.03813 8.99609 4.65937 8.99609C4.65007 8.99609 4.6431 8.99609 4.63381 8.99609C4.62451 8.99609 4.61754 8.99609 4.60825 8.99609C4.22948 8.99609 3.91113 9.25403 3.85304 9.60026C3.83213 9.72806 3.80656 9.85587 3.79262 9.98599C3.46963 13.123 3.40921 13.9572 3.49519 16.9432C3.5161 17.6542 3.82748 25.9452 4.06217 29.4889C4.08076 29.7724 4.31778 29.9931 4.6036 29.9931C4.61522 29.9931 4.62451 29.9908 4.63613 29.9908C4.64775 29.9908 4.65704 29.9931 4.66866 29.9931C4.95448 29.9931 5.1915 29.7724 5.21009 29.4889C5.44478 25.9452 5.75616 17.6542 5.77707 16.9432C5.86305 13.9572 5.80031 13.123 5.47964 9.98599H5.47499Z"/></symbol>
+  <symbol id="or" viewBox="19.82 -36.43 365.56 365.56"><path fill="#7624F4" d="M303.9475,17.19926c42.79734,0,77.48933,34.69327,77.48933,77.48933s-34.69199,77.48933-77.48933,77.48933l76.86166,76.86244c9.76367,9.76313,2.84903,26.45667-10.95697,26.45667h-220.88335c-71.32686,0-129.14889-57.82202-129.14889-129.14889S77.64197,17.19926,148.96884,17.19926h154.97866ZM148.96884,68.85881c-42.79607,0-77.48933,34.69327-77.48933,77.48933s34.69327,77.48933,77.48933,77.48933,77.48933-34.69327,77.48933-77.48933-34.69327-77.48933-77.48933-77.48933Z"/></symbol>
+  <symbol id="or-b" viewBox="19.82 -36.43 365.56 365.56"><path fill="currentColor" d="M303.9475,17.19926c42.79734,0,77.48933,34.69327,77.48933,77.48933s-34.69199,77.48933-77.48933,77.48933l76.86166,76.86244c9.76367,9.76313,2.84903,26.45667-10.95697,26.45667h-220.88335c-71.32686,0-129.14889-57.82202-129.14889-129.14889S77.64197,17.19926,148.96884,17.19926h154.97866ZM148.96884,68.85881c-42.79607,0-77.48933,34.69327-77.48933,77.48933s34.69327,77.48933,77.48933,77.48933,77.48933-34.69327,77.48933-77.48933-34.69327-77.48933-77.48933-77.48933Z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -6" />
+  <path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -10" />
+  <path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -14" />
+  <path d="M4 20h14" /></symbol>
+  <symbol id="i-award" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 1 0 12 0a6 6 0 1 0 -12 0" />
+  <path d="M12 15l3.4 5.89l1.598 -3.233l3.598 .232l-3.4 -5.889" />
+  <path d="M6.802 12l-3.4 5.89l3.598 -.233l1.598 3.232l3.4 -5.889" /></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l-8 4l8 4l8 -4l-8 -4" />
+  <path d="M4 12l8 4l8 -4" />
+  <path d="M4 16l8 4l8 -4" /></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 7.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+  <path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3" /></symbol>
+  <symbol id="i-pr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+  <path d="M4 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+  <path d="M16 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+  <path d="M6 8l0 8" />
+  <path d="M11 6h5a2 2 0 0 1 2 2v8" />
+  <path d="M14 9l-3 -3l3 -3" /></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9 6l9 -6l-9 -6l-9 6" />
+  <path d="M21 9v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10" />
+  <path d="M3 19l6 -6" />
+  <path d="M15 13l6 6" /></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" />
+  <path d="M7 11l5 5l5 -5" />
+  <path d="M12 4l0 12" /></symbol>
+</svg>
+
+<header>
+  <h1>合作伙伴 · 侧边栏设计对比</h1>
+  <p>只保留 logo（不显示名称），固定 3 家：火山 / Router One / OpenRouter。</p>
+  <div class="toggles">
+    <label class="toggle"><input type="checkbox" id="mono"> 黑色 logo</label>
+    <label class="toggle"><input type="checkbox" id="ark"> 火山改用「方舟」标（默认火山引擎）</label>
+  </div>
+</header>
+
+<main>
+  <section class="variant a">
+    <h2><span class="badge">A</span>标题 + 一行 logo</h2>
+    <div class="frame">
+    <nav class="nav">
+      <a class="nav-item active" href="#"><svg class="ic" stroke-width="2"><use href="#i-chart"/></svg><span>我的用量</span></a>
+      <a class="nav-item rank" href="#"><svg class="ic" stroke-width="2"><use href="#i-award"/></svg><span>用户排行</span></a>
+      <a class="nav-item" href="#"><svg class="ic" stroke-width="2"><use href="#i-stack"/></svg><span>模型排行</span></a>
+      <a class="nav-item" href="#"><svg class="ic" stroke-width="2"><use href="#i-tag"/></svg><span>模型价格</span></a>
+    </nav>
+    <div class="card">
+      <div class="tiles">
+        <a class="tile" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-pr"/></svg><span>参与贡献</span></a>
+        <span class="vline"></span>
+        <a class="tile" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-mail"/></svg><span>问题反馈</span></a>
+      </div>
+      <a class="dl" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-download"/></svg><span>客户端下载</span></a>
+    </div>
+
+    <div class="card partner">
+      <p class="cap">合作伙伴</p>
+      <div class="pl-row"><a class="pl" href="#" title="火山引擎" aria-label="火山引擎"><svg class="logo"><use data-logo="volc" href="#volc"/></svg></a><a class="pl" href="#" title="Router One" aria-label="Router One"><svg class="logo"><use data-logo="ro" href="#ro"/></svg></a><a class="pl" href="#" title="OpenRouter" aria-label="OpenRouter"><svg class="logo"><use data-logo="or" href="#or"/></svg></a></div>
+    </div>
+    </div>
+    <p class="note">最中性：左对齐一行，和「客户端下载」同一套留白。</p>
+  </section>
+
+  <section class="variant c">
+    <h2><span class="badge">C</span>标题 + 三等分 tile</h2>
+    <div class="frame">
+    <nav class="nav">
+      <a class="nav-item active" href="#"><svg class="ic" stroke-width="2"><use href="#i-chart"/></svg><span>我的用量</span></a>
+      <a class="nav-item rank" href="#"><svg class="ic" stroke-width="2"><use href="#i-award"/></svg><span>用户排行</span></a>
+      <a class="nav-item" href="#"><svg class="ic" stroke-width="2"><use href="#i-stack"/></svg><span>模型排行</span></a>
+      <a class="nav-item" href="#"><svg class="ic" stroke-width="2"><use href="#i-tag"/></svg><span>模型价格</span></a>
+    </nav>
+    <div class="card">
+      <div class="tiles">
+        <a class="tile" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-pr"/></svg><span>参与贡献</span></a>
+        <span class="vline"></span>
+        <a class="tile" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-mail"/></svg><span>问题反馈</span></a>
+      </div>
+      <a class="dl" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-download"/></svg><span>客户端下载</span></a>
+    </div>
+
+    <div class="card partner">
+      <p class="cap">合作伙伴</p>
+      <div class="ptiles"><a class="pl" href="#" title="火山引擎" aria-label="火山引擎"><svg class="logo"><use data-logo="volc" href="#volc"/></svg></a><a class="pl" href="#" title="Router One" aria-label="Router One"><svg class="logo"><use data-logo="ro" href="#ro"/></svg></a><a class="pl" href="#" title="OpenRouter" aria-label="OpenRouter"><svg class="logo"><use data-logo="or" href="#or"/></svg></a></div>
+    </div>
+    </div>
+    <p class="note">三个等宽格子居中，和上面「参与贡献 / 问题反馈」同构。</p>
+  </section>
+
+  <section class="variant d">
+    <h2><span class="badge">D</span>标题 + 品牌卡</h2>
+    <div class="frame">
+    <nav class="nav">
+      <a class="nav-item active" href="#"><svg class="ic" stroke-width="2"><use href="#i-chart"/></svg><span>我的用量</span></a>
+      <a class="nav-item rank" href="#"><svg class="ic" stroke-width="2"><use href="#i-award"/></svg><span>用户排行</span></a>
+      <a class="nav-item" href="#"><svg class="ic" stroke-width="2"><use href="#i-stack"/></svg><span>模型排行</span></a>
+      <a class="nav-item" href="#"><svg class="ic" stroke-width="2"><use href="#i-tag"/></svg><span>模型价格</span></a>
+    </nav>
+    <div class="card">
+      <div class="tiles">
+        <a class="tile" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-pr"/></svg><span>参与贡献</span></a>
+        <span class="vline"></span>
+        <a class="tile" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-mail"/></svg><span>问题反馈</span></a>
+      </div>
+      <a class="dl" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-download"/></svg><span>客户端下载</span></a>
+    </div>
+
+    <div class="card partner">
+      <p class="cap">合作伙伴</p>
+      <div class="pl-row"><a class="pl" href="#" title="火山引擎" aria-label="火山引擎"><svg class="logo"><use data-logo="volc" href="#volc"/></svg></a><a class="pl" href="#" title="Router One" aria-label="Router One"><svg class="logo"><use data-logo="ro" href="#ro"/></svg></a><a class="pl" href="#" title="OpenRouter" aria-label="OpenRouter"><svg class="logo"><use data-logo="or" href="#or"/></svg></a></div>
+    </div>
+    </div>
+    <p class="note">浅蓝渐变底 + 居中一行，像推荐位但不抢主色。</p>
+  </section>
+
+  <section class="variant g">
+    <h2><span class="badge">G</span>标题 + 大 logo</h2>
+    <div class="frame">
+    <nav class="nav">
+      <a class="nav-item active" href="#"><svg class="ic" stroke-width="2"><use href="#i-chart"/></svg><span>我的用量</span></a>
+      <a class="nav-item rank" href="#"><svg class="ic" stroke-width="2"><use href="#i-award"/></svg><span>用户排行</span></a>
+      <a class="nav-item" href="#"><svg class="ic" stroke-width="2"><use href="#i-stack"/></svg><span>模型排行</span></a>
+      <a class="nav-item" href="#"><svg class="ic" stroke-width="2"><use href="#i-tag"/></svg><span>模型价格</span></a>
+    </nav>
+    <div class="card">
+      <div class="tiles">
+        <a class="tile" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-pr"/></svg><span>参与贡献</span></a>
+        <span class="vline"></span>
+        <a class="tile" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-mail"/></svg><span>问题反馈</span></a>
+      </div>
+      <a class="dl" href="#"><svg class="ic" stroke-width="1.75"><use href="#i-download"/></svg><span>客户端下载</span></a>
+    </div>
+
+    <div class="card partner">
+      <p class="cap">合作伙伴</p>
+      <div class="pl-row"><a class="pl" href="#" title="火山引擎" aria-label="火山引擎"><svg class="logo"><use data-logo="volc" href="#volc"/></svg></a><a class="pl" href="#" title="Router One" aria-label="Router One"><svg class="logo"><use data-logo="ro" href="#ro"/></svg></a><a class="pl" href="#" title="OpenRouter" aria-label="OpenRouter"><svg class="logo"><use data-logo="or" href="#or"/></svg></a></div>
+    </div>
+    </div>
+    <p class="note">32px 大标、无底色，识别度最高。</p>
+  </section>
+</main>
+
+<script>
+  const state = { mono: false, ark: false };
+  const sync = () => {
+    document.body.classList.toggle('mono', state.mono);
+    document.querySelectorAll('use[data-logo]').forEach((use) => {
+      const base = use.dataset.logo === 'volc' && state.ark ? 'ark' : use.dataset.logo;
+      use.setAttribute('href', '#' + base + (state.mono ? '-b' : ''));
+    });
+  };
+  document.getElementById('mono').addEventListener('change', (event) => {
+    state.mono = event.target.checked;
+    sync();
+  });
+  document.getElementById('ark').addEventListener('change', (event) => {
+    state.ark = event.target.checked;
+    sync();
+  });
+</script>
+</body>
+</html>
