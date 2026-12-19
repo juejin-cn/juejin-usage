@@ -49,6 +49,7 @@ import {
   opencodeDbPath,
   opencodeMessagesDir,
   qoderCliProjectsDirs,
+  qoderDesktopMainDbEntries,
   qoderIdeLocalDbEntries,
   qoderWorkProjectsDirs,
   qwenworkProjectsDirs,
@@ -109,6 +110,7 @@ export function isSyncSourcePresent(source: string): boolean {
     case 'qoder':
       return anyExists([
         ...qoderIdeLocalDbEntries().map((e) => e.dbPath),
+        ...qoderDesktopMainDbEntries().map((e) => e.dbPath),
         ...qoderCliProjectsDirs(),
         ...qoderWorkProjectsDirs(),
       ]);

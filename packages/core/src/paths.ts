@@ -602,6 +602,37 @@ export function qoderIdeLocalDbEntries(): Array<{
   }));
 }
 
+/**
+ * Qoder Desktop 0.4+ Electron app-support dirs (`main.sqlite` lives here).
+ * Distinct from the legacy `Qoder` / `QoderCN` SharedClientCache layout.
+ */
+export type QoderDesktopVariant = {
+  collector: 'qoder-ide' | 'qoder-cn-ide';
+  appSupportName: string;
+};
+
+export function qoderDesktopVariants(): QoderDesktopVariant[] {
+  return [
+    { collector: 'qoder-ide', appSupportName: 'com.qoder.app.stable' },
+    { collector: 'qoder-cn-ide', appSupportName: 'com.qodercn.app.stable' },
+  ];
+}
+
+/** Path to Desktop `main.sqlite` (turn_total_tokens). */
+export function qoderDesktopMainDbPath(appSupportName: string): string {
+  return join(appSupportBase(), appSupportName, 'main.sqlite');
+}
+
+export function qoderDesktopMainDbEntries(): Array<{
+  collector: 'qoder-ide' | 'qoder-cn-ide';
+  dbPath: string;
+}> {
+  return qoderDesktopVariants().map((v) => ({
+    collector: v.collector,
+    dbPath: qoderDesktopMainDbPath(v.appSupportName),
+  }));
+}
+
 /** Qoder CLI transcript roots (`~/.qoder/projects`). */
 export function qoderCliProjectsDirs(): string[] {
   return [join(homedir(), '.qoder', 'projects')];

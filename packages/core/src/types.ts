@@ -223,8 +223,13 @@ export interface CursorsFile {
     seenHashes?: string[];
     /** Per JSONL file byte cursors for CLI / Work transcripts. */
     files?: Record<string, ClaudeFileCursor>;
-    /** Per IDE local.db: last gmt_create ms processed. */
+    /** Per IDE local.db / Desktop main.sqlite: last created_at / gmt_create ms. */
     ideWatermarks?: Record<string, number>;
+    /**
+     * Session ids whose JSONL already carries authoritative token fields.
+     * Desktop `main.sqlite` rollups skip these to avoid double-counting.
+     */
+    detailedTokenSessions?: string[];
   };
   trae?: {
     /** chat_turn ids (or equivalent) already counted, keyed by collector. */
