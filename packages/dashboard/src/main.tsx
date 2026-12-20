@@ -5,6 +5,7 @@ import { ThemeProvider } from './hooks/useTheme';
 import { getTauriDesktopBridge } from './lib/tauri-desktop';
 import { dismissBootSplash } from './lib/boot-splash';
 import { NotchReceiptView } from './components/NotchReceiptView';
+import { DesktopWidgetView } from './components/DesktopWidgetView';
 import { TrayPopoverView } from './components/TrayPopoverView';
 import { router } from './router';
 import './index.css';
@@ -33,6 +34,8 @@ createRoot(document.getElementById('root')!).render(
         <TrayPopoverView />
       ) : desktopView === 'notch-receipt' ? (
         <NotchReceiptView />
+      ) : desktopView === 'desktop-widget' ? (
+        <DesktopWidgetView />
       ) : (
         <RouterProvider router={router} />
       )}

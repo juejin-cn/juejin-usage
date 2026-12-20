@@ -1,6 +1,26 @@
 export type TauriTrayUsageStyle = 'stacked' | 'compact';
 export interface TauriPetPreferences {showTrayUsage:boolean;trayUsageMode:'both'|'tokens'|'cost';trayUsageStyle?:TauriTrayUsageStyle;trayUsageChineseUnits?:boolean;enabled:boolean;selectedPetId:string;scale:number;frameIntervalMs:number;autoMoveEnabled:boolean;autoMoveIntervalMinutes:number;syncFeedbackEnabled:boolean;syncFeedbackDurationSec:number;}
 export type TauriDockMode = 'hide' | 'window' | 'show';
+export type TauriWidgetId = 'today-pulse' | 'token-mix' | 'usage-heatmap' | 'cost-ticker';
+export type TauriWidgetLayer = 'desktop' | 'floating';
+export type TauriWidgetMaterial = 'glass' | 'dark-glass' | 'solid';
+export interface TauriWidgetInstanceConfig {
+  enabled: boolean;
+  position: [number, number] | null;
+}
+export interface TauriWidgetPreferences {
+  layer: TauriWidgetLayer;
+  material: TauriWidgetMaterial;
+  locked: boolean;
+  widgets: Record<TauriWidgetId, TauriWidgetInstanceConfig>;
+}
+export interface TauriWidgetPreferenceChanges {
+  layer?: TauriWidgetLayer;
+  material?: TauriWidgetMaterial;
+  locked?: boolean;
+  toggle?: [TauriWidgetId, boolean];
+  resetPositions?: boolean;
+}
 export interface TauriStartupSettings { supported: boolean; openAtLogin: boolean; launchHidden: boolean; dockMode?: TauriDockMode; }
 export interface TauriUpdateSnapshot {status:'disabled'|'idle'|'checking'|'available'|'downloaded'|'notAvailable'|'downloading'|'installing'|'error';currentVersion:string;downloadedBytes?:number;totalBytes?:number|null;completedVersion?:string|null;availableVersion:string|null;message:string|null;}
 export interface TauriRuntimeSnapshot { phase: 'starting' | 'ready' | 'recovering' | 'failed' | 'stopped'; attempt: number; reason: string | null; }
@@ -12,6 +32,11 @@ export interface TauriDesktopBridge {
   setPetPreferences: (changes: Partial<TauriPetPreferences>) => Promise<TauriPetPreferences>;
   onPetPreferences: (callback: (value:TauriPetPreferences) => void) => () => void;
   openPetDirectory: () => Promise<void>;
+  getWidgetPreferences?: () => Promise<TauriWidgetPreferences>;
+  setWidgetPreferences?: (changes: TauriWidgetPreferenceChanges) => Promise<TauriWidgetPreferences>;
+  onWidgetPreferences?: (callback: (value: TauriWidgetPreferences) => void) => () => void;
+  dragWidget?: () => Promise<void>;
+  hideWidget?: () => Promise<void>;
   getStartupSettings: () => Promise<TauriStartupSettings>;
   setStartupSettings: (changes: {openAtLogin?: boolean; launchHidden?: boolean; dockMode?: TauriDockMode}) => Promise<TauriStartupSettings>;
   onStartupSettings: (callback: (value: TauriStartupSettings) => void) => () => void;
