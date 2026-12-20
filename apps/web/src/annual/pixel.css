@@ -1001,7 +1001,7 @@
 .annual-pixel .save-card {
   width: 100%;
   max-width: 650px;
-  padding: 16px 18px;
+  padding: 16px;
   text-align: left;
   display: flex;
   flex-direction: column;
@@ -1028,6 +1028,12 @@
 .annual-pixel .save-user-meta {
   min-width: 0;
 }
+.annual-pixel .save-handle,
+.annual-pixel .save-persona,
+.annual-pixel .ns-val,
+.annual-pixel .save-card .qr-cta b {
+  text-shadow: 0.5px 0 currentColor;
+}
 .annual-pixel .save-handle {
   font-family: var(--font-din);
   font-size: 18px;
@@ -1038,7 +1044,7 @@
   align-items: center;
   gap: 5px;
   margin-top: 2px;
-  padding: 2px 8px;
+  padding: 4px;
   border-radius: 4px;
   background: var(--gold-soft);
   color: #5A3B00;
@@ -1048,11 +1054,12 @@
 .annual-pixel .save-tag {
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--gold-dark);
-  padding: 3px 8px;
+  color: #775000;
+  padding: 6px;
   border-radius: 4px;
   background: var(--gold-soft);
-  box-shadow: 0 0 0 1.5px #F2D379;
+  box-shadow: 0 0 0 2px #ECC762, 0 2px #D5A52E;
+  text-shadow: 0.5px 0 currentColor;
   white-space: nowrap;
 }
 .annual-pixel .bento-row-1 {
@@ -1071,10 +1078,10 @@
   gap: 8px;
 }
 .annual-pixel .bento-tile {
-  padding: 9px 11px;
+  padding: 10px;
   border-radius: 5px;
   background: #F4F8FE;
-  box-shadow: 0 0 0 2px #DCE5F4;
+  box-shadow: 0 0 0 2px #CBD9EF;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1091,8 +1098,8 @@
 }
 .annual-pixel .bento-tile.agent-tile {
   background: #FFFFFF;
-  box-shadow: 0 0 0 2px #B9D4FF;
-  justify-content: space-between;
+  box-shadow: 0 0 0 2px #ABC9FF;
+  justify-content: center;
   gap: 6px;
 }
 .annual-pixel .tile-kicker {
@@ -1110,7 +1117,7 @@
   font-size: 36px;
   line-height: 1.05;
   color: var(--blue);
-  text-shadow: 2px 2px 0 var(--gold);
+  text-shadow: 0.6px 0 currentColor, 2px 2px 0 var(--gold);
   margin: 2px 0 4px;
 }
 .annual-pixel .tile-val {
@@ -1184,7 +1191,7 @@
 }
 .annual-pixel .top-agent-pct {
   margin-left: auto;
-  padding: 2px 7px;
+  padding: 4px;
   border-radius: 4px;
   background: var(--blue-soft);
   color: var(--blue-dark);
@@ -1234,7 +1241,7 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: 10px;
   border-radius: 5px;
   background: #1E2A4A;
   color: #F4F7FF;
@@ -1261,12 +1268,12 @@
 .annual-pixel .ns-val.gold {
   color: #FFD64D;
 }
-.annual-pixel .qr-dock {
+.annual-pixel .save-card .qr-dock {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 12px;
+  padding: 10px;
   border-radius: 5px;
   background: #F5F9FF;
   box-shadow: 0 0 0 2px #C8DAFA, 3px 3px 0 #B3CCFA;
@@ -1311,7 +1318,7 @@
 .annual-pixel .qr-url {
   display: inline-block;
   margin-top: 4px;
-  padding: 2px 8px;
+  padding: 4px;
   border-radius: 3px;
   background: var(--gold-soft);
   color: #5A3B00;

@@ -151,6 +151,7 @@ function AnnualContent({ year, soft, preview }: { year: number; soft: boolean; p
       <section className="yr-entry" aria-labelledby="annual-entry-title">
         <img className="yr-pets" alt="" src={soft ? clay : pixel} />
         <header className="yr-entry-header">
+          <p className="yr-edition">VibeCoding <span>{year}</span></p>
           <h1 id="annual-entry-title">{heading}</h1>
           <div className="yr-entry-links">
             {state.kind === 'unauthenticated' && (

@@ -28,12 +28,11 @@ import {
   AnnualSprites,
   buildMiniHeatmapLevels,
   ModelShareBar,
-  copyPosterCanvas,
+  copyAnnualPoster,
   CountUpValue,
-  exportClayPoster,
+  saveAnnualPoster,
   getStagePoint,
   QrCodeSvg,
-  renderClayPosterCanvas,
   UsageChartIcon,
   VolumeMuteIcon,
   VolumePlayingIcon,
@@ -147,6 +146,7 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
   const holdIntRef = useRef<number | null>(null);
   const holdValRef = useRef(0);
   const [copyState, setCopyState] = useState<'idle' | 'image' | 'text'>('idle');
+  const posterRef = useRef<HTMLDivElement>(null);
   const copyBtnRef = useRef<HTMLButtonElement>(null);
   const miniHeatmap = useMemo(() => buildMiniHeatmapLevels(data), [data]);
 
@@ -962,11 +962,12 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
         {/* 09 Rich Bento Summary Share Poster */}
         <section className={`scene${cur === 8 ? ' on' : ''}`}>
           <div className="inner" ref={setInnerRef(8)}>
-            <div className="clay sum-clay">
+            <div className="clay sum-clay" ref={posterRef}>
+              <AnnualSprites theme="clay" prefix="poster-" />
               <div className="sum-head">
                 <div className="brand">
                   <svg className="brand-ico">
-                    <use href="#ico-juejin" />
+                    <use href="#poster-ico-juejin" />
                   </svg>
                   <span>
                     @{data.user.handle} · {data.user.year}
@@ -1062,12 +1063,15 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
                   <div className="clay-top-agent">
                     {data.agents[0] && (
                       <svg className="clay-top-agent-ico">
-                        <use href={data.agents[0].icon} />
+                        <use href={`#poster-${data.agents[0].icon.slice(1)}`} />
                       </svg>
                     )}
                     <b className="clay-top-agent-name">{data.agents[0]?.name ?? 'AI Agent'}</b>
                     <span className="clay-top-agent-pct">{data.agents[0]?.share ?? 100}%</span>
                   </div>
+                  {data.leadingModel && (
+                    <p className="summary-leading-model">主力模型 · {data.leadingModel}</p>
+                  )}
                   <div className="clay-bar" style={{ height: 12, padding: 2 }}>
                     {data.agents.map((a, i) => (
                       <div
@@ -1114,52 +1118,61 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
                 <div className="qr-box">
                   <QrCodeSvg url={data.share.url} fg="#1F2A44" bg="#FFFFFF" accent="#2B84FF" rounded />
                   <svg className="qr-logo">
-                    <use href="#ico-juejin" />
+                    <use href="#poster-ico-juejin" />
                   </svg>
                 </div>
               </div>
-
-              <div className="sum-actions">
-                <button
-                  ref={saveBtnRef}
-                  className="clay-btn"
-                  type="button"
-                  onClick={() => {
-                    exportClayPoster(data, persona, rateLabel);
-                    const [fx, fy] = getStagePoint(stageRef.current, saveBtnRef.current);
-                    burstSparks(fx, fy, 20, 90);
-                    popBubble(fx, fy - 16, '海报已生成下载 🎉');
-                    tone(987, 'sine', 0.18, 0.06);
-                  }}
-                >
-                  <IconDownload size={17} stroke={2.4} />
-                  <span>保存海报</span>
-                </button>
-                <button
-                  ref={copyBtnRef}
-                  className="clay-btn soft"
-                  type="button"
-                  onClick={async () => {
-                    const cv = renderClayPosterCanvas(data, persona, rateLabel);
-                    const fallbackTxt = `我的 ${data.user.year} 掘金 AI 编程年报：${totalTok.formatted} Token · ${persona.short}｜扫码生成你的：${data.share.url}`;
-                    const mode = await copyPosterCanvas(cv, fallbackTxt);
-                    setCopyState(mode);
-                    const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
-                    burstSparks(fx, fy, 14, 68);
-                    popBubble(fx, fy - 16, mode === 'image' ? '年终总结卡片已复制 🖼️' : '文案已复制 📋');
-                    tone(880, 'sine', 0.18, 0.06);
-                    window.setTimeout(() => setCopyState('idle'), 2000);
-                  }}
-                >
-                  <IconCopy size={17} stroke={2.4} />
-                  <span>
-                    {copyState === 'image' ? '已复制' : copyState === 'text' ? '已复制文案' : '复制海报'}
-                  </span>
-                </button>
-                <button className="clay-btn soft" type="button" title="重看一遍" aria-label="重看一遍" onClick={() => go(0)}>
-                  <IconRefresh size={17} stroke={2.4} />
-                </button>
-              </div>
+            </div>
+            <div className="sum-actions">
+              <button
+                ref={saveBtnRef}
+                className="clay-btn"
+                type="button"
+                onClick={async () => {
+                  if (!posterRef.current) return;
+                  const [fx, fy] = getStagePoint(stageRef.current, saveBtnRef.current);
+                  try {
+                    await saveAnnualPoster(posterRef.current, `vibe-coding-${data.user.year}-${data.user.handle}-clay.png`);
+                  } catch {
+                    popBubble(fx, fy - 14, '海报生成失败，请重试');
+                    return;
+                  }
+                  burstSparks(fx, fy, 20, 90);
+                  popBubble(fx, fy - 16, '海报已生成下载 🎉');
+                  tone(987, 'sine', 0.18, 0.06);
+                }}
+              >
+                <IconDownload size={17} stroke={2.4} />
+                <span>保存海报</span>
+              </button>
+              <button
+                ref={copyBtnRef}
+                className="clay-btn soft"
+                type="button"
+                onClick={async () => {
+                  if (!posterRef.current) return;
+                  const fallbackTxt = `我的 ${data.user.year} 掘金 AI 编程年报：${totalTok.formatted} Token · ${persona.short}｜扫码生成你的：${data.share.url}`;
+                  const mode = await copyAnnualPoster(posterRef.current, fallbackTxt);
+                  const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
+                  if (mode === 'error') {
+                    popBubble(fx, fy - 14, '复制失败，请重试');
+                    return;
+                  }
+                  setCopyState(mode);
+                  burstSparks(fx, fy, 14, 68);
+                  popBubble(fx, fy - 16, mode === 'image' ? '年终总结卡片已复制 🖼️' : '文案已复制 📋');
+                  tone(880, 'sine', 0.18, 0.06);
+                  window.setTimeout(() => setCopyState('idle'), 2000);
+                }}
+              >
+                <IconCopy size={17} stroke={2.4} />
+                <span>
+                  {copyState === 'image' ? '已复制' : copyState === 'text' ? '已复制文案' : '复制海报'}
+                </span>
+              </button>
+              <button className="clay-btn soft" type="button" title="重看一遍" aria-label="重看一遍" onClick={() => go(0)}>
+                <IconRefresh size={17} stroke={2.4} />
+              </button>
             </div>
           </div>
         </section>

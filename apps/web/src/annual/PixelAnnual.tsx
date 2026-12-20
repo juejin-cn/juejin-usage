@@ -17,9 +17,9 @@ import {
   AnnualSprites,
   buildMiniHeatmapLevels,
   ModelShareBar,
-  copyPosterCanvas,
+  copyAnnualPoster,
   CountUpValue,
-  exportPixelPoster,
+  saveAnnualPoster,
   getStagePoint,
   PxBoltIcon,
   PxCalendarIcon,
@@ -33,7 +33,6 @@ import {
   PxReplayIcon,
   PxTrophyIcon,
   QrCodeSvg,
-  renderPixelPosterCanvas,
   UsageChartIcon,
   VolumeMuteIcon,
   VolumePlayingIcon,
@@ -111,6 +110,7 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
   const [litWins, setLitWins] = useState<boolean[]>(() => Array.from({ length: 12 }, (_, i) => i === 5));
   const [activeMeme, setActiveMeme] = useState(0);
   const [copyState, setCopyState] = useState<'idle' | 'image' | 'text'>('idle');
+  const posterRef = useRef<HTMLDivElement>(null);
   const copyBtnRef = useRef<HTMLButtonElement>(null);
   const miniHeatmap = useMemo(() => buildMiniHeatmapLevels(data), [data]);
 
@@ -914,12 +914,13 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
         {/* 09 Bento Save Cartridge Poster */}
         <section className={`scene${idx === 8 ? ' on' : ''}`}>
           <div className="inner">
-            <div className="px-card gold save-card">
+            <div className="px-card gold save-card" ref={posterRef}>
+              <AnnualSprites theme="pixel" prefix="poster-" />
               <div className="save-head">
                 <div className="save-user">
                   <span className="px-pet save-pet" onClick={(e) => handlePetClick(e, '存档成功 💾')}>
                     <svg width="42" height="42">
-                      <use href={persona.pet} />
+                      <use href={`#poster-${persona.pet.slice(1)}`} />
                     </svg>
                   </span>
                   <div className="save-user-meta">
@@ -1014,12 +1015,15 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
                   <div className="top-agent-row">
                     {data.agents[0] && (
                       <svg className="top-agent-ico">
-                        <use href={data.agents[0].icon} />
+                        <use href={`#poster-${data.agents[0].icon.slice(1)}`} />
                       </svg>
                     )}
                     <b className="top-agent-name">{data.agents[0]?.name ?? 'AI Agent'}</b>
                     <span className="top-agent-pct">{data.agents[0]?.share ?? 100}%</span>
                   </div>
+                  {data.leadingModel && (
+                    <p className="summary-leading-model">主力模型 · {data.leadingModel}</p>
+                  )}
                   <div className="mini-agent-bar">
                     {data.agents.map((a, i) => (
                       <i
@@ -1065,52 +1069,61 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
                 <div className="qr-box">
                   <QrCodeSvg url={data.share.url} fg="#243356" bg="#FFFFFF" accent="#2578FF" rounded={false} />
                   <svg className="qr-logo">
-                    <use href="#ico-juejin" />
+                    <use href="#poster-ico-juejin" />
                   </svg>
                 </div>
               </div>
-
-              <div className="save-actions">
-                <button
-                  ref={saveBtnRef}
-                  className="px-btn"
-                  type="button"
-                  onClick={() => {
-                    exportPixelPoster(data, persona, rateLabel);
-                    const [fx, fy] = getStagePoint(stageRef.current, saveBtnRef.current);
-                    pxBurst(fx, fy, 20, 86);
-                    pxPop(fx, fy - 14, '像素海报已保存 🎉');
-                    coinSfx();
-                  }}
-                >
-                  <PxDownloadIcon size={15} />
-                  <span>保存海报</span>
-                </button>
-                <button
-                  ref={copyBtnRef}
-                  className="px-btn soft"
-                  type="button"
-                  onClick={async () => {
-                    const cv = renderPixelPosterCanvas(data, persona, rateLabel);
-                    const fallbackTxt = `Vibe Coding ${data.user.year} 年度报告｜@${data.user.handle}\n称号：${persona.short}\n年度算力：${totalTok.formatted} Token (${formatUsd(S.apiUsd)}) · ${rateLabel} ${S.shareRate}% · 连烧 ${S.streakDays} 天\n扫码生成你的：${data.share.url}`;
-                    const mode = await copyPosterCanvas(cv, fallbackTxt);
-                    setCopyState(mode);
-                    const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
-                    pxBurst(fx, fy, 14, 62);
-                    pxPop(fx, fy - 14, mode === 'image' ? '年终总结卡片已复制 🖼️' : '文案已复制 📋');
-                    coinSfx();
-                    window.setTimeout(() => setCopyState('idle'), 2000);
-                  }}
-                >
-                  <PxCopyIcon size={15} />
-                  <span>
-                    {copyState === 'image' ? '已复制' : copyState === 'text' ? '已复制文案' : '复制海报'}
-                  </span>
-                </button>
-                <button className="px-btn soft" type="button" title="重看一遍" aria-label="重看一遍" onClick={() => go(0)}>
-                  <PxReplayIcon size={15} />
-                </button>
-              </div>
+            </div>
+            <div className="save-actions">
+              <button
+                ref={saveBtnRef}
+                className="px-btn"
+                type="button"
+                onClick={async () => {
+                  if (!posterRef.current) return;
+                  const [fx, fy] = getStagePoint(stageRef.current, saveBtnRef.current);
+                  try {
+                    await saveAnnualPoster(posterRef.current, `vibe-coding-${data.user.year}-${data.user.handle}-pixel.png`);
+                  } catch {
+                    pxPop(fx, fy - 14, '海报生成失败，请重试');
+                    return;
+                  }
+                  pxBurst(fx, fy, 20, 86);
+                  pxPop(fx, fy - 14, '像素海报已保存 🎉');
+                  coinSfx();
+                }}
+              >
+                <PxDownloadIcon size={15} />
+                <span>保存海报</span>
+              </button>
+              <button
+                ref={copyBtnRef}
+                className="px-btn soft"
+                type="button"
+                onClick={async () => {
+                  if (!posterRef.current) return;
+                  const fallbackTxt = `Vibe Coding ${data.user.year} 年度报告｜@${data.user.handle}\n称号：${persona.short}\n年度算力：${totalTok.formatted} Token (${formatUsd(S.apiUsd)}) · ${rateLabel} ${S.shareRate}% · 连烧 ${S.streakDays} 天\n扫码生成你的：${data.share.url}`;
+                  const mode = await copyAnnualPoster(posterRef.current, fallbackTxt);
+                  const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
+                  if (mode === 'error') {
+                    pxPop(fx, fy - 14, '复制失败，请重试');
+                    return;
+                  }
+                  setCopyState(mode);
+                  pxBurst(fx, fy, 14, 62);
+                  pxPop(fx, fy - 14, mode === 'image' ? '年终总结卡片已复制 🖼️' : '文案已复制 📋');
+                  coinSfx();
+                  window.setTimeout(() => setCopyState('idle'), 2000);
+                }}
+              >
+                <PxCopyIcon size={15} />
+                <span>
+                  {copyState === 'image' ? '已复制' : copyState === 'text' ? '已复制文案' : '复制海报'}
+                </span>
+              </button>
+              <button className="px-btn soft" type="button" title="重看一遍" aria-label="重看一遍" onClick={() => go(0)}>
+                <PxReplayIcon size={15} />
+              </button>
             </div>
           </div>
         </section>

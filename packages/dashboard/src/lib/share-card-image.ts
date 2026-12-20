@@ -74,12 +74,15 @@ export async function renderShareCardPng(node: HTMLElement): Promise<Blob> {
 }
 
 /** Renders a visible share poster at its current preview dimensions. */
-export async function renderSharePosterPng(node: HTMLElement): Promise<Blob> {
+export async function renderSharePosterPng(
+  node: HTMLElement,
+  { embedPageFonts = false }: { embedPageFonts?: boolean } = {},
+): Promise<Blob> {
   await waitForShareImageAssets(node);
 
   const blob = await toBlob(node, {
     cacheBust: true,
-    fontEmbedCSS: SHARE_CARD_FONT_EMBED_CSS,
+    fontEmbedCSS: embedPageFonts ? undefined : SHARE_CARD_FONT_EMBED_CSS,
     imagePlaceholder: TRANSPARENT_IMAGE_PLACEHOLDER,
     pixelRatio: 3,
   });
@@ -88,10 +91,13 @@ export async function renderSharePosterPng(node: HTMLElement): Promise<Blob> {
   return blob;
 }
 
-export function downloadShareCardPng(blob: Blob): void {
+export function downloadShareCardPng(
+  blob: Blob,
+  filename = `juejin-ai-usage-${new Date().toISOString().slice(0, 10)}.png`,
+): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  anchor.download = `juejin-ai-usage-${new Date().toISOString().slice(0, 10)}.png`;
+  anchor.download = filename;
   anchor.href = url;
   anchor.click();
   window.requestAnimationFrame(() => URL.revokeObjectURL(url));

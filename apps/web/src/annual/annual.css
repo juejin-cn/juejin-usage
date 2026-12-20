@@ -66,6 +66,28 @@
   gap: 16px;
   text-align: center;
 }
+.yr-edition {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 0.28em;
+  margin-bottom: -8px;
+  color: var(--blue-dark);
+  font: 800 clamp(28px, 7vw, 48px)/1.1 var(--font-sans);
+  letter-spacing: -0.025em;
+}
+.yr-edition span {
+  color: var(--ink);
+  background: linear-gradient(transparent 66%, var(--gold) 66%);
+}
+.yr-clay .yr-edition {
+  color: var(--blue-deep);
+}
+.yr-clay .yr-edition span {
+  padding-inline: 0.1em;
+  border-radius: 0.16em;
+}
 .yr-entry h1 {
   font-family: var(--font-sans);
   font-size: clamp(22px, 5vw, 32px);
@@ -232,4 +254,31 @@
     padding: 0 7px;
     font-size: 13px;
   }
+}
+
+:is(.annual-pixel .save-card, .annual-clay .sum-clay) {
+  overflow-wrap: anywhere;
+}
+.annual-pixel .save-head {
+  flex-wrap: wrap;
+}
+:is(.annual-pixel .mini-agent-item, .annual-clay .clay-agent-item) {
+  min-width: 0;
+  align-items: baseline;
+  white-space: normal;
+}
+:is(.annual-pixel .top-agent-name, .annual-clay .clay-top-agent-name) {
+  min-width: 0;
+  white-space: normal;
+}
+:is(.annual-pixel .top-agent-pct, .annual-clay .clay-top-agent-pct) {
+  flex-shrink: 0;
+}
+:is(.annual-pixel .save-persona, .annual-clay .sum-persona-pill) svg {
+  flex-shrink: 0;
+}
+.summary-leading-model {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.35;
 }

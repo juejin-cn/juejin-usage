@@ -997,7 +997,7 @@
 .annual-clay .clay-tile.agent {
   background: #F7FAFF;
   box-shadow: inset 0 2px 4px #fff, 0 3px 0 #C8DCFA;
-  justify-content: space-between;
+  justify-content: center;
   gap: 6px;
 }
 .annual-clay .clay-kicker {
