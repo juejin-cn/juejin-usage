@@ -1,3 +1,4 @@
+import annualButton from './assets/annual-2026.png';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import {
@@ -79,6 +80,8 @@ function useIsMobileViewport() {
   }, []);
   return mobile;
 }
+
+const reportYear = String(new Date(Date.now()+28800000).getUTCFullYear());
 
 export function WebShell() {
   const navigate = useNavigate();
@@ -281,6 +284,13 @@ export function WebShell() {
                             ))}
                           </div>
                         </div>
+                        <Link
+                          to="/$year" params={{year:reportYear}}
+                          className="group mx-auto mt-3 flex aspect-[10/3] w-full max-w-[200px] items-center justify-center overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-accent sm:max-[761px]:mt-2 sm:max-[761px]:aspect-auto"
+                        >
+                          {reportYear === '2026' && <img src={annualButton} alt="2026 年度总结" className="block h-auto w-[116%] max-w-none shrink-0 transition-transform group-hover:scale-[1.015] sm:max-[761px]:hidden" />}
+                          <span className={reportYear === '2026' ? "hidden text-center text-xs font-medium text-accent sm:max-[761px]:block" : "text-accent"}>{reportYear}<br />年报</span>
+                        </Link>
                       </div>
                     </aside>
                   )}
