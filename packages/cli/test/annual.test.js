@@ -110,3 +110,53 @@ test('annual submission rejects malformed or untrusted fields', () => {
   assert.equal(dates.safeParse({ '2026-12-31': 1 }).success, false);
   assert.equal(dates.safeParse({ '2027-02-29': 1 }).success, false);
 });
+
+import { buildAnnualReferences } from '../dist/annual-references.js';
+
+test('annual references offer usable fallback keywords and match observed usage only', () => {
+  const stats = {
+    tools: [{ name: 'Codex', tokens: 0 }],
+    modelCount: 1,
+    streak: 1,
+    tokens: 10,
+    sessions: 1,
+    latest: null,
+    activeDays: 1,
+    months: [],
+    peak: null,
+    models: [],
+    longestModelDays: 1,
+  };
+  const sparse = buildAnnualReferences(stats);
+  assert.equal(sparse.memes.length, 0);
+  assert.ok(sparse.keywords.length >= 3);
+
+  const matched = buildAnnualReferences({
+    ...stats,
+    tools: [{ name: 'Codex', tokens: 10 }],
+    modelCount: 23,
+    streak: 69,
+    activeDays: 197,
+    models: [{ name: 'model-a', tokens: 8 }],
+    months: Array.from({ length: 12 }, (_, i) => ({ model: `model-${i % 3}`, tokens: 1 })),
+    latest: { day: '2026-03-01', time: '03:52' },
+  });
+  assert.ok(matched.titles.includes('Tab 键焊死艺术家'));
+  for (const [phrase, evidence] of [
+    ['模型界海王', '使用过 23 款模型'],
+    ['防失忆护工', '最长连续活跃 69 天'],
+    ['端水大师', '月度主力共涉及 3 款模型'],
+    ['赛博全勤奖', '全年活跃 197 天'],
+  ]) {
+    assert.deepEqual(matched.memes.find((meme) => meme.phrase === phrase), { phrase, evidence });
+  }
+  assert.ok(matched.keywords.includes('终端搭档'));
+  assert.ok(matched.keywords.includes('月月在线'));
+  assert.ok(matched.keywords.includes('模型换挡'));
+  assert.ok(matched.keywords.includes('本命模型'));
+  assert.ok(matched.memes.some(({ phrase, evidence }) => (
+    phrase === '凌晨 Diff 猎人' && evidence.includes('03:52')
+  )));
+  assert.ok(matched.keywords.every((keyword) => keyword.length <= 8));
+  assert.ok(matched.titles.every((title) => title.length <= 16));
+});
