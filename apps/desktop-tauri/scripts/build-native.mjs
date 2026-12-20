@@ -1,5 +1,6 @@
 import { nativeBuildEnvironment } from './signing-env.mjs';
 import { dmgEnvironment, verifyDmgCompression } from './dmg-compression.mjs';
+import { embedWidgetIntoApp } from './embed-macos-widget.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,6 +56,12 @@ try{
     cleanupMountedVolumes();
     console.log('[desktop-tauri:build] DMG bundling hit a busy interstitial volume; retrying the bundle round');
     runBundle();
+  }
+  if (isMac) {
+    const appPath = join(bundleRoot, 'macos/Juejin Usage.app');
+    if (existsSync(appPath)) {
+      embedWidgetIntoApp(appPath);
+    }
   }
   if(compressDmg)verifyDmgCompression(join(bundleRoot,'dmg'));
 }finally{

@@ -22,7 +22,8 @@
     "golden": "node scripts/capture-golden.mjs",
     "golden:rust": "node scripts/verify-native-daily.mjs",
     "node:build:small-icu": "node scripts/build-small-icu.mjs",
-    "dev:once": "node scripts/dev.mjs --once"
+    "dev:once": "node scripts/dev.mjs --once",
+    "widget:install-dev": "node scripts/embed-macos-widget.mjs --dev-host"
   },
   "dependencies": {
     "@juejin-opensource/jusage-core": "workspace:*"
