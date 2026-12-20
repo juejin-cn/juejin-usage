@@ -113,6 +113,7 @@ export async function postBatch(
   token: string,
   deviceId: string,
   events: NonNullable<ReturnType<typeof bucketToIngestEvent>>[],
+  annual?: number,
   canSend?: () => boolean,
 ): Promise<{ accepted: number; duplicate: number; reportId: string }> {
   const payload = {
@@ -126,7 +127,7 @@ export async function postBatch(
   for (let attempt = 0; attempt < 4; attempt++) {
     // Check again after a 429 sleep, immediately before dispatch.
     if (canSend && !canSend()) throw new UploadCancelled();
-    const res = await fetch(`${apiUrl}/v1/model-usage/reports`, {
+    const res = await fetch(`${apiUrl}/v1/model-usage/reports${annual ? "?annual=" + annual : ""}`, {
       method: 'POST',
       headers: {
         'x-user-id': token,
@@ -192,9 +193,11 @@ export async function fetchRemoteUploadWatermark(
   apiUrl: string,
   token: string,
   deviceId: string,
+  annual?: number,
 ): Promise<RemoteUploadWatermark> {
   const url = new URL(`${normalizeApiUrl(apiUrl)}/functions/tud-sync-status`);
   url.searchParams.set('deviceId', deviceId);
+  if (annual) url.searchParams.set('annual', String(annual));
 
   try {
     const res = await fetch(url, {
@@ -484,7 +487,7 @@ export async function uploadToServer(
             .map((bucket) => bucketToIngestEvent(bucket, deviceId))
             .filter((ev): ev is NonNullable<typeof ev> => ev !== null);
           if (batch.length === 0) continue;
-          const result = await postBatch(apiUrl, token, deviceId, batch, canSend);
+          const result = await postBatch(apiUrl, token, deviceId, batch, undefined, canSend);
           requestCount += 1;
           acceptedTotal += result.accepted;
           duplicateTotal += result.duplicate;
@@ -696,7 +699,7 @@ export async function drainBackfillRound(
   let failed = false;
   if (events.length > 0) {
     try {
-      const posted = await postBatch(apiUrl, token, deviceId, events, canSend);
+      const posted = await postBatch(apiUrl, token, deviceId, events, undefined, canSend);
       accepted = posted.accepted;
       duplicate = posted.duplicate;
       failed = !shouldCommitBackfillBatch({
