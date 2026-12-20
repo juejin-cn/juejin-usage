@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { copyFileSync, mkdirSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
-import { cindyDbPaths, parseCindyIncremental } from '../src/parsers/cindy.js';
+import { cindyDbPaths, cindyProfileDirs, parseCindyIncremental } from '../src/parsers/cindy.js';
 import { resetSqliteQueryCache } from '../src/parsers/sqlite.js';
 import { TOOL_CATALOG } from '../src/tool-catalog.js';
 import { bucketToIngestEvent } from '../src/upload/events.js';
@@ -44,10 +45,13 @@ async function withCindyDb<T>(dbPath: string, fn: () => Promise<T>): Promise<T> 
   }
 }
 
-test('parseCindyIncremental reads daily_token_attribution and skips claude-code harness', async () => {
+test('parseCindyIncremental reads daily_token_attribution and skips claude-code and unknown harnesses', async () => {
   const { dbPath, db } = await createFixtureDb();
   const insert = db.prepare('INSERT INTO daily_token_attribution VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   insert.run('2026-12-18', 'xd', 'cindy-ai', 'claude-sonnet-4-5', 'claude-code', 1000, 200, 50, 30);
+  // Pre-0167 migrated rows are labelled unknown; they may include Claude Code usage
+  // and are already covered by the native claude parser → skipped.
+  insert.run('2026-12-18', 'anthropic', 'api', 'claude-sonnet-4-5', 'unknown', 550, 100, 0, 0);
   insert.run('2026-12-18', 'openai', 'subscription', 'gpt-5.1-codex', 'codex', 400, 80, 20, 10);
   insert.run('2026-12-18', 'anthropic', 'api', 'claude-opus-4-5', 'plugin:acp-x', 300, 60, 0, 0);
   insert.run(
@@ -66,6 +70,7 @@ test('parseCindyIncremental reads daily_token_attribution and skips claude-code 
   await withCindyDb(dbPath, async () => {
     const { result, cursors } = await parseCindyIncremental({}, SINCE);
     // claude-code harness is counted by the native claude parser → skipped.
+    // unknown rows cannot be attributed safely → skipped as well.
     assert.equal(result.eventsParsed, 3);
     assert.equal(result.filesProcessed, 1);
 
@@ -134,9 +139,9 @@ test('parseCindyIncremental tracks cumulative ledger deltas', async () => {
   });
 });
 
-test('parseCindyIncremental supports pre-harness schema and drops stale cursor keys', async () => {
+test('parseCindyIncremental skips legacy pre-harness rows and drops stale cursor keys', async () => {
   const { dbPath, db } = await createFixtureDb('tud-cindy-legacy-');
-  // Recreate with the pre-0167 shape (no harness column).
+  // Recreate with the pre-0167 shape (no harness column): every row is unknown.
   db.exec('DROP TABLE daily_token_attribution');
   db.exec(`CREATE TABLE daily_token_attribution (
     day TEXT NOT NULL,
@@ -156,24 +161,184 @@ test('parseCindyIncremental supports pre-harness schema and drops stale cursor k
 
   await withCindyDb(dbPath, async () => {
     const { result, cursors } = await parseCindyIncremental({}, SINCE);
-    assert.equal(result.eventsParsed, 1);
-    assert.equal(result.buckets[0]!.model, 'claude-sonnet-4-5');
-    assert.equal(cursors.cindy?.rows[Object.keys(cursors.cindy!.rows)[0]!]?.last.input_tokens, 120);
+    assert.equal(result.eventsParsed, 0);
+    assert.equal(result.buckets.length, 0);
+    assert.equal(Object.keys(cursors.cindy?.rows ?? {}).length, 0);
+
+    // Seed a named-harness cursor row, then let it disappear from the ledger.
+    const seeded = await parseCindyIncremental({}, SINCE);
+    const rows = (seeded.cursors.cindy!.rows as Record<string, unknown>);
+    rows[`${dbPath}|2026-12-17|openai|api|gpt-5.1-codex|pi`] = {
+      last: { input_tokens: 10, output_tokens: 5, cached_input_tokens: 0, cache_creation_input_tokens: 0 },
+    };
 
     // A row that disappeared is pruned once the ledger returns other rows.
     const db2 = new DatabaseSync(dbPath);
-    db2.exec('DELETE FROM daily_token_attribution');
-    db2.prepare('INSERT INTO daily_token_attribution VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-      '2026-12-18', 'openai', 'api', 'gpt-5.1-codex', 10, 5, 0, 0,
+    db2.exec('DROP TABLE daily_token_attribution');
+    db2.exec(`CREATE TABLE daily_token_attribution (
+      day TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      billing_source TEXT NOT NULL,
+      model TEXT NOT NULL,
+      harness TEXT NOT NULL DEFAULT 'unknown',
+      input_tokens INTEGER NOT NULL,
+      output_tokens INTEGER NOT NULL,
+      cache_read_tokens INTEGER NOT NULL,
+      cache_create_tokens INTEGER NOT NULL,
+      PRIMARY KEY(day, provider, billing_source, model, harness)
+    );`);
+    db2.prepare('INSERT INTO daily_token_attribution VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+      '2026-12-18', 'openai', 'api', 'gpt-5.1-codex', 'codex', 10, 5, 0, 0,
     );
     db2.close();
     resetSqliteQueryCache();
 
-    const next = await parseCindyIncremental(cursors, SINCE);
+    const next = await parseCindyIncremental(seeded.cursors, SINCE);
     assert.equal(next.result.eventsParsed, 1);
     assert.equal(Object.keys(next.cursors.cindy?.rows ?? {}).length, 1);
-    assert.match(Object.keys(next.cursors.cindy?.rows ?? {})[0]!, /gpt-5\.1-codex/);
+    assert.match(Object.keys(next.cursors.cindy?.rows ?? {})[0]!, /gpt-5\.1-codex\|codex$/);
   });
+});
+
+test('parseCindyIncremental keeps cursor rows when one of several databases is temporarily unreadable', async () => {
+  const { dbPath: dbA, db: dbAHandle } = await createFixtureDb('tud-cindy-multi-');
+  const dir = join(dbA, '..');
+  const dbB = join(dir, 'cindy-owner-b.db');
+  const dbBHandle = new DatabaseSync(dbB);
+  const schema = `CREATE TABLE daily_token_attribution (
+    day TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    billing_source TEXT NOT NULL,
+    model TEXT NOT NULL,
+    harness TEXT NOT NULL DEFAULT 'unknown',
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cache_read_tokens INTEGER NOT NULL,
+    cache_create_tokens INTEGER NOT NULL,
+    PRIMARY KEY(day, provider, billing_source, model, harness)
+  );`;
+  dbBHandle.exec(schema);
+  dbAHandle.prepare('INSERT INTO daily_token_attribution VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+    '2026-12-18', 'openai', 'api', 'gpt-5.1-codex', 'codex', 100, 0, 0, 0,
+  );
+  dbAHandle.close();
+  dbBHandle.prepare('INSERT INTO daily_token_attribution VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+    '2026-12-18', 'openai', 'api', 'gpt-5.1-codex', 'codex', 200, 0, 0, 0,
+  );
+  dbBHandle.close();
+
+  const backupB = join(await mkdtemp(join(tmpdir(), 'tud-cindy-backup-')), 'b.db');
+  copyFileSync(dbB, backupB);
+
+  await withCindyDb(dir, async () => {
+    const first = await parseCindyIncremental({}, SINCE);
+    assert.equal(first.result.eventsParsed, 2);
+    const totalFirst = first.result.buckets.reduce((sum, b) => sum + b.input_tokens, 0);
+    assert.equal(totalFirst, 300);
+    assert.equal(Object.keys(first.cursors.cindy?.rows ?? {}).length, 2);
+
+    // Second DB becomes unreadable (corrupt file): its cursor keys must survive.
+    await rm(`${dbB}-wal`, { force: true });
+    await rm(`${dbB}-shm`, { force: true });
+    await writeFile(dbB, 'not a sqlite database');
+    resetSqliteQueryCache();
+
+    const during = await parseCindyIncremental(first.cursors, SINCE);
+    assert.equal(during.result.eventsParsed, 0);
+    assert.equal(during.result.buckets.length, 0);
+    assert.equal(Object.keys(during.cursors.cindy?.rows ?? {}).length, 2);
+
+    // DB recovers unchanged: nothing is re-emitted (no double counting).
+    copyFileSync(backupB, dbB);
+    resetSqliteQueryCache();
+
+    const after = await parseCindyIncremental(during.cursors, SINCE);
+    assert.equal(after.result.eventsParsed, 0);
+    assert.equal(after.result.buckets.length, 0);
+    assert.equal(Object.keys(after.cursors.cindy?.rows ?? {}).length, 2);
+
+    // A later increment in the recovered DB is still picked up as a delta only.
+    const dbB2 = new DatabaseSync(dbB);
+    dbB2.prepare('UPDATE daily_token_attribution SET input_tokens = input_tokens + 50').run();
+    dbB2.close();
+    resetSqliteQueryCache();
+
+    const increment = await parseCindyIncremental(after.cursors, SINCE);
+    assert.equal(increment.result.eventsParsed, 1);
+    assert.equal(increment.result.buckets[0]!.input_tokens, 50);
+  });
+});
+
+test('parseCindyIncremental keeps usage of the UTC day containing statsSince', async () => {
+  const { dbPath, db } = await createFixtureDb();
+  const insert = db.prepare('INSERT INTO daily_token_attribution VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  insert.run('2026-12-17', 'openai', 'api', 'gpt-5.1-codex', 'codex', 10, 0, 0, 0);
+  insert.run('2026-12-18', 'openai', 'api', 'gpt-5.1-codex', 'codex', 20, 0, 0, 0);
+  db.close();
+
+  await withCindyDb(dbPath, async () => {
+    const { result, cursors } = await parseCindyIncremental({}, '2026-12-18T10:15:00.000Z');
+    // 12-17 is entirely before the window → baseline only; 12-18 overlaps the window.
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets.length, 1);
+    assert.equal(result.buckets[0]!.hour_start, '2026-12-18T10:30:00.000Z');
+    assert.equal(result.buckets[0]!.input_tokens, 20);
+    // The earlier day still built its baseline.
+    assert.equal(Object.keys(cursors.cindy?.rows ?? {}).length, 2);
+  });
+});
+
+test('cindyProfileDirs includes the global desktop userData directory (CindyGlobal)', () => {
+  const home = join(tmpdir(), 'fake-cindy-home');
+  const dirs = cindyProfileDirs({ HOME: home } as NodeJS.ProcessEnv);
+  assert.ok(dirs.some((dir) => dir.endsWith('CindyGlobal')), `expected CindyGlobal in ${dirs.join(', ')}`);
+  assert.ok(dirs.some((dir) => dir.endsWith('Cindy')));
+  assert.ok(dirs.some((dir) => dir.endsWith(join('CindyHost', 'global'))));
+  assert.ok(dirs.some((dir) => dir.endsWith(join('CindyHost', 'cn'))));
+});
+
+test('cindyDbPaths discovers databases in Cindy, CindyGlobal, CindyHost/global and legacy xdt-maker', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tud-cindy-home-'));
+  const dirs = [
+    join(root, 'Cindy'),
+    join(root, 'CindyGlobal'),
+    join(root, 'CindyHost', 'global'),
+    join(root, 'xdt-maker'),
+  ];
+  for (const dir of dirs) {
+    mkdirSync(dir, { recursive: true });
+    const db = new DatabaseSync(join(dir, dir.endsWith('xdt-maker') ? 'xdt-maker-owner.db' : 'cindy-owner.db'));
+    db.close();
+  }
+  // Lock files are ignored.
+  await writeFile(join(root, 'CindyGlobal', 'cindy-owner.lock.db'), '');
+
+  const prevDb = process.env.AI_USAGE_CINDY_DB;
+  const prevData = process.env.AI_USAGE_CINDY_DATA_DIR;
+  const prevHost = process.env.CINDY_HOST_DATA_DIR;
+  const prevXdt = process.env.XDT_USER_DATA_DIR;
+  delete process.env.AI_USAGE_CINDY_DB;
+  delete process.env.AI_USAGE_CINDY_DATA_DIR;
+  delete process.env.CINDY_HOST_DATA_DIR;
+  delete process.env.XDT_USER_DATA_DIR;
+  process.env.AI_USAGE_CINDY_DATA_DIR = dirs.join(',');
+  try {
+    const paths = cindyDbPaths();
+    assert.equal(paths.length, 4);
+    assert.ok(paths.some((p) => p.includes(join('CindyGlobal', 'cindy-owner.db'))));
+    assert.ok(paths.some((p) => p.includes(join('Cindy', 'cindy-owner.db'))));
+    assert.ok(paths.some((p) => p.includes(join('CindyHost', 'global', 'cindy-owner.db'))));
+    assert.ok(paths.some((p) => p.includes(join('xdt-maker', 'xdt-maker-owner.db'))));
+  } finally {
+    if (prevDb === undefined) delete process.env.AI_USAGE_CINDY_DB;
+    else process.env.AI_USAGE_CINDY_DB = prevDb;
+    if (prevData === undefined) delete process.env.AI_USAGE_CINDY_DATA_DIR;
+    else process.env.AI_USAGE_CINDY_DATA_DIR = prevData;
+    if (prevHost === undefined) delete process.env.CINDY_HOST_DATA_DIR;
+    else process.env.CINDY_HOST_DATA_DIR = prevHost;
+    if (prevXdt === undefined) delete process.env.XDT_USER_DATA_DIR;
+    else process.env.XDT_USER_DATA_DIR = prevXdt;
+  }
 });
 
 test('parseCindyIncremental returns empty result without Cindy data', async () => {
