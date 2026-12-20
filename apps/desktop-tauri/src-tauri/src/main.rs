@@ -2,6 +2,7 @@
 mod gateway_vault;
 mod app_settings;
 mod desktop;
+mod desktop_widgets;
 mod diagnostics;
 mod native_daily;
 mod notch_receipt;
@@ -48,6 +49,19 @@ fn validate_pet_request(method: &str, path: &str) -> bool {
         )
 }
 
+fn validate_widget_request(method: &str, path: &str) -> bool {
+    let pathname = path.split('?').next().unwrap_or_default();
+    method == "GET"
+        && matches!(
+            pathname,
+            "/functions/tud-usage-daily"
+                | "/functions/tud-usage-hourly"
+                | "/functions/tud-usage-summary"
+                | "/functions/tud-sync-status"
+                | "/functions/tud-config"
+        )
+}
+
 #[tauri::command]
 async fn api_request(
     window: tauri::WebviewWindow,
@@ -60,6 +74,11 @@ async fn api_request(
     }
     if window.label() == "pet" && !validate_pet_request(&request.method, &request.path) {
         return Err("Pet window is restricted to readonly pet endpoints".into());
+    }
+    if desktop_widgets::is_widget_label(window.label())
+        && !validate_widget_request(&request.method, &request.path)
+    {
+        return Err("Widget window is restricted to readonly usage endpoints".into());
     }
     let method = match request.method.as_str() {
         "GET" => reqwest::Method::GET,
@@ -193,7 +212,15 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_denylist(&["tray-popover", "pet", "notch-receipt"])
+                .with_denylist(&[
+                    "tray-popover",
+                    "pet",
+                    "notch-receipt",
+                    "widget-today-pulse",
+                    "widget-token-mix",
+                    "widget-usage-heatmap",
+                    "widget-cost-ticker",
+                ])
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::POSITION
@@ -203,6 +230,7 @@ fn main() {
         )
         .manage(tray_popover::PopoverState::default())
         .manage(notch_receipt::NotchReceiptState::default())
+        .manage(desktop_widgets::WidgetState::default())
         .manage(diagnostics::LoadState::default())
         .manage(desktop::DesktopState::default())
         .manage(desktop::UsageState::default())
@@ -250,7 +278,11 @@ fn main() {
             notch_receipt::notch_receipt_open,
             notch_receipt::notch_receipt_close,
             notch_receipt::notch_receipt_state,
-            notch_receipt::notch_receipt_resize
+            notch_receipt::notch_receipt_resize,
+            desktop_widgets::widgets_get,
+            desktop_widgets::widgets_set,
+            desktop_widgets::widget_drag,
+            desktop_widgets::widget_hide
         ])
         .on_window_event(|window, event| {
             if window.label() == "pet" {
@@ -278,6 +310,22 @@ fn main() {
                     notch_receipt::hide(window.app_handle());
                 }
             }
+            if desktop_widgets::is_widget_label(window.label()) {
+                match event {
+                    tauri::WindowEvent::Moved(position) => {
+                        desktop_widgets::record_moved(
+                            window.app_handle(),
+                            window.label(),
+                            *position,
+                        );
+                    }
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = desktop_widgets::hide_by_label(window.app_handle(), window.label());
+                    }
+                    _ => {}
+                }
+            }
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -291,6 +339,8 @@ fn main() {
         .setup(|app| {
             app.state::<pet::PetState>()
                 .load(app.path().app_config_dir()?.join("desktop-ui.json"));
+            app.state::<desktop_widgets::WidgetState>()
+                .load(app.path().app_config_dir()?.join("desktop-widgets.json"));
             app.state::<Sidecar>()
                 .start(app.handle().clone())
                 .map_err(std::io::Error::other)?;
@@ -310,6 +360,7 @@ fn main() {
             // The tray WebView is created on the first click, then released
             // after two minutes hidden. Background sync needs no renderer.
             pet::sync_window(app.handle()).map_err(std::io::Error::other)?;
+            desktop_widgets::sync_windows(app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
         .build(tauri::generate_context!())
