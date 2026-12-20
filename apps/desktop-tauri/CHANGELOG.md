@@ -1,5 +1,11 @@
 # @juejin-opensource/jusage-desktop-tauri
 
+## 1.3.3
+
+### Patch Changes
+
+- 修复桌面端 1.3.2 概览数字显示成 01234567、趋势图变成灰黑色的问题。
+
 ## 1.3.2
 
 ### Patch Changes
