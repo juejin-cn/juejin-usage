@@ -43,7 +43,8 @@
     "test": "tsc -p tsconfig.json && node --test \"test/**/*.test.js\""
   },
   "dependencies": {
-    "@juejin-opensource/jusage-core": "workspace:*"
+    "@juejin-opensource/jusage-core": "workspace:*",
+    "zod": "4.4.3"
   },
   "devDependencies": {
     "@juejin-opensource/jusage-dashboard": "workspace:*",

@@ -1,3 +1,4 @@
+import { annual, login } from "./annual.js";
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Server } from 'node:http';
@@ -566,6 +567,12 @@ async function main(): Promise<void> {
   try {
     const daysAgo = resolveDaysAgo(days);
     switch (command) {
+      case "login":
+      case "annual":
+        await assertDesktopNotRunning();
+        if (command === "login") await login();
+        else await annual();
+        break;
       case 'help':
         printHelp();
         break;
