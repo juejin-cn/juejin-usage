@@ -66,6 +66,18 @@ test('collector ignores intermediate DMGs left after a failed detach', t => {
   assert.throws(()=>collectArtifacts(app),/Duplicate artifact name/);
 });
 
+test('Tauri leaves style-src unmodified so runtime dashboard styles still apply', () => {
+  const config = JSON.parse(readFileSync(fileURLToPath(new URL('../src-tauri/tauri.conf.json', import.meta.url)), 'utf8'));
+  const chartStyle = readFileSync(fileURLToPath(new URL('../../../packages/dashboard/src/components/ChartPrimitives.tsx', import.meta.url)), 'utf8');
+  // Chart colors and NumberFlow digit wheels are injected as <style> at runtime.
+  // An inline <style> in index.html makes Tauri nonce style-src, which disables
+  // 'unsafe-inline' and drops those runtime styles: metrics render as 01234567
+  // and charts fall back to black.
+  assert.match(chartStyle, /<style/);
+  assert.match(config.app.security.csp, /style-src 'self' 'unsafe-inline'/);
+  assert.deepEqual(config.app.security.dangerousDisableAssetCspModification, ['style-src']);
+});
+
 test('macOS DMG keeps the checked-in Finder layout configuration', () => {
   const config=JSON.parse(readFileSync(fileURLToPath(new URL('../src-tauri/tauri.conf.json',import.meta.url)),'utf8'));
   const dmg=config.bundle?.macOS?.dmg;
