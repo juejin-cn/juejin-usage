@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
 import { cindyDbPaths, cindyProfileDirs, parseCindyIncremental } from '../src/parsers/cindy.js';
+import { appendBuckets, loadRecentBuckets } from '../src/queue/index.js';
 import { resetSqliteQueryCache } from '../src/parsers/sqlite.js';
 import { TOOL_CATALOG } from '../src/tool-catalog.js';
 import { bucketToIngestEvent } from '../src/upload/events.js';
@@ -281,10 +282,44 @@ test('parseCindyIncremental keeps usage of the UTC day containing statsSince', a
     // 12-17 is entirely before the window → baseline only; 12-18 overlaps the window.
     assert.equal(result.eventsParsed, 1);
     assert.equal(result.buckets.length, 1);
-    assert.equal(result.buckets[0]!.hour_start, '2026-12-18T10:30:00.000Z');
+    // The bucket stays at UTC midnight so the key is stable across window changes.
+    assert.equal(result.buckets[0]!.hour_start, '2026-12-18T00:00:00.000Z');
     assert.equal(result.buckets[0]!.input_tokens, 20);
     // The earlier day still built its baseline.
     assert.equal(Object.keys(cursors.cindy?.rows ?? {}).length, 2);
+  });
+});
+
+test('Cindy boundary-day bucket loads for a mid-day floor and is not double counted after range expansion', async () => {
+  const { dbPath, db } = await createFixtureDb('tud-cindy-window-');
+  db.prepare('INSERT INTO daily_token_attribution VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+    '2026-09-21', 'openai', 'api', 'gpt-5.1-codex', 'codex', 100, 0, 0, 0,
+  );
+  db.close();
+
+  const dataDir = await mkdtemp(join(tmpdir(), 'tud-cindy-data-'));
+  const floor = '2026-09-21T03:22:00.000Z';
+  await withCindyDb(dbPath, async () => {
+    const first = await parseCindyIncremental({}, floor);
+    assert.equal(first.result.buckets.length, 1);
+    await appendBuckets(dataDir, first.result.buckets);
+
+    // The day bucket at UTC midnight precedes the mid-day floor but must still load.
+    const loaded = await loadRecentBuckets(dataDir, floor);
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0]!.input_tokens, 100);
+
+    // Widening the range moves the floor earlier and clears cursors: the rescan
+    // re-emits the same bucket key, which replaces rather than adds.
+    const earlier = '2016-01-01T00:00:00.000Z';
+    const rescan = await parseCindyIncremental({}, earlier);
+    assert.equal(rescan.result.buckets.length, 1);
+    assert.equal(rescan.result.buckets[0]!.hour_start, '2026-09-21T00:00:00.000Z');
+    await appendBuckets(dataDir, rescan.result.buckets);
+
+    const after = await loadRecentBuckets(dataDir, earlier);
+    assert.equal(after.length, 1);
+    assert.equal(after.reduce((sum, row) => sum + row.input_tokens, 0), 100);
   });
 });
 

@@ -211,23 +211,21 @@ export interface ParseCindyResult {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const HALF_HOUR_MS = 30 * 60 * 1000;
-
-function ceilUtcHalfHour(ms: number): string {
-  return new Date(Math.ceil(ms / HALF_HOUR_MS) * HALF_HOUR_MS).toISOString();
-}
 
 /**
  * Bucket timestamp for a UTC-day ledger row. The ledger only has day granularity,
- * so the row normally lands at UTC midnight. If `statsSince` falls inside that day,
- * clamping to the next half-hour keeps the day's usage in range instead of dropping it.
- * Days entirely before `statsSince` still only build the baseline (returns null).
+ * so a row always lands at its UTC midnight: the bucket key stays stable when
+ * `statsSince` moves earlier (range expansion re-scans with cleared cursors and
+ * replaces the same key instead of adding a second bucket for the same day).
+ * A day that overlaps the collect window (day end after `statsSince`) is kept;
+ * days entirely before the window only build the baseline (returns null).
+ * The queue loader floors `statsSince` to the UTC day for `cindy` rows so the
+ * boundary day, whose midnight precedes `statsSince`, is still loaded.
  */
 function ledgerBucketHour(dayStartMs: number, sinceMs: number): string | null {
   if (Number.isNaN(sinceMs)) return new Date(dayStartMs).toISOString();
-  if (dayStartMs >= sinceMs) return new Date(dayStartMs).toISOString();
-  if (sinceMs >= dayStartMs + DAY_MS) return null;
-  return ceilUtcHalfHour(sinceMs);
+  if (dayStartMs + DAY_MS <= sinceMs) return null;
+  return new Date(dayStartMs).toISOString();
 }
 
 function pruneCindyCursorRows(
