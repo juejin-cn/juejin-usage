@@ -1,4 +1,9 @@
-import { localEvidence, validUsageFields } from '../local-metrics.js';
+import {
+  localEvidence,
+  measureSpeed,
+  validUsageFields,
+  withSpeedEvidence,
+} from '../local-metrics.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
@@ -22,6 +27,12 @@ import { diffGeminiTotals, sameGeminiTotals } from './gemini.js';
 export const OPENCODE_COLLECTOR = 'opencode';
 
 type OpencodeTotals = Omit<TokenTotals, 'conversation_count'>;
+
+interface OpencodeMessageSnapshot {
+  lastTotals: OpencodeTotals;
+  /** True once this message's speed evidence was emitted. */
+  speedRecorded?: boolean;
+}
 
 export function normalizeOpencodeTokens(
   tokens: Record<string, unknown> | null | undefined,
@@ -114,8 +125,10 @@ function ingestMessage(
     model: string;
     project: string;
     timestampMs: number | null;
+    /** `time.completed - time.created` when both timestamps exist. */
+    durationMs?: number | null;
     sinceMs: number;
-    messageIndex: Record<string, { lastTotals: OpencodeTotals }>;
+    messageIndex: Record<string, OpencodeMessageSnapshot>;
     bucketState: BucketAccumulator;
   },
 ): number {
@@ -125,12 +138,14 @@ function ingestMessage(
     model,
     project,
     timestampMs,
+    durationMs,
     sinceMs,
     messageIndex,
     bucketState,
   } = opts;
 
-  const prev = messageKey ? messageIndex[messageKey]?.lastTotals : undefined;
+  const entry = messageKey ? messageIndex[messageKey] : undefined;
+  const prev = entry?.lastTotals;
   const delta = diffGeminiTotals(currentTotals, prev);
   if (!delta) return 0;
   if (!timestampMs) return 0;
@@ -141,9 +156,36 @@ function ingestMessage(
   // Message rows are updated in place. Keep the totals pending until the row
   // has a usable timestamp so a later completion update is still collectable.
   if (messageKey && !sameGeminiTotals(currentTotals, prev)) {
-    messageIndex[messageKey] = { lastTotals: currentTotals };
+    messageIndex[messageKey] = {
+      lastTotals: currentTotals,
+      ...(entry?.speedRecorded ? { speedRecorded: true } : {}),
+    };
   }
   if (new Date(hourStart).getTime() < sinceMs) return 0;
+
+  let localMetrics = localEvidence(
+    messageKey && !prev ? 1 : 0,
+    !!messageKey,
+    currentTotals.local_metrics?.cacheReadComplete ?? false,
+    currentTotals.local_metrics?.cacheWriteComplete ?? false,
+  );
+  // `time.created` → `time.completed` is the exact request duration. Record
+  // it once per message, using the final (completed) output token totals.
+  const recorded = messageKey ? messageIndex[messageKey]?.speedRecorded : false;
+  const speed =
+    !recorded && durationMs != null
+      ? measureSpeed(
+          currentTotals.output_tokens + currentTotals.reasoning_output_tokens,
+          0,
+          durationMs,
+        )
+      : null;
+  if (speed) {
+    localMetrics = withSpeedEvidence(localMetrics, speed);
+    if (messageKey && messageIndex[messageKey]) {
+      messageIndex[messageKey]!.speedRecorded = true;
+    }
+  }
 
   accumulateBucket(
     bucketState,
@@ -154,12 +196,7 @@ function ingestMessage(
     {
       ...delta,
       conversation_count: 1,
-      local_metrics: localEvidence(
-        messageKey && !prev ? 1 : 0,
-        !!messageKey,
-        currentTotals.local_metrics?.cacheReadComplete ?? false,
-        currentTotals.local_metrics?.cacheWriteComplete ?? false,
-      ),
+      local_metrics: localMetrics,
     },
     OPENCODE_COLLECTOR,
   );
@@ -240,7 +277,7 @@ function opencodeUsageQuery(dbPath: string): string {
 function ingestSqliteRows(
   rows: Record<string, unknown>[],
   sinceMs: number,
-  messageIndex: Record<string, { lastTotals: OpencodeTotals }>,
+  messageIndex: Record<string, OpencodeMessageSnapshot>,
   bucketState: BucketAccumulator,
   seen: Set<string>,
 ): number {
@@ -273,6 +310,10 @@ function ingestSqliteRows(
       row.sessionPath,
     );
     const timestampMs = coerceEpochMs(row.completed) || coerceEpochMs(row.created);
+    const createdMs = coerceEpochMs(row.created);
+    const completedMs = coerceEpochMs(row.completed);
+    const durationMs =
+      createdMs != null && completedMs != null ? completedMs - createdMs : null;
 
     eventsParsed += ingestMessage({
       messageKey,
@@ -280,6 +321,7 @@ function ingestSqliteRows(
       model: opencodeModelName(row),
       project,
       timestampMs,
+      durationMs,
       sinceMs,
       messageIndex,
       bucketState,
@@ -291,7 +333,7 @@ function ingestSqliteRows(
 function parseFromSqlite(
   dbPath: string,
   sinceMs: number,
-  messageIndex: Record<string, { lastTotals: OpencodeTotals }>,
+  messageIndex: Record<string, OpencodeMessageSnapshot>,
   bucketState: BucketAccumulator,
   seen: Set<string>,
 ): { eventsParsed: number; filesProcessed: number } {
@@ -339,7 +381,7 @@ function walkMessageFiles(dir: string, out: string[]): boolean {
 function parseFromJson(
   messagesDir: string,
   sinceMs: number,
-  messageIndex: Record<string, { lastTotals: OpencodeTotals }>,
+  messageIndex: Record<string, OpencodeMessageSnapshot>,
   bucketState: BucketAccumulator,
   seen: Set<string>,
 ): { eventsParsed: number; filesProcessed: number; scanned: boolean } {
@@ -389,6 +431,10 @@ function parseFromJson(
     const project = projectFromRoot(pathObj?.root, pathObj?.cwd);
     const time = data.time as { created?: unknown; completed?: unknown } | undefined;
     const timestampMs = coerceEpochMs(time?.completed) || coerceEpochMs(time?.created);
+    const createdMs = coerceEpochMs(time?.created);
+    const completedMs = coerceEpochMs(time?.completed);
+    const durationMs =
+      createdMs != null && completedMs != null ? completedMs - createdMs : null;
 
     eventsParsed += ingestMessage({
       messageKey,
@@ -396,6 +442,7 @@ function parseFromJson(
       model,
       project,
       timestampMs,
+      durationMs,
       sinceMs,
       messageIndex,
       bucketState,

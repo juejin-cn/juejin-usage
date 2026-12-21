@@ -1,4 +1,9 @@
-import { localEvidence, validUsageFields } from '../local-metrics.js';
+import {
+  localEvidence,
+  measureSpeed,
+  validUsageFields,
+  withSpeedEvidence,
+} from '../local-metrics.js';
 import { createReadStream, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { stat } from 'node:fs/promises';
@@ -55,7 +60,12 @@ interface ClaudeMessage {
   timestamp?: string;
   requestId?: string;
   cwd?: string;
-  message?: { id?: string; model?: string; usage?: ClaudeUsage };
+  message?: {
+    id?: string;
+    model?: string;
+    usage?: ClaudeUsage;
+    stop_reason?: string | null;
+  };
 }
 
 function toCount(value: unknown): number {
@@ -202,6 +212,16 @@ interface PendingClaudeRow {
   collector: string;
   hourStart: string;
   totals: TokenTotals;
+  /** Anchor timestamp (ms) of the user record before this message's first fragment. */
+  speedStartMs?: number;
+  /** Completion timestamp (ms); set only on the final streaming fragment. */
+  speedEndMs?: number;
+}
+
+function toTimestampMs(value: unknown): number | null {
+  if (typeof value !== 'string' || !value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 /** Keep the newest `MAX_SEEN_USAGE` snapshots; JSON key order is insertion order. */
@@ -319,6 +339,17 @@ export async function parseClaudeIncremental(
       }
       seenUsage[dedup] = snapshot;
       if (!delta) return;
+      const speed =
+        row.speedStartMs != null && row.speedEndMs != null
+          ? measureSpeed(
+              row.totals.output_tokens + row.totals.reasoning_output_tokens,
+              row.speedStartMs,
+              row.speedEndMs,
+            )
+          : null;
+      if (speed && delta.local_metrics) {
+        delta.local_metrics = withSpeedEvidence(delta.local_metrics, speed);
+      }
       accumulateBucket(
         bucketState,
         'claude',
@@ -379,13 +410,26 @@ export async function parseClaudeIncremental(
     const reader = createJsonlLineReader(filePath, startOffset);
     const keyedRows = new Map<string, PendingClaudeRow>();
     const unkeyedRows: PendingClaudeRow[] = [];
+    // Speed evidence state survives incremental rounds: a streamed response can
+    // start in one poll round and finish in the next.
+    let lastUserAtMs = sameInode ? prev.lastUserAtMs : undefined;
+    let lastAssistantKey = sameInode ? prev.lastAssistantKey : undefined;
+    let lastAssistantStartMs = sameInode ? prev.lastAssistantStartMs : undefined;
 
     for await (const line of reader) {
-      if (!line.includes('"usage"')) continue;
+      const hasUsage = line.includes('"usage"');
+      // Non-usage records are skipped without JSON.parse; only `user` records
+      // (prompt / tool result) matter as the start anchor for the next turn.
+      if (!hasUsage && !line.includes('"type":"user"')) continue;
       let obj: ClaudeMessage;
       try {
         obj = JSON.parse(line) as ClaudeMessage;
       } catch {
+        continue;
+      }
+      if (obj.type === 'user') {
+        const userMs = toTimestampMs(obj.timestamp);
+        if (userMs != null) lastUserAtMs = userMs;
         continue;
       }
       if (obj.type !== 'assistant') continue;
@@ -394,6 +438,7 @@ export async function parseClaudeIncremental(
 
       const ts = obj.timestamp;
       if (!ts) continue;
+      const tsMs = toTimestampMs(ts);
       const hourStart = toUtcHalfHourStart(ts);
       if (!hourStart) continue;
       if (new Date(hourStart).getTime() < sinceMs) continue;
@@ -401,20 +446,39 @@ export async function parseClaudeIncremental(
       const totals = normalizeClaudeUsage(usage);
       if (totals.total_tokens === 0) continue;
 
+      const dedup = claudeMessageDedupKey(obj);
+      if (dedup && dedup !== lastAssistantKey) {
+        // First fragment of a new response: the user record before it marks
+        // when the request started (streaming then ends at the final fragment).
+        lastAssistantKey = dedup;
+        lastAssistantStartMs = lastUserAtMs;
+      }
+      const isFinal = obj.message?.stop_reason != null;
       const pending: PendingClaudeRow = {
         model: obj.message?.model ?? 'unknown',
         hourStart,
         totals,
         project,
         collector,
+        ...(dedup === lastAssistantKey && lastAssistantStartMs != null
+          ? { speedStartMs: lastAssistantStartMs }
+          : {}),
+        ...(isFinal && tsMs != null ? { speedEndMs: tsMs } : {}),
       };
-      const dedup = claudeMessageDedupKey(obj);
       if (dedup) {
         const first = keyedRows.get(dedup);
-        keyedRows.set(dedup, {
+        const merged: PendingClaudeRow = {
           ...pending,
           hourStart: first?.hourStart ?? pending.hourStart,
-        });
+          ...(first?.speedStartMs != null
+            ? { speedStartMs: first.speedStartMs }
+            : {}),
+        };
+        // A non-final tail fragment keeps the earlier (final) marker if any.
+        if (merged.speedEndMs == null && first?.speedEndMs != null) {
+          merged.speedEndMs = first.speedEndMs;
+        }
+        keyedRows.set(dedup, merged);
       } else {
         unkeyedRows.push(pending);
       }
@@ -427,7 +491,14 @@ export async function parseClaudeIncremental(
       commitRow(row, null);
     }
 
-    claudeCursor.files[filePath] = { inode, offset: reader.nextOffset, project };
+    claudeCursor.files[filePath] = {
+      inode,
+      offset: reader.nextOffset,
+      project,
+      ...(lastUserAtMs != null ? { lastUserAtMs } : {}),
+      ...(lastAssistantKey ? { lastAssistantKey } : {}),
+      ...(lastAssistantStartMs != null ? { lastAssistantStartMs } : {}),
+    };
     filesProcessed += 1;
   }
 

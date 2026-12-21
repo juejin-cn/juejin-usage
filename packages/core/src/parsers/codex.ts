@@ -1,4 +1,9 @@
-import { localEvidence, validUsageFields } from '../local-metrics.js';
+import {
+  localEvidence,
+  measureSpeed,
+  validUsageFields,
+  withSpeedEvidence,
+} from '../local-metrics.js';
 import { createReadStream, statSync, type Stats } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { readFile, stat } from 'node:fs/promises';
@@ -220,6 +225,70 @@ function extractTokenCount(obj: Record<string, unknown>): { info: Record<string,
     };
   }
   return null;
+}
+
+function recordTimestampMs(obj: Record<string, unknown>): number | null {
+  const raw = obj.timestamp;
+  if (typeof raw !== 'string' || !raw) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Timestamp at which the next model request starts: turn start, the user
+ * message that triggered it, or the tool/agent output that fed back into it.
+ */
+function codexSpeedBoundaryMs(obj: Record<string, unknown>): number | null {
+  const payload = obj.payload as Record<string, unknown> | undefined;
+  if (!payload) return null;
+  if (obj.type === 'event_msg') {
+    if (payload.type === 'task_started') return recordTimestampMs(obj);
+    if (payload.type === 'item_completed') {
+      const item = payload.item as { type?: unknown } | undefined;
+      if (item?.type === 'UserMessage') return recordTimestampMs(obj);
+    }
+    return null;
+  }
+  if (obj.type === 'response_item') {
+    const ptype = payload.type;
+    if (typeof ptype === 'string' && ptype.endsWith('_output')) {
+      return recordTimestampMs(obj);
+    }
+    if (ptype === 'message' && payload.role === 'user') {
+      return recordTimestampMs(obj);
+    }
+    if (ptype === 'agent_message') return recordTimestampMs(obj);
+  }
+  return null;
+}
+
+function codexUsageSignature(u: TokenUsage): string {
+  return [
+    u.input_tokens,
+    u.cached_input_tokens ?? u.cache_read_input_tokens,
+    u.cache_creation_input_tokens,
+    u.output_tokens,
+    u.reasoning_output_tokens,
+    u.total_tokens,
+  ]
+    .map((value) => value ?? 0)
+    .join('|');
+}
+
+/**
+ * Newer rollouts write one `token_usage_record` at response completion; the
+ * following `token_count` event repeats that usage once tool output is stored.
+ * Only that pair gives a trustworthy generation end timestamp.
+ */
+function codexTokenUsageRecord(
+  obj: Record<string, unknown>,
+): { tsMs: number; signature: string } | null {
+  if (obj.type !== 'token_usage_record') return null;
+  const payload = obj.payload as Record<string, unknown> | undefined;
+  const usage = payload?.usage as TokenUsage | undefined;
+  const tsMs = recordTimestampMs(obj);
+  if (!usage || tsMs == null) return null;
+  return { tsMs, signature: codexUsageSignature(usage) };
 }
 
 function normalizeCodexUsage(u: TokenUsage): TokenTotals | null {
@@ -581,6 +650,13 @@ export async function parseCodexIncremental(
       if (recovered.serviceTier) turnContextServiceTier = recovered.serviceTier;
     }
     let sessionUuid: string | null = meta.sessionId;
+    // Speed evidence carries across incremental rounds: the request start
+    // boundary or `token_usage_record` may land in the previous chunk.
+    const restoringSpeed = sameInode && !truncated && startOffset > 0;
+    let lastBoundaryTsMs = restoringSpeed ? prev?.lastBoundaryTsMs : undefined;
+    let lastTokenUsageRecord = restoringSpeed
+      ? prev?.lastTokenUsageRecord
+      : undefined;
 
     const reader = zst ? null : createJsonlLineReader(filePath, startOffset);
     const lines: AsyncIterable<string> | Iterable<string> = zst
@@ -601,6 +677,18 @@ export async function parseCodexIncremental(
       if (obj.type === 'session_meta' && !sessionUuid) {
         const payload = obj.payload as SessionMeta;
         sessionUuid = payload.id ?? sessionUuid;
+      }
+
+      const boundaryTsMs = codexSpeedBoundaryMs(obj);
+      if (boundaryTsMs != null) lastBoundaryTsMs = boundaryTsMs;
+      const usageRecord = codexTokenUsageRecord(obj);
+      if (usageRecord) {
+        // Snapshot the start anchor now: tool output records written after the
+        // response must not shift the start of this request.
+        lastTokenUsageRecord = {
+          ...usageRecord,
+          ...(lastBoundaryTsMs != null ? { startMs: lastBoundaryTsMs } : {}),
+        };
       }
 
       if (
@@ -722,6 +810,19 @@ export async function parseCodexIncremental(
         validCache,
         validCache,
       );
+      const speed =
+        lastTokenUsageRecord &&
+        lastTokenUsageRecord.startMs != null &&
+        lastTokenUsageRecord.signature === codexUsageSignature(rawUsage)
+          ? measureSpeed(
+              delta.output_tokens + delta.reasoning_output_tokens,
+              lastTokenUsageRecord.startMs,
+              lastTokenUsageRecord.tsMs,
+            )
+          : null;
+      if (speed) {
+        delta.local_metrics = withSpeedEvidence(delta.local_metrics, speed);
+      }
       const model = readModel(info.model) ?? turnContextModel;
       accumulateBucket(
         bucketState,
@@ -751,6 +852,8 @@ export async function parseCodexIncremental(
       prevTotal: prevTotalSave,
       lastModel: turnContextModel,
       lastServiceTier: turnContextServiceTier,
+      ...(lastBoundaryTsMs != null ? { lastBoundaryTsMs } : {}),
+      ...(lastTokenUsageRecord ? { lastTokenUsageRecord } : {}),
       meta,
     };
     if (plainPath && priorPlain) {
