@@ -233,11 +233,47 @@ export const PREVIEW_REPORT_DATA: AnnualReportData = {
   activeByMonth: [0, 0, 0, 0, 14, 24, 27, 28, 29, 28, 29, 14],
 };
 
+const ROUTING_TAG_RE = /:(?:free|nitro|floor|online|exacto|extended)$/i;
+
+/** Strip leading provider/router scopes like `auto/deepseek-v4.1-flash` or `openrouter/anthropic/claude-sonnet-4`. */
+export function normalizeAnnualModelName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return '';
+  const base = trimmed.split('/').filter(Boolean).at(-1) ?? trimmed;
+  return base.replace(ROUTING_TAG_RE, '') || base;
+}
+
+export function mergeAnnualModels(models: RankItem[]): RankItem[] {
+  const grouped = new Map<string, { name: string; topEntryTokens: number; tokens: number }>();
+  for (const item of models) {
+    if (item.tokens <= 0) continue;
+    const displayName = normalizeAnnualModelName(item.name);
+    if (!displayName) continue;
+    const key = displayName.toLowerCase();
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, { name: displayName, topEntryTokens: item.tokens, tokens: item.tokens });
+    } else {
+      existing.tokens += item.tokens;
+      if (item.tokens > existing.topEntryTokens) {
+        existing.name = displayName;
+        existing.topEntryTokens = item.tokens;
+      }
+    }
+  }
+  return Array.from(grouped.values())
+    .map(({ name, tokens }) => ({ name, tokens }))
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
 export function buildReportData(report: AnnualReportApi, handle: string): AnnualReportData {
   const year = report.year ?? 2026;
   const totalTokens = Math.max(0, report.tokens || 0);
   const peak = report.peak ?? { name: year+'-01-01', tokens: 0 };
-  const topModels = report.models.filter(m => m.tokens > 0).sort((a, b) => b.tokens - a.tokens).slice(0, 5);
+  const positiveRawModels = report.models.filter((m) => m.tokens > 0);
+  const mergedModels = mergeAnnualModels(positiveRawModels);
+  const mergedDuplicates = Math.max(0, positiveRawModels.length - mergedModels.length);
+  const topModels = mergedModels.slice(0, 5);
   const top = topModels[0] ?? { name: 'AI 模型', tokens: totalTokens };
   const rawTools = report.tools?.length ? report.tools : [{ name: 'AI Agent', tokens: totalTokens }];
   const tools = rawTools.slice(0, 4);
@@ -253,9 +289,10 @@ export function buildReportData(report: AnnualReportApi, handle: string): Annual
 
   const normalizedMonths = Array.from({ length: 12 }, (_, i) => {
     const m = report.months?.[i];
+    const modelName = m?.model ? normalizeAnnualModelName(m.model) : '';
     return {
       month: i + 1,
-      models: [m?.model || '—'],
+      models: [modelName || '—'],
       note: m?.tokens ? `${m.tokens.toLocaleString()} Token` : '本月暂无记录',
       tokensM: (m?.tokens ?? 0) / 1e6,
     };
@@ -286,7 +323,9 @@ export function buildReportData(report: AnnualReportApi, handle: string): Annual
       peakLabel: peak.name.length >= 10 ? peak.name.slice(5).replace('-', '/') : peak.name,
       peakTokens: peak.tokens,
       peakYi: Number((peak.tokens / 1e8).toFixed(2)),
-      modelsTried: report.modelCount || report.models?.length || 0,
+      modelsTried: report.modelCount
+        ? Math.max(mergedModels.length, report.modelCount - mergedDuplicates)
+        : mergedModels.length,
       longestModelDays: report.longestModelDays || 0,
     },
     monthlyModels: normalizedMonths.map(({ month, models, note }) => ({ month, models, note })),
