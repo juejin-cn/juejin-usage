@@ -1,18 +1,18 @@
 {
-  "version": "1.3.3",
-  "pub_date": "2026-12-20T03:16:27.133Z",
+  "version": "1.4.0",
+  "pub_date": "2026-12-21T09:03:32.221Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUSjMxc2dicXIxZEZUYmp6VklQL0NYanc5T0VQMHpURy9MZnNTczJSNmxoR1lBQU1ONG9mSGJkNEs5WGhYTjdWVUJ1eU9NbC9jcnBWeDNiL0JkYkI4L0N3OTFuYUg1cndzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzM2MjQ1CWZpbGU6SnVlamluIFVzYWdlLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjMuMwoxSENCeVdRWG4wbVhaOGtrWWw4YnpyR3BtQ3NnUW1BU2IwNU12UVVWNWhBdy9ZM1ROVnYvR0ZGeW9pMWI1Nkd3T1YwcHVRS0R2bDdyUFBtaTUxRkdCUT09Cg==",
-      "url": "https://gitee.com/juejin-cn/juejin-usage/releases/download/v1.3.3/Juejin.Usage-1.3.3-arm64-mac.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUSjMxc2dicXIxZEpLdzV3UDZ4dDVxbVVTU2ViT3lVaG9jamRjSllaUGRoaHo4NE43RkVCQ0RMVEZUbkVnTzluaXhtYk9VcTNBWHJjVnZlUnh2Zk9JQUs4UWpybU9LeWcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODQzMzg4CWZpbGU6SnVlamluIFVzYWdlLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMApTR0ZMblRxZTdURHhtYk16VGlOS2VZQy9lcFo1a1E0djVhS2M4VTZjbjd3akVlZWt2ZU0wc1lTZElLZG9HUFZNa3dkbE8rZnh0a1Q4cXBUS1UwczdBdz09Cg==",
+      "url": "https://gitee.com/juejin-cn/juejin-usage/releases/download/v1.4.0/Juejin.Usage-1.4.0-arm64-mac.app.tar.gz"
     },
     "darwin-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUSjMxc2dicXIxZEp1SXN0bUQrUTMxSXNsY0NaVWVGSTZNNVByNXR6Sjh6dUtxOUluTENFZXFDcGJvTHlHeUVIaDQzY29rUjZ6RWtia0t5aXpTajUvTlRzM0RETGpVZ1FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzM2NTA1CWZpbGU6SnVlamluIFVzYWdlLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjMuMwoxb1ZJWUZXY2R6OVlOQzBwalpCTGVYRExSV3RZblNOMzdmOWJwSDYrSXFBRStYMzNoNUw4RzNoZlU0dWNYVitEeFpLbzFtV1J6MVN0UXZ4MEJOOWNEdz09Cg==",
-      "url": "https://gitee.com/juejin-cn/juejin-usage/releases/download/v1.3.3/Juejin.Usage-1.3.3-mac.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUSjMxc2dicXIxZEh5VWdXNUFQaFNwbXJ4V1FJTmlxRnhha1FYdzNlVmg2VE5vZFkxZXcvSmt1eGpGNTYyRU1yQkh4RzF3NFpsUmpWZW9COHlkSTM4YnppZkgrTDh3WHc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODQzNjY5CWZpbGU6SnVlamluIFVzYWdlLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMApSbDdJVXZaZTJXaXZKRUhaUVF4a2NjWDVGQ2ZJOE0yQXg3amZYdERWc2hsbFNSdGNHMWVIR3NTTWtubXJUbFNMdFYwYXoyK1owYjhxWDNLY2NsVUhDdz09Cg==",
+      "url": "https://gitee.com/juejin-cn/juejin-usage/releases/download/v1.4.0/Juejin.Usage-1.4.0-mac.app.tar.gz"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUSjMxc2dicXIxZE03L2tFMmZ2NG8zK29OcEFBVjVHdkdwbkxxWlVUdEhnaEpFQzhlOHpCQVUzN09zM1NzbzdDU0sxTG5zSnNBREJ4Mm5qZXFCZzZQOXZaTkRYcnNtWGd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzM2MTI1CWZpbGU6SnVlamluIFVzYWdlXzEuMy4zX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjMuMwpiTERiZHhqQ3F1TkhabkZMQjJIT25ET1NEU3lTc1lxVzMyOTVtWDgrTHF5ODBjMXEzcmZ6OHRjcmdwTDE5SkdDLzZvQVZDc1NHbHVwUVA1dzl0MFJBdz09Cg==",
-      "url": "https://gitee.com/juejin-cn/juejin-usage/releases/download/v1.3.3/Juejin.Usage.Setup.1.3.3.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUSjMxc2dicXIxZEZzREFOdlJUbkNaZGJrOWVZV1JKL3JHaCs2MHRCakZzU0RzQVRGRU90cnpwQzZoK3UyTDF4S0E4Q0lsaUNFUW13bFdVTmhLVlQ5ZVRSZTQrOXlSb2dRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODQzMjA5CWZpbGU6SnVlamluIFVzYWdlXzEuNC4wX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjQuMApDQVVuT3pkRzJzSXVOQ3U0b0xJc0txWFJuNjUvdEhqekdTaERWNk45TjRPVzM0VGpabC8xT25zTzVvbzMvNnJWNG40S1pWbnhzTVd4Sk4rRWJRc3lEQT09Cg==",
+      "url": "https://gitee.com/juejin-cn/juejin-usage/releases/download/v1.4.0/Juejin.Usage.Setup.1.4.0.exe"
     }
   }
 }
