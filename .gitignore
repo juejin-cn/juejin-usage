@@ -30,3 +30,4 @@ release/
 # Logs
 *.log
 .release-assets
+tmp/
