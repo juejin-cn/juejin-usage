@@ -15,6 +15,14 @@ export default defineConfig(({ mode, command }) => {
   const proxyPath = base.replace(/\/$/, '') + '/api';
   return {
     base,
+    build: {
+      rollupOptions: {
+        input: {
+          main: fileURLToPath(new URL('./index.html', import.meta.url)),
+          annual2026: fileURLToPath(new URL('./2026.html', import.meta.url)),
+        },
+      },
+    },
     publicDir: dashboard + 'public',
     plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), react(), tailwindcss()],
     define: {
