@@ -610,7 +610,10 @@
   max-width: 760px;
 }
 .annual-clay .m-capsule {
-  padding: 9px 17px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px;
   border-radius: 999px;
   background: #fff;
   cursor: pointer;
@@ -623,6 +626,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.annual-clay .m-capsule .m-badge {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  flex-shrink: 0;
+  transition: background .22s ease, color .22s ease;
+}
+.annual-clay .m-capsule:hover .m-badge,
+.annual-clay .m-capsule.lit .m-badge {
+  background: rgba(255, 255, 255, .24);
+  color: #fff;
 }
 .annual-clay .m-capsule:hover,
 .annual-clay .m-capsule.lit {

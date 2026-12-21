@@ -628,12 +628,79 @@
 }
 
 /* Scene 02: 12-Month Cartridge Matrix */
+.annual-pixel .year-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 6px 12px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .82);
+  border: 1px solid #D5E0F2;
+  max-width: 820px;
+}
+.annual-pixel .strip-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.annual-pixel .strip-dot {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  background: #E9EEF7;
+  color: #9AA7BD;
+  cursor: default;
+  transition: transform .12s ease, background .14s ease, color .14s ease;
+}
+.annual-pixel .strip-dot.has {
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+  cursor: pointer;
+}
+.annual-pixel .strip-dot.has:hover {
+  background: #CFE2FF;
+  transform: translateY(-1px);
+}
+.annual-pixel .strip-dot.on {
+  background: var(--blue);
+  color: #fff;
+  box-shadow: 0 2px 0 var(--blue-dark);
+}
+.annual-pixel .strip-meta {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.annual-pixel .strip-meta b {
+  color: var(--blue);
+}
 .annual-pixel .cart-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   width: 100%;
   max-width: 820px;
+  justify-content: center;
+}
+.annual-pixel .cart-grid.cols-1 {
+  grid-template-columns: minmax(0, 380px);
+}
+.annual-pixel .cart-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 280px));
+}
+.annual-pixel .cart-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 250px));
 }
 .annual-pixel .cart {
   display: grid;
@@ -717,6 +784,10 @@
   color: var(--blue-dark);
   font-family: var(--font-din);
   font-size: 16px;
+}
+.annual-pixel .cart-tag.muted {
+  background: #F3F6FB;
+  color: var(--ink-2);
 }
 
 /* Scene 03: Pixel HP Bar */
@@ -1375,7 +1446,11 @@
 }
 
 @media (max-width: 720px) {
-  .annual-pixel .cart-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .annual-pixel .cart-grid.cols-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .annual-pixel .cart-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .annual-pixel .cart-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .annual-pixel .cart-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
+  .annual-pixel .strip-dot { width: 17px; height: 17px; font-size: 10px; }
   .annual-pixel .cart { padding: 7px 8px; }
   .annual-pixel .cart-readout { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px 12px; }
   .annual-pixel .cart-tags { justify-content: flex-start; }

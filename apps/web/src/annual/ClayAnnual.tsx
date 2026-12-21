@@ -48,6 +48,21 @@ const SEG_COLORS = [
   'linear-gradient(180deg,#C8D2E3,#A8B4CA)',
 ];
 const LEAD = [76, 0, 79, 0, 84, 0, 79, 76, 74, 0, 77, 0, 81, 0, 79, 0, 72, 0, 76, 79, 81, 0, 79, 0, 74, 76, 79, 0, 76, 0, 0, 0];
+
+function formatMonthRange(months: number[]): string {
+  if (!months.length) return '';
+  const sorted = [...new Set(months)].sort((a, b) => a - b);
+  if (sorted.length === 1) return `${sorted[0]}月`;
+  let contiguous = true;
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] !== sorted[i - 1] + 1) {
+      contiguous = false;
+      break;
+    }
+  }
+  if (contiguous) return `${sorted[0]}–${sorted[sorted.length - 1]}月`;
+  return sorted.length <= 3 ? sorted.map((m) => `${m}月`).join('·') : `${sorted.length}个月`;
+}
 const STARS: [number, number][] = [
   [14, 14],
   [32, 8],
@@ -165,10 +180,39 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
   }),[basePersona,pIdx,data]);
   const activeMeme = matchedMemes[pIdx % matchedMemes.length] ?? matchedMemes[0];
 
-  const modelEntries = useMemo(
-    () => data.monthlyModels.flatMap((m) => m.models.map((name) => ({ month: m.month, name }))).slice(0, 12),
-    [data.monthlyModels],
-  );
+  const modelEntries = useMemo(() => {
+    const grouped = new Map<string, { name: string; months: number[] }>();
+    for (const m of data.monthlyModels) {
+      for (const raw of m.models) {
+        const name = raw.trim();
+        if (!name || name === '—') continue;
+        const key = name.toLowerCase();
+        const existing = grouped.get(key);
+        if (!existing) {
+          grouped.set(key, { name, months: [m.month] });
+        } else if (!existing.months.includes(m.month)) {
+          existing.months.push(m.month);
+        }
+      }
+    }
+    for (const top of data.topModels) {
+      const name = top.name.trim();
+      if (!name || name === '—') continue;
+      const key = name.toLowerCase();
+      if (!grouped.has(key) && grouped.size < 8) {
+        grouped.set(key, { name, months: [] });
+      }
+    }
+    return Array.from(grouped.values())
+      .slice(0, 12)
+      .map((entry) => ({
+        name: entry.name,
+        badge: entry.months.length ? formatMonthRange(entry.months) : 'Top',
+        bubble: entry.months.length
+          ? `${formatMonthRange(entry.months)} 主力打卡 ✨`
+          : '年度主力模型 ✨',
+      }));
+  }, [data.monthlyModels, data.topModels]);
   const equivalences = useMemo(() => buildEquivalences(S.apiUsd), [S.apiUsd]);
   const rateLabel = data.preview ? 'AI 闭环' : '主力模型';
 
@@ -655,16 +699,18 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
             <div className="model-ribbon">
               {modelEntries.map((m, i) => (
                 <span
-                  key={`${m.month}-${m.name}-${i}`}
+                  key={`${m.badge}-${m.name}-${i}`}
                   className={`m-capsule${mLit === i ? ' lit' : ''}`}
                   onClick={(e) => {
+                    setMLit(i);
                     const [x, y] = getStagePoint(stageRef.current, e.currentTarget);
                     burstSparks(x, y, 10, 52);
-                    popBubble(x, y - 10, `${m.month}月追新打卡 ✨`);
+                    popBubble(x, y - 10, m.bubble);
                     tone(740, 'sine', 0.1, 0.05);
                   }}
                 >
-                  {m.name}
+                  <span className="m-badge">{m.badge}</span>
+                  <span>{m.name}</span>
                 </span>
               ))}
             </div>

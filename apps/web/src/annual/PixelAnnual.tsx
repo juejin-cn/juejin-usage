@@ -52,6 +52,13 @@ const SCENE_POOLS: SloganPoolName[] = [
   'timeline',
 ];
 
+function cartridgeCols(count: number): 1 | 2 | 3 | 4 {
+  if (count <= 1) return 1;
+  if (count === 2) return 2;
+  if (count === 3 || count === 5 || count === 6 || count === 9) return 3;
+  return 4;
+}
+
 const PX_COLS = ['#2578FF', '#F4B820', '#27BA84', '#FF7A45', '#7B68EE'];
 const BAR_COLORS = ['#334672', '#D97757', '#2578FF', '#8D9EBC'];
 const PET_IDS = ['#pet-yoyo', '#pet-hawking', '#pet-click'];
@@ -555,50 +562,95 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
                 <small>款</small>
               </span>
             </div>
-            <div className="cart-grid">
-              {data.monthlyModels.map((m, i) => {
-                const empty = !recordedMonths.includes(i);
-                const label = empty ? '暂无记录' : m.models[0] === '—' ? '模型未知' : m.models[0];
-                return (
-                  <button
-                    type="button"
-                    key={m.month}
-                    className={`cart${!empty && activeMonth === i ? ' on' : ''}`}
-                    disabled={empty}
-                    aria-pressed={!empty && activeMonth === i}
-                    title={label}
-                    onMouseEnter={() => { if (!empty) selectMonth(i); }}
-                    onFocus={() => selectMonth(i)}
-                    onClick={(e) => {
-                      selectMonth(i);
-                      const [x, y] = getStagePoint(stageRef.current, e.currentTarget);
-                      pxBurst(x, y, 8, 42);
-                      if (actxRef.current) beep(523 + i * 45, 0.07, 0.025, 'square');
-                    }}
-                  >
-                    <span className="cm">{String(m.month).padStart(2, '0')}月</span>
-                    <span className="cn">{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            {currentMonth && recordedMonths.length > 0 && (
-              <div className="px-card blue cart-readout">
-                <div>
-                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--blue)' }}>
-                    {data.user.year} · {String(currentMonth.month).padStart(2, '0')}月
-                  </div>
-                  <div style={{ fontSize: 14, marginTop: 3 }}>{currentMonth.note}</div>
+            {recordedMonths.length > 0 && recordedMonths.length < 12 && (
+              <div className="year-strip">
+                <div className="strip-dots" role="tablist" aria-label="全年活跃月份">
+                  {data.monthlyModels.map((m, i) => {
+                    const has = recordedMonths.includes(i);
+                    const on = has && activeMonth === i;
+                    return (
+                      <button
+                        type="button"
+                        key={m.month}
+                        className={`strip-dot${has ? ' has' : ''}${on ? ' on' : ''}`}
+                        disabled={!has}
+                        aria-pressed={on}
+                        title={has ? `${m.month}月` : `${m.month}月 暂无记录`}
+                        onClick={() => {
+                          selectMonth(i);
+                          beep(523 + i * 45, 0.06, 0.02, 'square');
+                        }}
+                      >
+                        {m.month}
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="cart-tags">
-                  {currentMonth.models.filter(name => name !== '—').map((modelName) => (
-                    <span className="cart-tag" key={modelName}>
-                      {modelName}
-                    </span>
-                  ))}
-                </div>
+                <span className="strip-meta">
+                  <b>{recordedMonths[0] + 1}月</b>启程 · 活跃 <b>{recordedMonths.length}/12</b> 个月
+                </span>
               </div>
             )}
+            {recordedMonths.length > 0 && (
+              <div className={`cart-grid cols-${cartridgeCols(recordedMonths.length)}`}>
+                {recordedMonths.map((i) => {
+                  const m = data.monthlyModels[i];
+                  const label = m.models[0] === '—' ? '模型未知' : m.models[0];
+                  return (
+                    <button
+                      type="button"
+                      key={m.month}
+                      className={`cart${activeMonth === i ? ' on' : ''}`}
+                      aria-pressed={activeMonth === i}
+                      title={label}
+                      onMouseEnter={() => selectMonth(i)}
+                      onFocus={() => selectMonth(i)}
+                      onClick={(e) => {
+                        selectMonth(i);
+                        const [x, y] = getStagePoint(stageRef.current, e.currentTarget);
+                        pxBurst(x, y, 8, 42);
+                        beep(523 + i * 45, 0.07, 0.025, 'square');
+                      }}
+                    >
+                      <span className="cm">{String(m.month).padStart(2, '0')}月</span>
+                      <span className="cn">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {currentMonth && recordedMonths.length > 0 && (() => {
+              const primaryTags = currentMonth.models.filter((name) => name !== '—');
+              const primarySet = new Set(primaryTags.map((name) => name.toLowerCase()));
+              const extraTags = recordedMonths.length <= 2
+                ? data.topModels
+                    .map((t) => t.name)
+                    .filter((name) => name && name !== '—' && !primarySet.has(name.toLowerCase()))
+                    .slice(0, 3)
+                : [];
+              return (
+                <div className="px-card blue cart-readout">
+                  <div>
+                    <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--blue)' }}>
+                      {data.user.year} · {String(currentMonth.month).padStart(2, '0')}月
+                    </div>
+                    <div style={{ fontSize: 14, marginTop: 3 }}>{currentMonth.note}</div>
+                  </div>
+                  <div className="cart-tags">
+                    {primaryTags.map((modelName) => (
+                      <span className="cart-tag" key={modelName}>
+                        {modelName}
+                      </span>
+                    ))}
+                    {extraTags.map((modelName) => (
+                      <span className="cart-tag muted" key={`top-${modelName}`}>
+                        {modelName}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </section>
 
