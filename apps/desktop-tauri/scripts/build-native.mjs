@@ -1,6 +1,7 @@
 import { nativeBuildEnvironment } from './signing-env.mjs';
 import { dmgEnvironment, verifyDmgCompression } from './dmg-compression.mjs';
-import { embedWidgetIntoApp } from './embed-macos-widget.mjs';
+import { prepareMacSigningKeychain } from './release-keychain.mjs';
+import { stageSignedAppex, verifyEmbeddedWidget, writeWidgetBundleConfig } from './embed-macos-widget.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,6 +20,7 @@ const compressDmg=process.platform==='darwin'&&profile==='release';
 if(compressDmg&&!nativeEnv.CARGO_PROFILE_RELEASE_LTO)nativeEnv.CARGO_PROFILE_RELEASE_LTO='fat';
 const dmgTools=dmgEnvironment(nativeEnv,join(bundleRoot,'macos'),compressDmg);
 const env=dmgTools.env;
+const signing=prepareMacSigningKeychain(nativeEnv);
 
 // Tauri's DMG bundling runs a generated bundle_dmg.sh whose hdiutil detach
 // gives up after 3 retries (~6s). GitHub macOS runners frequently keep the
@@ -44,26 +46,40 @@ function cleanupMountedVolumes(){
     console.log(`[desktop-tauri:build] ${detach.status===0?'Unloaded':'Force-unload failed for'} ${volume}`);
   }
 }
-function runBundle(){
-  execFileSync(process.execPath,[cli,'build','--features','custom-protocol',...process.argv.slice(2)],{cwd:app,env,stdio:'inherit'});
+function runBundle(extraArgs=[]){
+  execFileSync(process.execPath,[cli,'build','--features','custom-protocol',...process.argv.slice(2),...extraArgs],{cwd:app,env,stdio:'inherit'});
 }
 try{
   rmSync(bundleRoot,{recursive:true,force:true});
+  const extraArgs=[];
+  if(isMac){
+    // Sign the widget before Tauri copies it into the app, notarizes, and writes the DMG.
+    stageSignedAppex({
+      profile,
+      identity:nativeEnv.APPLE_SIGNING_IDENTITY,
+      keychainPath:signing.keychainPath,
+      timestamp:profile==='release'&&nativeEnv.APPLE_SIGNING_IDENTITY!=='-',
+      env:nativeEnv,
+    });
+    writeWidgetBundleConfig(profile);
+    extraArgs.push('--config','src-tauri/tauri.widget.generated.json');
+  }
   try{
-    runBundle();
+    runBundle(extraArgs);
   }catch(error){
     if(!isMac||!isDmgStepFailure()) throw error;
     cleanupMountedVolumes();
     console.log('[desktop-tauri:build] DMG bundling hit a busy interstitial volume; retrying the bundle round');
-    runBundle();
+    runBundle(extraArgs);
   }
   if (isMac) {
     const appPath = join(bundleRoot, 'macos/Juejin Usage.app');
-    if (existsSync(appPath)) {
-      embedWidgetIntoApp(appPath);
-    }
+    if (!existsSync(appPath)) throw new Error(`Missing macOS app bundle: ${appPath}`);
+    verifyEmbeddedWidget(appPath);
+    execFileSync('codesign',['--verify','--deep','--strict',appPath],{stdio:'inherit'});
   }
   if(compressDmg)verifyDmgCompression(join(bundleRoot,'dmg'));
 }finally{
+  signing.cleanup();
   dmgTools.cleanup();
 }

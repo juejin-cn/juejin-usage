@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 export function syncVersion(app, check = false) {
@@ -10,7 +10,15 @@ export function syncVersion(app, check = false) {
   const cargo=join(app,'src-tauri/Cargo.toml'),lock=join(app,'src-tauri/Cargo.lock');
   const manifest=read(cargo).replace(/(\[package\][\s\S]*?\nversion = ")[^"]+("\n)/,`$1${version}$2`);
   const locked=read(lock).replace(/(\[\[package\]\]\nname = "jusage-desktop-tauri"\nversion = ")[^"]+("\n)/,`$1${version}$2`);
-  for(const [path,body] of [[config,JSON.stringify(conf,null,2)+'\n'],[cargo,manifest],[lock,locked]]) {
+  const files=[[config,JSON.stringify(conf,null,2)+'\n'],[cargo,manifest],[lock,locked]];
+  const widgetPlist=join(app,'src-tauri/macos-widget/Info.plist');
+  if(existsSync(widgetPlist)){
+    const stamped=read(widgetPlist)
+      .replace(/(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]*(<\/string>)/,`$1${version}$2`)
+      .replace(/(<key>CFBundleVersion<\/key>\s*<string>)[^<]*(<\/string>)/,`$1${version}$2`);
+    files.push([widgetPlist,stamped]);
+  }
+  for(const [path,body] of files) {
     if(read(path)!==body){if(check)throw new Error(`Version out of sync: ${path}`);writeFileSync(path,body);}
   }
   return version;

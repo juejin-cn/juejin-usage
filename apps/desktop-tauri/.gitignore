@@ -4,6 +4,7 @@
 /src-tauri/gen/
 /src-tauri/binaries/
 /src-tauri/tauri.release.generated.json
+/src-tauri/tauri.widget.generated.json
 /artifacts/
 /.node-build/
 /tools/read-daily/target/

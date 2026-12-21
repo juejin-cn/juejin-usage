@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,6 +10,7 @@ const infoPlist = join(widgetSrcDir, 'Info.plist');
 const widgetEntitlements = join(widgetSrcDir, 'JuejinUsageWidgets.entitlements');
 const appEntitlements = join(rootDir, 'src-tauri/entitlements.mac.plist');
 const appIcon = join(rootDir, 'src-tauri/icons/icon.icns');
+const widgetConfigPath = join(rootDir, 'src-tauri/tauri.widget.generated.json');
 
 function run(cmd, args, opts = {}) {
   return execFileSync(cmd, args, { stdio: 'inherit', ...opts });
@@ -19,9 +20,40 @@ function runText(cmd, args) {
   return execFileSync(cmd, args, { encoding: 'utf8' }).trim();
 }
 
-function resolveSigningIdentity() {
-  if (process.env.APPLE_SIGNING_IDENTITY) {
-    return process.env.APPLE_SIGNING_IDENTITY;
+function appVersion() {
+  return JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8')).version;
+}
+
+export function stampWidgetInfoPlist(source, version) {
+  return source
+    .replace(/(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]*(<\/string>)/, `$1${version}$2`)
+    .replace(/(<key>CFBundleVersion<\/key>\s*<string>)[^<]*(<\/string>)/, `$1${version}$2`);
+}
+
+export function widgetStageAppex(profile = 'release') {
+  return join(rootDir, 'src-tauri/target', profile, 'widget-stage/JuejinUsageWidgets.appex');
+}
+
+export function widgetBundleConfig(profile = 'release') {
+  return {
+    bundle: {
+      macOS: {
+        files: {
+          'PlugIns/JuejinUsageWidgets.appex': `target/${profile}/widget-stage/JuejinUsageWidgets.appex`,
+        },
+      },
+    },
+  };
+}
+
+export function writeWidgetBundleConfig(profile = 'release') {
+  writeFileSync(widgetConfigPath, `${JSON.stringify(widgetBundleConfig(profile), null, 2)}\n`);
+  return widgetConfigPath;
+}
+
+export function resolveSigningIdentity(env = process.env) {
+  if (env.APPLE_SIGNING_IDENTITY) {
+    return env.APPLE_SIGNING_IDENTITY;
   }
   try {
     const out = runText('security', ['find-identity', '-v', '-p', 'codesigning']);
@@ -35,9 +67,37 @@ function resolveSigningIdentity() {
   return '-';
 }
 
-export function buildAppex(outputAppexDir, signIdentity = resolveSigningIdentity()) {
+function normalizeBuildOptions(signIdentityOrOptions) {
+  if (typeof signIdentityOrOptions === 'string' || signIdentityOrOptions == null) {
+    return {
+      identity: signIdentityOrOptions || resolveSigningIdentity(),
+      keychainPath: null,
+      timestamp: false,
+    };
+  }
+  return {
+    identity: signIdentityOrOptions.identity || resolveSigningIdentity(signIdentityOrOptions.env),
+    keychainPath: signIdentityOrOptions.keychainPath || null,
+    timestamp: Boolean(signIdentityOrOptions.timestamp),
+  };
+}
+
+function signBundle(path, { identity, keychainPath, timestamp, entitlements }) {
+  const signArgs = ['--force', '--sign', identity];
+  if (entitlements) signArgs.push('--entitlements', entitlements);
+  if (keychainPath) signArgs.push('--keychain', keychainPath);
+  if (identity !== '-') {
+    signArgs.push('--options', 'runtime');
+    if (!timestamp) signArgs.push('--timestamp=none');
+  }
+  signArgs.push(path);
+  run('codesign', signArgs);
+}
+
+export function buildAppex(outputAppexDir, signIdentityOrOptions = resolveSigningIdentity()) {
   if (process.platform !== 'darwin') return null;
 
+  const options = normalizeBuildOptions(signIdentityOrOptions);
   const arch = process.arch === 'x64' ? 'x86_64' : 'arm64';
   const sdkPath = runText('xcrun', ['--sdk', 'macosx', '--show-sdk-path']);
   const contentsDir = join(outputAppexDir, 'Contents');
@@ -71,24 +131,40 @@ export function buildAppex(outputAppexDir, signIdentity = resolveSigningIdentity
     binaryPath,
   ]);
 
-  copyFileSync(infoPlist, join(contentsDir, 'Info.plist'));
+  writeFileSync(join(contentsDir, 'Info.plist'), stampWidgetInfoPlist(readFileSync(infoPlist, 'utf8'), appVersion()));
   if (existsSync(appIcon)) {
     copyFileSync(appIcon, join(resourcesDir, 'AppIcon.icns'));
   }
 
-  const signArgs = [
-    '--force',
-    '--entitlements',
-    widgetEntitlements,
-    '--sign',
-    signIdentity,
-  ];
-  if (signIdentity !== '-') {
-    signArgs.push('--options', 'runtime', '--timestamp=none');
-  }
-  signArgs.push(outputAppexDir);
-  run('codesign', signArgs);
+  signBundle(outputAppexDir, { ...options, entitlements: widgetEntitlements });
   return outputAppexDir;
+}
+
+export function stageSignedAppex({ profile = 'release', identity, keychainPath = null, timestamp = false, env = process.env } = {}) {
+  const appexPath = widgetStageAppex(profile);
+  mkdirSync(dirname(appexPath), { recursive: true });
+  buildAppex(appexPath, {
+    identity: identity || resolveSigningIdentity(env),
+    keychainPath,
+    timestamp,
+    env,
+  });
+  console.log(`[macos-widget] Staged signed ${appexPath}`);
+  return appexPath;
+}
+
+export function verifyEmbeddedWidget(appBundlePath) {
+  const appexPath = join(resolve(appBundlePath), 'Contents/PlugIns/JuejinUsageWidgets.appex');
+  if (!existsSync(appexPath)) {
+    throw new Error(`Packaged app is missing widget extension: ${appexPath}`);
+  }
+  run('codesign', ['--verify', '--strict', appexPath]);
+  const entitlements = spawnSync('codesign', ['-d', '--entitlements', ':-', appexPath], { encoding: 'utf8' });
+  const output = `${entitlements.stdout || ''}${entitlements.stderr || ''}`;
+  if (entitlements.status !== 0 || !output.includes('com.apple.security.app-sandbox')) {
+    throw new Error(`Widget extension is missing its sandbox entitlements:\n${output}`);
+  }
+  return appexPath;
 }
 
 export function embedWidgetIntoApp(appBundlePath, { register = false } = {}) {
@@ -103,16 +179,12 @@ export function embedWidgetIntoApp(appBundlePath, { register = false } = {}) {
   const appexPath = join(pluginsDir, 'JuejinUsageWidgets.appex');
 
   buildAppex(appexPath, signIdentity);
-
-  const appSignArgs = ['--force', '--sign', signIdentity];
-  if (existsSync(appEntitlements)) {
-    appSignArgs.push('--entitlements', appEntitlements);
-  }
-  if (signIdentity !== '-') {
-    appSignArgs.push('--options', 'runtime', '--timestamp=none');
-  }
-  appSignArgs.push(resolvedApp);
-  run('codesign', appSignArgs);
+  signBundle(resolvedApp, {
+    identity: signIdentity,
+    keychainPath: null,
+    timestamp: false,
+    entitlements: existsSync(appEntitlements) ? appEntitlements : null,
+  });
 
   if (register) {
     // Register the containing app and extension with LaunchServices / PlugInKit
@@ -145,6 +217,7 @@ function createDevHostApp(targetAppPath) {
   const contentsDir = join(targetAppPath, 'Contents');
   const macosDir = join(contentsDir, 'MacOS');
   const resourcesDir = join(contentsDir, 'Resources');
+  const version = appVersion();
   mkdirSync(macosDir, { recursive: true });
   mkdirSync(resourcesDir, { recursive: true });
   copyFileSync(sourceBin, join(macosDir, 'Juejin Usage'));
@@ -174,9 +247,9 @@ function createDevHostApp(targetAppPath) {
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.3.0</string>
+  <string>${version}</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>${version}</string>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
   <key>NSHighResolutionCapable</key>
