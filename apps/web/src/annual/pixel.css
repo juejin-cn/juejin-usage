@@ -745,10 +745,12 @@
   transform: translateY(-3px);
   background: #E8F1FF;
 }
-.annual-pixel .a-chip svg {
+.annual-pixel .a-chip svg,
+.annual-pixel .a-chip img {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
+  object-fit: contain;
 }
 .annual-pixel .a-chip b {
   font-family: var(--font-din);

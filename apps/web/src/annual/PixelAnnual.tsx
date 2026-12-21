@@ -14,6 +14,7 @@ import {
   type SloganPoolName,
 } from './catalog';
 import {
+  AnnualAgentIcon,
   AnnualSprites,
   buildMiniHeatmapLevels,
   ModelShareBar,
@@ -616,9 +617,7 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
                       if (actxRef.current) beep(620 + i * 100, 0.09, 0.028, 'square');
                     }}
                   >
-                    <svg>
-                      <use href={a.icon} />
-                    </svg>
+                    <AnnualAgentIcon agent={a} size={18} />
                     {a.name} <b>{a.share}%</b>
                   </span>
                 ))}
@@ -1014,9 +1013,7 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
                   </div>
                   <div className="top-agent-row">
                     {data.agents[0] && (
-                      <svg className="top-agent-ico">
-                        <use href={`#poster-${data.agents[0].icon.slice(1)}`} />
-                      </svg>
+                      <AnnualAgentIcon agent={data.agents[0]} size={24} className="top-agent-ico" poster />
                     )}
                     <b className="top-agent-name">{data.agents[0]?.name ?? 'AI Agent'}</b>
                     <span className="top-agent-pct">{data.agents[0]?.share ?? 100}%</span>

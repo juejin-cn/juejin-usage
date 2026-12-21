@@ -1,9 +1,11 @@
+import { ProviderIcon, hasProviderIcon } from '@/components/ProviderIcon';
 import { copyShareCardPng, downloadShareCardPng, renderSharePosterPng } from '@/lib/share-card-image';
 import { createHeatScale } from './heat-scale';
 import { useEffect, useMemo, useState } from 'react';
 import {
   buildQrMatrix,
   formatUsd,
+  type AnnualAgent,
   type AnnualReportData,
 } from './catalog';
 
@@ -154,6 +156,44 @@ export function buildMiniHeatmapLevels(data: AnnualReportData): number[][] {
     grid.push(col);
   }
   return grid;
+}
+
+export function AnnualAgentIcon({
+  agent,
+  size = 18,
+  className,
+  poster = false,
+}: {
+  agent: Pick<AnnualAgent, 'id' | 'name'>;
+  size?: number;
+  className?: string;
+  poster?: boolean;
+}) {
+  const isOther = agent.id === 'other' || agent.name === '其他';
+  const matchedProvider = isOther
+    ? null
+    : hasProviderIcon(agent.id)
+      ? agent.id
+      : hasProviderIcon(agent.name)
+        ? agent.name
+        : null;
+
+  if (matchedProvider) {
+    return (
+      <ProviderIcon
+        provider={matchedProvider}
+        size={size}
+        onLightBackground
+        className={className}
+      />
+    );
+  }
+
+  return (
+    <svg className={className} width={size} height={size} aria-hidden="true">
+      <use href={poster ? '#poster-ico-juejin' : '#ico-juejin'} />
+    </svg>
+  );
 }
 
 export function AnnualSprites({ theme, prefix = '' }: { theme: 'pixel' | 'clay'; prefix?: string }) {

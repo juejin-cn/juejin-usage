@@ -187,7 +187,9 @@ function normalizeProviderKey(provider: string): string {
   if (key === 'kinetaios' || key.startsWith('kinetaios-')) {
     return 'kinetaios';
   }
-  if (key === 'pi-coding-agent' || key.startsWith('pi-') || key === 'pi') return 'pi';
+  if (key === 'pi-coding-agent' || key === 'pidesktop' || key.startsWith('pi-') || key === 'pi') {
+    return 'pi';
+  }
   if (key.startsWith('droid') || key.startsWith('factory')) return 'droid';
   if (key.startsWith('qoder')) return 'qoder';
   if (key.startsWith('trae')) return 'trae';
@@ -209,8 +211,18 @@ function normalizeProviderKey(provider: string): string {
   if (key.startsWith('wps-comate') || key.startsWith('wpscomate')) {
     return 'wps-comate';
   }
+  if (key.startsWith('teleagent')) return 'teleagent';
+  if (key.startsWith('codearts')) return 'codearts-agent';
 
   return PROVIDER_ALIASES[key] ?? key;
+}
+
+const INLINE_SVG_PROVIDER_KEYS = new Set(['droid', 'zed', 'warp', 'dsh']);
+
+/** Whether ProviderIcon has a dedicated brand mark for the given provider slug. */
+export function hasProviderIcon(provider: string): boolean {
+  const key = normalizeProviderKey(provider);
+  return Boolean(PROVIDER_ICON_MAP[key]) || INLINE_SVG_PROVIDER_KEYS.has(key);
 }
 
 interface ProviderIconProps {

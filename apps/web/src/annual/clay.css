@@ -673,10 +673,12 @@
   transform: translateY(2px) scale(.96);
   box-shadow: 0 1px 0 #C8D9F4, inset 0 2px 3px rgba(45, 76, 138, .1);
 }
-.annual-clay .a-chip svg {
+.annual-clay .a-chip svg,
+.annual-clay .a-chip img {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
+  object-fit: contain;
 }
 .annual-clay .a-chip b {
   font-family: var(--font-din);

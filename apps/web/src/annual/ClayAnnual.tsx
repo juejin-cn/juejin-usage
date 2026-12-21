@@ -25,6 +25,7 @@ import {
   type SloganPoolName,
 } from './catalog';
 import {
+  AnnualAgentIcon,
   AnnualSprites,
   buildMiniHeatmapLevels,
   ModelShareBar,
@@ -677,9 +678,7 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
                       tone(620 + i * 110, 'triangle', 0.12, 0.05);
                     }}
                   >
-                    <svg>
-                      <use href={a.icon} />
-                    </svg>
+                    <AnnualAgentIcon agent={a} size={18} />
                     {a.name} <b>{a.share}%</b>
                   </span>
                 ))}
@@ -1062,9 +1061,7 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
                   </div>
                   <div className="clay-top-agent">
                     {data.agents[0] && (
-                      <svg className="clay-top-agent-ico">
-                        <use href={`#poster-${data.agents[0].icon.slice(1)}`} />
-                      </svg>
+                      <AnnualAgentIcon agent={data.agents[0]} size={24} className="clay-top-agent-ico" poster />
                     )}
                     <b className="clay-top-agent-name">{data.agents[0]?.name ?? 'AI Agent'}</b>
                     <span className="clay-top-agent-pct">{data.agents[0]?.share ?? 100}%</span>

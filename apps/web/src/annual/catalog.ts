@@ -227,7 +227,7 @@ export const PREVIEW_REPORT_DATA: AnnualReportData = {
     { id: 'codex', name: 'Codex', share: 49, color: '#111318', icon: '#ico-codex' },
     { id: 'claude', name: 'Claude Code', share: 42, color: '#D97757', icon: '#ico-claude' },
     { id: 'qoder', name: 'Qoder', share: 4, color: '#1F80FF', icon: '#ico-qoder' },
-    { id: 'other', name: '其他', share: 5, color: '#B4BAC6', icon: '#ico-cursor' },
+    { id: 'other', name: '其他', share: 5, color: '#B4BAC6', icon: '#ico-juejin' },
   ],
   monthlyTokensM: [0, 0, 0, 0, 10.9, 198.8, 810.4, 832.1, 971.9, 2985.9, 3921.6, 3926.8],
   activeByMonth: [0, 0, 0, 0, 14, 24, 27, 28, 29, 28, 29, 14],
@@ -292,7 +292,13 @@ export function buildReportData(report: AnnualReportApi, handle: string): Annual
     monthlyModels: normalizedMonths.map(({ month, models, note }) => ({ month, models, note })),
     monthlyTokensM: normalizedMonths.map((m) => m.tokensM),
     agents: tools.map((t) => {
-      const id = t.name === 'claude-code' ? 'claude' : t.name;
+      const normalized = t.name.trim().toLowerCase();
+      const id =
+        t.name === '其他' || normalized === 'other'
+          ? 'other'
+          : normalized === 'claude-code' || normalized.startsWith('claude')
+            ? 'claude'
+            : normalized;
       const icon = ['codex', 'claude', 'qoder', 'cursor'].includes(id)
         ? `#ico-${id}`
         : '#ico-juejin';
