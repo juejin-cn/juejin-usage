@@ -160,3 +160,97 @@ test('annual references offer usable fallback keywords and match observed usage 
   assert.ok(matched.keywords.every((keyword) => keyword.length <= 8));
   assert.ok(matched.titles.every((title) => title.length <= 16));
 });
+
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { writeRuntimeOwner } from '@juejin-opensource/jusage-core';
+
+const cliBin = fileURLToPath(new URL('../bin/jusage.js', import.meta.url));
+
+test('annual works when desktop runtime is active without blocking or mutating shared config', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'annual-desktop-owner-'));
+  const home = join(root, 'home');
+  const dir = join(home, '.ai-usage');
+  await mkdir(dir, { recursive: true });
+  await writeRuntimeOwner({ pid: process.pid, kind: 'desktop' }, dir);
+
+  let savedBody = null;
+  const server = createServer((req, res) => {
+    if (req.method === 'PUT' && req.url === '/functions/tud-annual/2026') {
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        savedBody = JSON.parse(body);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true, data: {} }));
+      });
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const config = {
+    deviceId: '550e8400-e29b-41d4-a716-446655440000',
+    dataDir: dir,
+    serverPort: 0,
+    hostname: 'test',
+    lastSyncAt: null,
+    statsSince: '2026-01-01T00:00:00.000Z',
+    juejin: {
+      enabled: true,
+      apiUrl: `http://127.0.0.1:${port}`,
+      token: 'jau.desktop-token',
+      authMode: 'tbd',
+    },
+  };
+  await writeFile(join(dir, 'config.json'), JSON.stringify(config));
+
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    JUSAGE_CONFIG_HOME: join(home, 'identity'),
+    PATH: '',
+  };
+
+  const payload = JSON.stringify({
+    snapshot: 'a'.repeat(64),
+    insights: {
+      title: '夜行者',
+      keywords: ['一', '二', '三'],
+      timeline: '模型',
+      agents: '工具',
+      heat: '活跃',
+      auto: '占比',
+      night: '夜晚',
+    },
+  });
+
+  await new Promise((resolve, reject) => {
+    const child = execFile(process.execPath, [cliBin, 'annual', 'save', '--year', '2026', '--stdin'], { env }, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+    child.stdin.end(payload);
+  });
+  assert.deepEqual(savedBody, JSON.parse(payload));
+
+  // When desktop is running without Juejin login, guide the user to log in on Desktop instead of blocking with sync error.
+  await writeFile(join(dir, 'config.json'), JSON.stringify({
+    ...config,
+    juejin: { ...config.juejin, enabled: false, token: null },
+  }));
+  await assert.rejects(
+    promisify(execFile)(process.execPath, [cliBin, 'annual', '--year', '2026', '--json'], { env }),
+    /请先在桌面端登录掘金并开启云端同步/,
+  );
+});

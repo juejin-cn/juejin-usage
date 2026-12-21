@@ -568,10 +568,11 @@ async function main(): Promise<void> {
     const daysAgo = resolveDaysAgo(days);
     switch (command) {
       case "login":
-      case "annual":
         await assertDesktopNotRunning();
-        if (command === "login") await login();
-        else await annual();
+        await login();
+        break;
+      case "annual":
+        await annual();
         break;
       case 'help':
         printHelp();
