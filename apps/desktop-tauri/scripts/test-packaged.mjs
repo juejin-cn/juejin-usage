@@ -71,6 +71,7 @@ function testDmgLayout(){
     attached=attachDmg(join(dir,dmgs[0]),mountRoot);
     const appName=readdirSync(attached.mount).find(name=>name.endsWith('.app'));
     assert.ok(appName,'DMG is missing the application bundle');
+    assert.equal(existsSync(join(attached.mount,appName,'Contents/PlugIns/JuejinUsageWidgets.appex')),true,'DMG app must include the macOS widget extension');
     const background=join(attached.mount,'.background','background.png');
     assert.equal(sha256(background),sha256(sourceBackground),'DMG background image');
     const applications=join(attached.mount,'Applications');
@@ -95,6 +96,9 @@ if(process.platform==='darwin') {
   if(apps.length!==1)throw new Error('Expected one macOS application bundle');
   const bundle=join(macos,apps[0]);
   assert.equal(existsSync(join(bundle,'Contents/MacOS/read-daily')),false,'Headless validation tool must not ship with the app');
+  const widget=join(bundle,'Contents/PlugIns/JuejinUsageWidgets.appex');
+  assert.equal(existsSync(widget),true,'Packaged app must include the macOS widget extension');
+  execFileSync('codesign',['--verify','--strict',widget],{stdio:'inherit'});
   execFileSync('codesign',['--verify','--deep','--strict',bundle],{stdio:'inherit'});
   test(join(bundle,'Contents/Resources/node-app'),join(bundle,'Contents/MacOS/jusage-node'));
   testDmgLayout();

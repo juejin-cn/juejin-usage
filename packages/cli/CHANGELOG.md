@@ -1,5 +1,16 @@
 # @juejin-opensource/jusage
 
+## 1.4.0
+
+### Minor Changes
+
+- 支持浏览器登录，以及用 `jusage annual` 补传当年用量并生成 2026 年度报告。
+
+### Patch Changes
+
+- Updated dependencies
+  - @juejin-opensource/jusage-core@1.4.0
+
 ## 1.3.2
 
 ### Patch Changes

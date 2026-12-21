@@ -1,5 +1,19 @@
 # @juejin-opensource/jusage-web
 
+## 1.4.0
+
+### Minor Changes
+
+- 线上新增 2026 年度报告入口和报告页，可预览示例数据。云端用量页不再提供「全部」时间范围。
+- 33f2605: 线上用量页侧边栏新增「合作伙伴」模块，展示火山引擎、Router One、OpenRouter。
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @juejin-opensource/jusage-core@1.4.0
+  - @juejin-opensource/jusage-dashboard@1.4.0
+
 ## 1.3.2
 
 ### Patch Changes
