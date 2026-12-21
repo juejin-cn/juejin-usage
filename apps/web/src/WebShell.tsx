@@ -14,7 +14,9 @@ import { AppToastProvider } from '@/components/AppToastContext';
 import { BackendConfigModal } from '@/components/BackendConfigModal';
 import { UsageReceiptModal } from './components/UsageReceiptModal';
 import { FeedbackPopoverTrigger } from './components/FeedbackPopoverTrigger';
+import { OpenRouterLogo } from './components/OpenRouterLogo';
 import { RouterOneLogo } from './components/RouterOneLogo';
+import { VolcEngineLogo } from './components/VolcEngineLogo';
 import { InstallGuideUiProvider, type InstallGuideUiContextValue } from '@/hooks/InstallGuideUiContext';
 import { JuejinAuthProvider } from '@/hooks/JuejinAuthContext';
 import { ShareSnapshotProvider } from '@/hooks/ShareSnapshotContext';
@@ -26,11 +28,23 @@ import { WebHeader } from './WebHeader';
 const AUTO_INSTALL_GUIDE_KEY = 'tud.installGuideAutoOpened';
 const GITHUB_PULLS_URL = `${GITHUB_REPO_URL}/pulls`;
 
+const partnerLogoClassName = 'size-[18px] shrink-0';
+
 const partners = [
+  {
+    name: '火山引擎',
+    href: 'https://www.volcengine.com/?utm_source=juejin.cn&utm_medium=sidebar&utm_campaign=aiusage',
+    logo: <VolcEngineLogo className={partnerLogoClassName} />,
+  },
   {
     name: 'Router One',
     href: 'https://routerone.ai/zh/?utm_source=juejin.cn&utm_medium=sidebar&utm_campaign=aiusage',
-    logo: <RouterOneLogo className="size-[18px] shrink-0 text-black dark:text-white" />,
+    logo: <RouterOneLogo className={partnerLogoClassName} />,
+  },
+  {
+    name: 'OpenRouter',
+    href: 'https://openrouter.ai/?utm_source=juejin.cn&utm_medium=sidebar&utm_campaign=aiusage',
+    logo: <OpenRouterLogo className={partnerLogoClassName} />,
   },
 ];
 
@@ -50,7 +64,7 @@ const sidebarCardRow =
 const sidebarCardFooterItem = `${sidebarCardRow} border-t border-[#f0f0f0] dark:border-white/10`;
 
 const partnerRow =
-  'group flex min-h-[44px] w-full items-center gap-2 px-4 text-[14px] text-[#515767] transition-colors hover:bg-[#f7f8fa] hover:text-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent dark:text-foreground dark:hover:bg-surface-secondary sm:max-[761px]:min-h-[42px] sm:max-[761px]:justify-center sm:max-[761px]:px-0';
+  'group flex min-h-[44px] w-full items-center gap-2 rounded-md px-2 text-[14px] text-[#515767] transition-colors hover:bg-[#f7f8fa] hover:text-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent dark:text-foreground dark:hover:bg-surface-secondary sm:max-[761px]:min-h-[42px] sm:max-[761px]:justify-center sm:max-[761px]:px-0';
 
 function useIsMobileViewport() {
   const [mobile, setMobile] = useState(() =>
@@ -240,30 +254,32 @@ export function WebShell() {
                           </Link>
                         </div>
 
-                        <div className="mt-3 overflow-hidden bg-surface max-sm:rounded-lg">
+                        <div className="mt-3 bg-surface max-sm:rounded-lg">
                           <p className="px-4 pt-3 pb-1 text-[12px] text-[#8a919f] sm:max-[761px]:hidden dark:text-muted">
                             合作伙伴
                           </p>
-                          {partners.map(({ name, href, logo }) => (
-                            <a
-                              key={name}
-                              href={href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label={name}
-                              title={name}
-                              className={partnerRow}
-                            >
-                              {logo}
-                              <span className="truncate sm:max-[761px]:hidden">{name}</span>
-                              <IconArrowUpRight
-                                size={14}
-                                stroke={1.75}
-                                className="ml-auto shrink-0 text-[#c2c8d1] transition-colors group-hover:text-current sm:max-[761px]:hidden dark:text-muted"
-                                aria-hidden="true"
-                              />
-                            </a>
-                          ))}
+                          <div className="px-2 pb-2">
+                            {partners.map(({ name, href, logo }) => (
+                              <a
+                                key={name}
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={name}
+                                title={name}
+                                className={partnerRow}
+                              >
+                                {logo}
+                                <span className="truncate sm:max-[761px]:hidden">{name}</span>
+                                <IconArrowUpRight
+                                  size={14}
+                                  stroke={1.75}
+                                  className="ml-auto shrink-0 text-[#c2c8d1] transition-colors group-hover:text-current sm:max-[761px]:hidden dark:text-muted"
+                                  aria-hidden="true"
+                                />
+                              </a>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </aside>
