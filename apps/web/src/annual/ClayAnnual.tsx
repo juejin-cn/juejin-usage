@@ -127,10 +127,9 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
   const curRef = useRef(0);
   curRef.current = cur;
 
-  const [bgmOn, setBgmOn] = useState(false);
-  const bgmOnRef = useRef(false);
+  const [soundOn, setSoundOn] = useState(false);
+  const soundOnRef = useRef(false);
   const actxRef = useRef<AudioContext | null>(null);
-  const bgmTimerRef = useRef<number | null>(null);
   const bstepRef = useRef(0);
   const wheelLockRef = useRef(0);
 
@@ -174,11 +173,21 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
   const rateLabel = data.preview ? 'AI 闭环' : '主力模型';
 
   /* Soft marimba Web Audio */
-  const tone = useCallback((f: number, t: OscillatorType = 'sine', d = 0.14, v = 0.055) => {
+  const ensureAudio = useCallback(() => {
     try {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!actxRef.current) actxRef.current = new AC();
+      if (!actxRef.current || actxRef.current.state === 'closed') actxRef.current = new AC();
+      if (actxRef.current.state === 'suspended') void actxRef.current.resume();
+    } catch {
+      // AudioContext unavailable
+    }
+  }, []);
+
+  const tone = useCallback((f: number, t: OscillatorType = 'sine', d = 0.14, v = 0.055) => {
+    if (!soundOnRef.current) return;
+    try {
       const actx = actxRef.current;
+      if (!actx || actx.state === 'closed') return;
       if (actx.state === 'suspended') void actx.resume();
       const o = actx.createOscillator();
       const g = actx.createGain();
@@ -195,35 +204,46 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
     }
   }, []);
 
-  const tickBgm = useCallback(() => {
-    if (!bgmOnRef.current) return;
-    const night = curRef.current === 6;
-    const n = LEAD[bstepRef.current % LEAD.length];
-    if (n) {
-      tone(440 * Math.pow(2, ((night ? n - 12 : n) - 69) / 12), 'triangle', night ? 0.28 : 0.18, 0.045);
-    }
-    bstepRef.current++;
-    bgmTimerRef.current = window.setTimeout(tickBgm, night ? 270 : 190);
-  }, [tone]);
-
-  const toggleBgm = useCallback(() => {
-    const next = !bgmOnRef.current;
-    bgmOnRef.current = next;
-    setBgmOn(next);
+  const toggleSound = useCallback(() => {
+    const next = !soundOnRef.current;
+    soundOnRef.current = next;
     if (next) {
-      tickBgm();
-    } else if (bgmTimerRef.current !== null) {
-      clearTimeout(bgmTimerRef.current);
-      bgmTimerRef.current = null;
+      ensureAudio();
+    } else if (actxRef.current && actxRef.current.state === 'running') {
+      void actxRef.current.suspend().catch(() => {});
     }
-  }, [tickBgm]);
+    setSoundOn(next);
+  }, [ensureAudio]);
+
+  useEffect(() => {
+    if (!soundOn) return;
+    let cancelled = false;
+    let timer: number | null = null;
+    const tick = () => {
+      if (cancelled || !soundOnRef.current) return;
+      const night = curRef.current === 6;
+      const n = LEAD[bstepRef.current % LEAD.length];
+      if (n) {
+        tone(440 * Math.pow(2, ((night ? n - 12 : n) - 69) / 12), 'triangle', night ? 0.28 : 0.18, 0.045);
+      }
+      bstepRef.current++;
+      timer = window.setTimeout(tick, night ? 270 : 190);
+    };
+    tick();
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [soundOn, tone]);
 
   useEffect(() => {
     return () => {
-      bgmOnRef.current = false;
-      if (bgmTimerRef.current !== null) clearTimeout(bgmTimerRef.current);
+      soundOnRef.current = false;
       if (holdIntRef.current !== null) clearInterval(holdIntRef.current);
-      if (actxRef.current) void actxRef.current.close().catch(() => {});
+      if (actxRef.current) {
+        void actxRef.current.close().catch(() => {});
+        actxRef.current = null;
+      }
     };
   }, []);
 
@@ -554,10 +574,10 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
           <button
             className="action"
             type="button"
-            aria-pressed={bgmOn}
-            aria-label="背景音乐"
-            title="背景音乐"
-            onClick={toggleBgm}
+            aria-pressed={soundOn}
+            aria-label={soundOn ? '关闭声音' : '开启声音'}
+            title={soundOn ? '关闭声音' : '开启声音'}
+            onClick={toggleSound}
           >
             <VolumeMuteIcon />
             <VolumePlayingIcon />
@@ -607,11 +627,19 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
               type="button"
               style={{ padding: '14px 32px', fontSize: 17 }}
               onClick={() => {
-                if (!bgmOnRef.current) toggleBgm();
                 go(1);
               }}
             >
               开启年度报告 ✨
+            </button>
+            <button
+              className="sound-shortcut"
+              type="button"
+              aria-pressed={soundOn}
+              onClick={toggleSound}
+            >
+              {soundOn ? <VolumePlayingIcon /> : <VolumeMuteIcon />}
+              <span>{soundOn ? '音效已开启' : '开启音效体验'}</span>
             </button>
           </div>
         </section>

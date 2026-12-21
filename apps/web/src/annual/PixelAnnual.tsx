@@ -88,9 +88,9 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
   const idxRef = useRef(0);
   idxRef.current = idx;
 
-  const [bgmOn, setBgmOn] = useState(false);
+  const [soundOn, setSoundOn] = useState(false);
+  const soundOnRef = useRef(false);
   const actxRef = useRef<AudioContext | null>(null);
-  const bgmTimerRef = useRef<number | null>(null);
   const stepIdxRef = useRef(0);
 
   const recordedMonths = useMemo(
@@ -139,7 +139,7 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
   const ensureAudio = useCallback(() => {
     try {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!actxRef.current) actxRef.current = new AC();
+      if (!actxRef.current || actxRef.current.state === 'closed') actxRef.current = new AC();
       if (actxRef.current.state === 'suspended') void actxRef.current.resume();
     } catch {
       // AudioContext unavailable
@@ -148,8 +148,10 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
 
   const beep = useCallback(
     (freq: number, dur: number, vol: number, type: OscillatorType = 'square', delay = 0) => {
+      if (!soundOnRef.current) return;
       const actx = actxRef.current;
-      if (!actx) return;
+      if (!actx || actx.state === 'closed') return;
+      if (actx.state === 'suspended') void actx.resume();
       const t = actx.currentTime + delay;
       const o = actx.createOscillator();
       const g = actx.createGain();
@@ -166,33 +168,42 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
   );
 
   const coinSfx = useCallback(() => {
-    if (!actxRef.current) return;
+    if (!soundOnRef.current || !actxRef.current) return;
     beep(987.77, 0.07, 0.035, 'square', 0);
     beep(1318.5, 0.14, 0.035, 'square', 0.065);
   }, [beep]);
 
-  const toggleBgm = useCallback(() => {
-    ensureAudio();
-    setBgmOn((prev) => {
-      const next = !prev;
-      if (next) {
-        bgmTimerRef.current = window.setInterval(() => {
-          const lullaby = idxRef.current === 6;
-          const f = MELODY[stepIdxRef.current++ % MELODY.length] * (lullaby ? 0.5 : 1);
-          beep(f, 0.16, lullaby ? 0.02 : 0.028, lullaby ? 'triangle' : 'square');
-        }, 280);
-      } else if (bgmTimerRef.current !== null) {
-        clearInterval(bgmTimerRef.current);
-        bgmTimerRef.current = null;
-      }
-      return next;
-    });
-  }, [beep, ensureAudio]);
+  const toggleSound = useCallback(() => {
+    const next = !soundOnRef.current;
+    soundOnRef.current = next;
+    if (next) {
+      ensureAudio();
+    } else if (actxRef.current && actxRef.current.state === 'running') {
+      void actxRef.current.suspend().catch(() => {});
+    }
+    setSoundOn(next);
+  }, [ensureAudio]);
+
+  useEffect(() => {
+    if (!soundOn) return;
+    const timer = window.setInterval(() => {
+      if (!soundOnRef.current) return;
+      const lullaby = idxRef.current === 6;
+      const f = MELODY[stepIdxRef.current++ % MELODY.length] * (lullaby ? 0.5 : 1);
+      beep(f, 0.16, lullaby ? 0.02 : 0.028, lullaby ? 'triangle' : 'square');
+    }, 280);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [soundOn, beep]);
 
   useEffect(() => {
     return () => {
-      if (bgmTimerRef.current !== null) clearInterval(bgmTimerRef.current);
-      if (actxRef.current) void actxRef.current.close().catch(() => {});
+      soundOnRef.current = false;
+      if (actxRef.current) {
+        void actxRef.current.close().catch(() => {});
+        actxRef.current = null;
+      }
     };
   }, []);
 
@@ -465,10 +476,10 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
           <button
             className="action"
             type="button"
-            aria-pressed={bgmOn}
-            aria-label="背景音乐"
-            title="背景音乐"
-            onClick={toggleBgm}
+            aria-pressed={soundOn}
+            aria-label={soundOn ? '关闭声音' : '开启声音'}
+            title={soundOn ? '关闭声音' : '开启声音'}
+            onClick={toggleSound}
           >
             <VolumeMuteIcon />
             <VolumePlayingIcon />
@@ -517,11 +528,19 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
               className="px-btn gold"
               type="button"
               onClick={() => {
-                ensureAudio();
                 go(1);
               }}
             >
               PRESS START ▶
+            </button>
+            <button
+              className="sound-shortcut"
+              type="button"
+              aria-pressed={soundOn}
+              onClick={toggleSound}
+            >
+              {soundOn ? <VolumePlayingIcon /> : <VolumeMuteIcon />}
+              <span>{soundOn ? '8-bit 音效已开启' : '开启 8-bit 音效'}</span>
             </button>
           </div>
         </section>

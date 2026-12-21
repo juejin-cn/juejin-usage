@@ -327,6 +327,44 @@
 .annual-clay .action[aria-pressed="false"] .playing {
   display: none;
 }
+.annual-clay .sound-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1.5px solid #D7E3F7;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .92);
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: 0 4px 10px -4px rgba(45, 76, 138, .14), 0 2px 0 #D5E1F5, inset 0 2px 3px #fff;
+  transition: transform .18s var(--bounce), background .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.annual-clay .sound-shortcut svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.annual-clay .sound-shortcut:hover {
+  transform: translateY(-2px);
+  background: #F4F8FF;
+  color: var(--blue);
+  border-color: #9CC0FA;
+}
+.annual-clay .sound-shortcut:active {
+  transform: translateY(1px) scale(.97);
+}
+.annual-clay .sound-shortcut[aria-pressed="true"] {
+  background: var(--blue-soft);
+  color: var(--blue-deep);
+  border-color: var(--blue);
+}
 .annual-clay .mini-clay {
   height: 36px;
   padding: 0 13px;

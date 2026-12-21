@@ -330,6 +330,46 @@
 .annual-pixel .action[aria-pressed="false"] .playing {
   display: none;
 }
+.annual-pixel .sound-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 2px solid #CBD6E8;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .92);
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: 0 2px 0 #C4D2E8;
+  transition: transform .12s ease, background .15s ease, color .15s ease, border-color .15s ease, box-shadow .12s ease;
+}
+.annual-pixel .sound-shortcut svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.annual-pixel .sound-shortcut:hover {
+  transform: translateY(-1px);
+  background: #F4F8FF;
+  color: var(--blue);
+  border-color: #93B9F8;
+  box-shadow: 0 3px 0 #B1C8EC;
+}
+.annual-pixel .sound-shortcut:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #B1C8EC;
+}
+.annual-pixel .sound-shortcut[aria-pressed="true"] {
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+  border-color: var(--blue);
+  box-shadow: 0 2px 0 var(--blue-dark);
+}
 
 /* Deck */
 .annual-pixel .deck {
