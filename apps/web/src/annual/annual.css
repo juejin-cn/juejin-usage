@@ -282,3 +282,40 @@
   font-size: 12px;
   line-height: 1.35;
 }
+.annual-pixel .hud-brand,
+.annual-clay .brand {
+  cursor: pointer;
+  user-select: none;
+}
+.annual-theme-toast {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  z-index: 40;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: #1d203b;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 0 #0f1328, 0 10px 24px -8px rgba(15, 19, 40, .45);
+  animation: annual-toast-pop .24s ease-out;
+}
+.annual-theme-toast.clay {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #4f9cff 0%, #2b84ff 100%);
+  box-shadow: 0 4px 0 #1761d1, 0 12px 24px -8px rgba(43, 132, 255, .5), inset 0 2px 3px rgba(255, 255, 255, .35);
+}
+@keyframes annual-toast-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}

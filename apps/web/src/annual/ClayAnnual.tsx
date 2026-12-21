@@ -29,6 +29,7 @@ import {
   AnnualSprites,
   buildMiniHeatmapLevels,
   ModelShareBar,
+  PixelModeIcon,
   copyAnnualPoster,
   CountUpValue,
   saveAnnualPoster,
@@ -126,7 +127,19 @@ function AutoSlogan({
   );
 }
 
-export function ClayAnnual({ data }: { data: AnnualReportData }) {
+export function ClayAnnual({
+  data,
+  initialScene = 0,
+  onSceneChange,
+  themeUnlocked = false,
+  onToggleTheme,
+}: {
+  data: AnnualReportData;
+  initialScene?: number;
+  onSceneChange?: (idx: number) => void;
+  themeUnlocked?: boolean;
+  onToggleTheme?: (fromEasterEgg?: boolean) => void;
+}) {
   const S = data.summary;
   const stageRef = useRef<HTMLDivElement>(null);
   const fxRef = useRef<HTMLDivElement>(null);
@@ -138,9 +151,12 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
   const gachaOrbRef = useRef<HTMLDivElement>(null);
   const saveBtnRef = useRef<HTMLButtonElement>(null);
 
-  const [cur, setCur] = useState(0);
-  const curRef = useRef(0);
+  const [cur, setCur] = useState(initialScene);
+  const curRef = useRef(initialScene);
   curRef.current = cur;
+
+  const petTapRef = useRef({ count: 0, lastAt: 0 });
+  const logoTapRef = useRef({ count: 0, lastAt: 0 });
 
   const [soundOn, setSoundOn] = useState(false);
   const soundOnRef = useRef(false);
@@ -351,11 +367,12 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
     (next: number) => {
       const clamped = Math.max(0, Math.min(8, next));
       setCur(clamped);
+      onSceneChange?.(clamped);
       if (clamped === 3) coinRain();
       if (clamped === 6) window.setTimeout(spawnShootingStar, 450);
       tone(520 + clamped * 25, 'sine', 0.08, 0.04);
     },
-    [coinRain, spawnShootingStar, tone],
+    [coinRain, onSceneChange, spawnShootingStar, tone],
   );
 
   // Keyboard & wheel navigation
@@ -462,11 +479,47 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
       void el.offsetWidth;
       el.classList.add('poked');
       const [x, y] = getStagePoint(stageRef.current, el);
-      burstSparks(x, y, 12, 64);
-      popBubble(x, y - 12, say);
+      const now = Date.now();
+      const tap = petTapRef.current;
+      tap.count = now - tap.lastAt < 3000 ? tap.count + 1 : 1;
+      tap.lastAt = now;
+      burstSparks(x, y, tap.count >= 5 ? 20 : 12, tap.count >= 5 ? 88 : 64);
       tone(660 + (pitchIdx % 4) * 90, 'triangle', 0.12, 0.055);
+      if (onToggleTheme && tap.count === 3) {
+        popBubble(x, y - 12, '再戳 2 下，压回 8-bit 像素… 👾');
+      } else if (onToggleTheme && tap.count === 4) {
+        popBubble(x, y - 12, '还差 1 下！👾');
+      } else if (onToggleTheme && tap.count >= 5) {
+        tap.count = 0;
+        onToggleTheme(true);
+      } else {
+        popBubble(x, y - 12, say);
+      }
     },
-    [burstSparks, popBubble, tone],
+    [burstSparks, onToggleTheme, popBubble, tone],
+  );
+
+  const handleLogoTap = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!onToggleTheme) return;
+      const now = Date.now();
+      const tap = logoTapRef.current;
+      tap.count = now - tap.lastAt < 3000 ? tap.count + 1 : 1;
+      tap.lastAt = now;
+      const [x, y] = getStagePoint(stageRef.current, e.currentTarget);
+      if (tap.count === 3) {
+        burstSparks(x, y + 8, 8, 42);
+        popBubble(x + 28, y + 36, '再点 2 次切回 8-bit 像素 👾');
+      } else if (tap.count === 4) {
+        burstSparks(x, y + 8, 12, 50);
+        popBubble(x + 28, y + 36, '还差 1 次！👾');
+      } else if (tap.count >= 5) {
+        tap.count = 0;
+        burstSparks(x, y + 8, 18, 72);
+        onToggleTheme(true);
+      }
+    },
+    [burstSparks, onToggleTheme, popBubble],
   );
 
   const handleMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
@@ -608,13 +661,24 @@ export function ClayAnnual({ data }: { data: AnnualReportData }) {
       <div className="clay-orb orb-3" ref={orb3Ref} />
 
       <header className="topbar">
-        <div className="brand">
+        <div className="brand" onClick={handleLogoTap}>
           <svg className="brand-ico">
             <use href="#ico-juejin" />
           </svg>
           <span>稀土掘金</span>
         </div>
         <div className="top-actions">
+          {themeUnlocked && onToggleTheme && (
+            <button
+              className="action"
+              type="button"
+              aria-label="切回 8-bit 像素版"
+              title="切回 8-bit 像素版"
+              onClick={() => onToggleTheme(false)}
+            >
+              <PixelModeIcon />
+            </button>
+          )}
           <button
             className="action"
             type="button"

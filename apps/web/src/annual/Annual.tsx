@@ -20,23 +20,105 @@ type LoadState =
   | { kind: 'empty' }
   | { kind: 'error'; message: string };
 
+const THEME_UNLOCK_KEY = 'annual-theme-unlocked';
+
 export function Annual({ year }: { year: number }) {
   const search = useLocation({ select: (l) => l.searchStr });
-  const params = new URLSearchParams(search);
-  const soft = params.get('theme') === 'clay';
-  const preview = params.get('preview') === '1';
+  const urlSoft = useMemo(() => new URLSearchParams(search).get('theme') === 'clay', [search]);
+  const preview = useMemo(() => new URLSearchParams(search).get('preview') === '1', [search]);
+  const [soft, setSoft] = useState(urlSoft);
+  const [themeUnlocked, setThemeUnlocked] = useState(() => {
+    if (urlSoft) return true;
+    try {
+      return window.sessionStorage.getItem(THEME_UNLOCK_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [sceneIdx, setSceneIdx] = useState(0);
+  const [themeToast, setThemeToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setSoft(urlSoft);
+    if (urlSoft) setThemeUnlocked(true);
+  }, [urlSoft]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const handleToggleTheme = useCallback(
+    (fromEasterEgg = false) => {
+      const next = !soft;
+      setSoft(next);
+      setThemeUnlocked(true);
+      try {
+        window.sessionStorage.setItem(THEME_UNLOCK_KEY, '1');
+      } catch {
+        // ignore storage errors
+      }
+      const nextUrl = new URL(window.location.href);
+      if (next) nextUrl.searchParams.set('theme', 'clay');
+      else nextUrl.searchParams.delete('theme');
+      window.history.replaceState(
+        window.history.state,
+        '',
+        nextUrl.pathname + nextUrl.search + nextUrl.hash,
+      );
+      if (fromEasterEgg) {
+        setThemeToast(next ? '🎨 彩蛋解锁 · 已揉成 3D 软陶版' : '👾 已切回 8-bit 像素版');
+        if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = window.setTimeout(() => setThemeToast(null), 2600);
+      }
+    },
+    [soft],
+  );
+
   return (
     <main
       className={`yr-background ${soft ? 'yr-background-clay' : ''} grid min-h-dvh place-items-center pt-5 pb-10 max-[761px]:pt-3 max-[761px]:pb-5`}
     >
       <div className="relative h-[min(880px,calc(100dvh-60px))] min-h-[560px] w-[calc(100%-32px)] max-w-[1200px] overflow-hidden max-[761px]:h-[calc(100dvh-32px)] max-[761px]:w-[calc(100%-16px)]">
-        <AnnualContent key={year} year={year} soft={soft} preview={preview} />
+        <AnnualContent
+          key={year}
+          year={year}
+          soft={soft}
+          preview={preview}
+          sceneIdx={sceneIdx}
+          onSceneChange={setSceneIdx}
+          themeUnlocked={themeUnlocked}
+          onToggleTheme={handleToggleTheme}
+        />
+        {themeToast && (
+          <div className={`annual-theme-toast${soft ? ' clay' : ''}`} role="status" aria-live="polite">
+            {themeToast}
+          </div>
+        )}
       </div>
     </main>
   );
 }
 
-function AnnualContent({ year, soft, preview }: { year: number; soft: boolean; preview: boolean }) {
+function AnnualContent({
+  year,
+  soft,
+  preview,
+  sceneIdx,
+  onSceneChange,
+  themeUnlocked,
+  onToggleTheme,
+}: {
+  year: number;
+  soft: boolean;
+  preview: boolean;
+  sceneIdx: number;
+  onSceneChange: (idx: number) => void;
+  themeUnlocked: boolean;
+  onToggleTheme: (fromEasterEgg?: boolean) => void;
+}) {
   const syncPrompt = promptText.trim().replaceAll('2026', String(year));
   const buttonClass = soft ? 'clay-btn' : 'px-btn';
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
@@ -108,7 +190,23 @@ function AnnualContent({ year, soft, preview }: { year: number; soft: boolean; p
   }, [preview, state, year]);
 
   if (reportData) {
-    return soft ? <ClayAnnual data={reportData} /> : <PixelAnnual data={reportData} />;
+    return soft ? (
+      <ClayAnnual
+        data={reportData}
+        initialScene={sceneIdx}
+        onSceneChange={onSceneChange}
+        themeUnlocked={themeUnlocked}
+        onToggleTheme={onToggleTheme}
+      />
+    ) : (
+      <PixelAnnual
+        data={reportData}
+        initialScene={sceneIdx}
+        onSceneChange={onSceneChange}
+        themeUnlocked={themeUnlocked}
+        onToggleTheme={onToggleTheme}
+      />
+    );
   }
 
   async function copyPrompt() {

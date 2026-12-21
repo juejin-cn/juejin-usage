@@ -36,6 +36,35 @@ export function UsageChartIcon() {
   );
 }
 
+/** Icon shown in Pixel theme (after unlock) to switch into 3D Clay theme. */
+export function ClayModeIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+      <path
+        d="M12 3.2c-4.3 0-7.8 4.4-8.2 9.1-.4 4.1 2.4 7.5 8.2 7.5s8.6-3.4 8.2-7.5C19.8 7.6 16.3 3.2 12 3.2Z"
+        fill="currentColor"
+        opacity="0.18"
+      />
+      <path
+        d="M12 3.5c-4.1 0-7.5 4.2-7.9 8.8-.3 3.9 2.3 7.2 7.9 7.2s8.2-3.3 7.9-7.2C19.5 7.7 16.1 3.5 12 3.5Z"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <ellipse cx="9.2" cy="9.2" rx="1.6" ry="2.6" transform="rotate(-24 9.2 9.2)" fill="currentColor" />
+      <circle cx="15.4" cy="13.4" r="1.35" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Icon shown in Clay theme (after unlock) to switch back to 8-bit Pixel theme. */
+export function PixelModeIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" shapeRendering="crispEdges" fill="currentColor">
+      <path d="M2 2h5v5H2V2zm7 0h5v5H9V2zM2 9h5v5H2V9zm7 0h2v2H9V9zm3 0h2v2h-2V9zm-3 3h2v2H9v-2zm3 0h2v2h-2v-2z" />
+    </svg>
+  );
+}
+
 /* Crisp 16x16 Pixel-Art UI Icons for Pixel Theme */
 export function PxBoltIcon({ size = 14 }: { size?: number }) {
   return (

@@ -17,6 +17,7 @@ import {
   AnnualAgentIcon,
   AnnualSprites,
   buildMiniHeatmapLevels,
+  ClayModeIcon,
   ModelShareBar,
   copyAnnualPoster,
   CountUpValue,
@@ -82,7 +83,19 @@ const HEAT_PAL: [string, string, string][] = [
   ['#FFE17D', '#F4B820', '#C78D0A'],
 ];
 
-export function PixelAnnual({ data }: { data: AnnualReportData }) {
+export function PixelAnnual({
+  data,
+  initialScene = 0,
+  onSceneChange,
+  themeUnlocked = false,
+  onToggleTheme,
+}: {
+  data: AnnualReportData;
+  initialScene?: number;
+  onSceneChange?: (idx: number) => void;
+  themeUnlocked?: boolean;
+  onToggleTheme?: (fromEasterEgg?: boolean) => void;
+}) {
   const S = data.summary;
   const stageRef = useRef<HTMLDivElement>(null);
   const fxRef = useRef<HTMLDivElement>(null);
@@ -91,9 +104,12 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
   const saveBtnRef = useRef<HTMLButtonElement>(null);
   const runnerPetRef = useRef<SVGSVGElement>(null);
 
-  const [idx, setIdx] = useState(0);
-  const idxRef = useRef(0);
+  const [idx, setIdx] = useState(initialScene);
+  const idxRef = useRef(initialScene);
   idxRef.current = idx;
+
+  const petTapRef = useRef({ count: 0, lastAt: 0 });
+  const logoTapRef = useRef({ count: 0, lastAt: 0 });
 
   const [soundOn, setSoundOn] = useState(false);
   const soundOnRef = useRef(false);
@@ -294,16 +310,17 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
     (next: number) => {
       const clamped = Math.max(0, Math.min(8, next));
       setIdx(clamped);
+      onSceneChange?.(clamped);
       if (clamped === 3) pxCoinShower();
       if (clamped === 6) window.setTimeout(spawnMeteor, 400);
       bonkQuestionBlock(clamped);
     },
-    [bonkQuestionBlock, pxCoinShower, spawnMeteor],
+    [bonkQuestionBlock, onSceneChange, pxCoinShower, spawnMeteor],
   );
 
   // Initial slogan bonk on mount
   useEffect(() => {
-    bonkQuestionBlock(0);
+    bonkQuestionBlock(initialScene);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -348,17 +365,52 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
   const handlePetClick = useCallback(
     (e: React.MouseEvent<HTMLSpanElement>, say: string) => {
       e.stopPropagation();
-      ensureAudio();
       const el = e.currentTarget;
       el.classList.remove('poked');
       void el.offsetWidth;
       el.classList.add('poked');
       const [x, y] = getStagePoint(stageRef.current, el);
-      pxBurst(x, y, 12, 58);
-      pxPop(x, y - 12, say);
+      const now = Date.now();
+      const tap = petTapRef.current;
+      tap.count = now - tap.lastAt < 3000 ? tap.count + 1 : 1;
+      tap.lastAt = now;
+      pxBurst(x, y, tap.count >= 5 ? 20 : 12, tap.count >= 5 ? 84 : 58);
       coinSfx();
+      if (onToggleTheme && tap.count === 3) {
+        pxPop(x, y - 12, '再戳 2 下，像素要变软啦… ✨');
+      } else if (onToggleTheme && tap.count === 4) {
+        pxPop(x, y - 12, '还差 1 下！快变形了 ✨');
+      } else if (onToggleTheme && tap.count >= 5) {
+        tap.count = 0;
+        onToggleTheme(true);
+      } else {
+        pxPop(x, y - 12, say);
+      }
     },
-    [coinSfx, ensureAudio, pxBurst, pxPop],
+    [coinSfx, onToggleTheme, pxBurst, pxPop],
+  );
+
+  const handleLogoTap = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!onToggleTheme) return;
+      const now = Date.now();
+      const tap = logoTapRef.current;
+      tap.count = now - tap.lastAt < 3000 ? tap.count + 1 : 1;
+      tap.lastAt = now;
+      const [x, y] = getStagePoint(stageRef.current, e.currentTarget);
+      if (tap.count === 3) {
+        pxBurst(x, y + 8, 8, 40);
+        pxPop(x + 28, y + 36, '再点 2 次解锁隐藏皮肤 ✨');
+      } else if (tap.count === 4) {
+        pxBurst(x, y + 8, 12, 48);
+        pxPop(x + 28, y + 36, '还差 1 次！✨');
+      } else if (tap.count >= 5) {
+        tap.count = 0;
+        pxBurst(x, y + 8, 18, 72);
+        onToggleTheme(true);
+      }
+    },
+    [onToggleTheme, pxBurst, pxPop],
   );
 
   /* Declarative 3D Pixel Skyline geometry */
@@ -467,7 +519,7 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
       <div className="fx-layer" ref={fxRef} />
 
       <header className="topbar">
-        <div className="hud-brand">
+        <div className="hud-brand" onClick={handleLogoTap}>
           <svg>
             <use href="#ico-juejin" />
           </svg>
@@ -480,6 +532,17 @@ export function PixelAnnual({ data }: { data: AnnualReportData }) {
             <b className="hud-val">{tokenLabel}</b>
             <span className="hud-unit">Token</span>
           </span>
+          {themeUnlocked && onToggleTheme && (
+            <button
+              className="action"
+              type="button"
+              aria-label="切换 3D 软陶版"
+              title="切换 3D 软陶版"
+              onClick={() => onToggleTheme(false)}
+            >
+              <ClayModeIcon />
+            </button>
+          )}
           <button
             className="action"
             type="button"
