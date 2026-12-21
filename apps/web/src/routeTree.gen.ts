@@ -16,6 +16,7 @@ import { Route as ModelRankRouteImport } from './routes/model-rank'
 import { Route as GatewayRouteImport } from './routes/gateway'
 import { Route as DownloadRouteImport } from './routes/download'
 import { Route as DashboardRouteImport } from './routes/dashboard'
+import { Route as YearRouteImport } from './routes/$year'
 import { Route as IndexRouteImport } from './routes/index'
 
 const SettingsRoute = SettingsRouteImport.update({
@@ -53,6 +54,11 @@ const DashboardRoute = DashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
+const YearRoute = YearRouteImport.update({
+  id: '/$year',
+  path: '/$year',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -61,6 +67,7 @@ const IndexRoute = IndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/$year': typeof YearRoute
   '/dashboard': typeof DashboardRoute
   '/download': typeof DownloadRoute
   '/gateway': typeof GatewayRoute
@@ -71,6 +78,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/$year': typeof YearRoute
   '/dashboard': typeof DashboardRoute
   '/download': typeof DownloadRoute
   '/gateway': typeof GatewayRoute
@@ -82,6 +90,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/$year': typeof YearRoute
   '/dashboard': typeof DashboardRoute
   '/download': typeof DownloadRoute
   '/gateway': typeof GatewayRoute
@@ -94,6 +103,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/$year'
     | '/dashboard'
     | '/download'
     | '/gateway'
@@ -104,6 +114,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/$year'
     | '/dashboard'
     | '/download'
     | '/gateway'
@@ -114,6 +125,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/$year'
     | '/dashboard'
     | '/download'
     | '/gateway'
@@ -125,6 +137,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  YearRoute: typeof YearRoute
   DashboardRoute: typeof DashboardRoute
   DownloadRoute: typeof DownloadRoute
   GatewayRoute: typeof GatewayRoute
@@ -185,6 +198,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/$year': {
+      id: '/$year'
+      path: '/$year'
+      fullPath: '/$year'
+      preLoaderRoute: typeof YearRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -197,6 +217,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  YearRoute: YearRoute,
   DashboardRoute: DashboardRoute,
   DownloadRoute: DownloadRoute,
   GatewayRoute: GatewayRoute,

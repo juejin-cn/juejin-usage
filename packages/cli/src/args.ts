@@ -154,6 +154,9 @@ Commands:
   start                 前台启动本地面板与同步（默认；桌面已运行时为观察模式）
   stop                  停止当前进程内的服务
   status                查看 CLI / 面板当前启动状态
+  login                 浏览器登录并关联掘金账号
+  annual [--year YYYY] [--json]  补传全年用量并打开年报或输出生成上下文
+  annual save --year YYYY --stdin  保存年度短评
   sync                  手动同步本地用量数据
   upload                上报数据到云端
   service <action>      后台服务与开机自启（macOS / Windows / Linux）

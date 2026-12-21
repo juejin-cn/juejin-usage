@@ -88,3 +88,13 @@ jusage upload --reconcile            # 全量对账后上报
 - 云端同步：面板「设置」可配置 Server 地址、Token 与开关；也可手动 `jusage upload`
 
 调试日志：`~/.ai-usage/logs/notify.log`、`~/.ai-usage/logs/sync.log`。
+
+## 2026 年度总结
+
+给编程助手的提示词
+
+- [生成提示词](docs/annual-prompt.md)供本地 AI 使用。先退出桌面端，按提示登录。多台设备先分别运行 `jusage annual --year 2026` 补传，最后在一台设备生成报告。
+- `annual --year 2026 --json` 按北京时间合并已有队列和本机日志，分批补传并输出账号统计、快照标识、短评格式与保存命令。已删除且无留存桶的数据无法恢复。
+- `annual save --year 2026 --stdin` 从标准输入读取包含 snapshot 和 insights 的 JSON，覆盖当年报告。若统计变化，重新生成。年份默认北京时间当前年。
+- 先应用服务端 0007 迁移并部署年度接口。显式配置的 INGEST_MIN_OCCURRED_AT 晚于当年元旦时停止补传。
+- 查看 [像素版](https://juejin.cn/aiusage/2026) 或 [软陶版](https://juejin.cn/aiusage/2026?theme=clay)。加上 `preview=1` 使用示例数据。会话次数按桶累计，跨桶不去重。

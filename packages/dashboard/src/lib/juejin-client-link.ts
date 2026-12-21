@@ -320,8 +320,12 @@ export function openCliLocalWrite(
     userName: profile?.userName,
     avatarLarge: profile?.avatarLarge,
   });
+  // A one-shot CLI listener binds the browser response to its own request.
+  const callback = new URL(href);
+  const state = new URLSearchParams(window.location.search).get('cli_state');
+  if (state) callback.searchParams.set('cli_state', state);
   window.setTimeout(() => {
-    window.location.replace(href);
+    window.location.replace(callback.toString());
   }, CLI_RETURN_DELAY_MS);
 }
 

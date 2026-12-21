@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { UsageActions } from '../components/UsageActions';
 import { UsageFilters } from '../components/UsageFilters';
-import { DASHBOARD_RANGE_DAYS, type DashboardRange } from '@/components/DashboardFilter';
+import { DASHBOARD_RANGE_DAYS } from '@/components/DashboardFilter';
 import { useJuejinAuth } from '@/hooks/JuejinAuthContext';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
@@ -16,23 +16,20 @@ const ranges = [
   { id: 'last-7-days', label: '7D' },
   { id: 'last-30-days', label: '30D' },
   { id: 'last-90-days', label: '90D' },
-  { id: 'all', label: '全部' },
 ] as const;
 
-/** The cloud only ingests the last 90 days; 「全部」 means that whole window. */
-const CLOUD_HISTORY_DAYS = 90;
+type UsageRange = (typeof ranges)[number]['id'];
 
 function MyUsagePage() {
   const { authStatus } = useJuejinAuth();
-  const [range, setRange] = useLocalStorage<DashboardRange>(
+  const [range, setRange] = useLocalStorage<UsageRange>(
     'tud.dashboardRange',
     'last-7-days',
-    (value): value is DashboardRange => ranges.some(({ id }) => id === value),
+    (value): value is UsageRange => ranges.some(({ id }) => id === value),
   );
   const [selectedTools, setSelectedTools] = useState<string[]>([]);
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
-  const requestedDays =
-    range === 'all' ? CLOUD_HISTORY_DAYS : DASHBOARD_RANGE_DAYS[range];
+  const requestedDays = DASHBOARD_RANGE_DAYS[range];
   const { data, dataRangeDays: days, error, loading, refreshing, reload, source } = useDashboardData(requestedDays);
   const receiptDisabled = loading || refreshing || days !== requestedDays || Boolean(error && source === 'api');
 
@@ -75,11 +72,6 @@ function MyUsagePage() {
         />
         <div className="mt-3.5 flex flex-wrap items-center gap-2 sm:mt-5">
           <Segmented label="时间范围" options={ranges} value={range} onChange={setRange} />
-          {range === 'all' && (
-            <p className="w-full text-xs text-muted">
-              云端仅保留近 {CLOUD_HISTORY_DAYS} 天数据；桌面客户端可查看本地完整历史。
-            </p>
-          )}
           {authStatus === 'authenticated' && (
             <UsageFilters
               tools={data.toolModelUsage}

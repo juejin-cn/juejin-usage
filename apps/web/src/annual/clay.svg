@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 120"><symbol id="pet-yoyo" viewBox="0 0 96 96">
+      <defs><radialGradient id="cy" cx="35%" cy="28%" r="72%"><stop offset="0%" stop-color="#6BB1FF"/><stop offset="65%" stop-color="#2B84FF"/><stop offset="100%" stop-color="#1761D1"/></radialGradient></defs>
+      <rect x="38" y="72" width="8" height="12" rx="4" fill="#FFD5C7"/>
+      <rect x="50" y="72" width="8" height="12" rx="4" fill="#FFD5C7"/>
+      <ellipse cx="41" cy="84" rx="7" ry="4" fill="#1E6DE0"/>
+      <ellipse cx="55" cy="84" rx="7" ry="4" fill="#1E6DE0"/>
+      <path d="M48 11 C31 11 21 35 18 52 C15 67 26 76 44 77 C56 78 69 79 77 81 C81 82 80 75 75 71 C78 63 80 53 77 42 C73 27 63 11 48 11 Z" fill="url(#cy)"/>
+      <ellipse cx="40" cy="24" rx="9" ry="5" fill="rgba(255,255,255,.35)" transform="rotate(-22 40 24)"/>
+      <path d="M40 28 Q43 25 46 28 M53 28 Q56 30 59 28 M39 32 Q48 38 58 34" fill="none" stroke="#103A7A" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M48 43 L51.5 50 L59 51 L53.5 56.5 L55 64 L48 60 L41 64 L42.5 56.5 L37 51 L44.5 50 Z" fill="#FFD94D"/>
+    </symbol><symbol id="pet-hawking" viewBox="0 0 96 96">
+      <defs><radialGradient id="ch" cx="34%" cy="26%" r="75%"><stop offset="0%" stop-color="#FFB37B"/><stop offset="60%" stop-color="#FF8C42"/><stop offset="100%" stop-color="#DC6118"/></radialGradient></defs>
+      <path d="M16 58 C12 48 34 38 58 38 C76 38 86 43 84 49" fill="none" stroke="#F5C332" stroke-width="9" stroke-linecap="round"/>
+      <rect x="30" y="68" width="9" height="16" rx="4.5" fill="#E36A1F"/><rect x="40" y="70" width="9" height="16" rx="4.5" fill="#EE762B"/><rect x="50" y="70" width="9" height="16" rx="4.5" fill="#EE762B"/><rect x="60" y="68" width="9" height="16" rx="4.5" fill="#E36A1F"/>
+      <path d="M48 13 C33 13 24 28 23 54 C23 69 34 75 48 75 C62 75 73 69 73 54 C72 28 63 13 48 13 Z" fill="url(#ch)"/>
+      <ellipse cx="40" cy="24" rx="10" ry="5" fill="rgba(255,255,255,.35)" transform="rotate(-18 40 24)"/>
+      <path d="M14 57 C17 67 42 68 64 61 C79 56 86 50 83 45" fill="none" stroke="#FFE066" stroke-width="10" stroke-linecap="round"/>
+      <path d="M36 36 L47 36 C47 43 44 46 41.5 46 C38.5 46 36 43 36 36 Z M49 36 L60 36 C60 43 57.5 46 54.5 46 C51.5 46 49 43 49 36 Z" fill="#FFE475"/>
+      <circle cx="41.5" cy="40" r="2.2" fill="#6E2E06"/><circle cx="54.5" cy="40" r="2.2" fill="#6E2E06"/>
+    </symbol><symbol id="pet-click" viewBox="0 0 96 96">
+      <defs><radialGradient id="cc" cx="35%" cy="28%" r="72%"><stop offset="0%" stop-color="#8DF2CE"/><stop offset="60%" stop-color="#3BD49E"/><stop offset="100%" stop-color="#1EA374"/></radialGradient></defs>
+      <circle cx="48" cy="24" r="9" fill="#FFFFFF"/><circle cx="60" cy="22" r="9" fill="#FFFFFF"/>
+      <circle cx="50" cy="24" r="3.4" fill="#134E3A"/><circle cx="62" cy="22" r="3.4" fill="#134E3A"/>
+      <path d="M27 32 L69 29 C76 28.5 79 35 76 41 L57 78 C54 84 46 84 43 78 L36 66 L26 73 C21 76 16 71 19 66 L27 54 L22 42 C19.5 36.5 22 32.3 27 32 Z" fill="url(#cc)"/>
+      <ellipse cx="42" cy="39" rx="10" ry="4" fill="rgba(255,255,255,.4)" transform="rotate(-12 42 39)"/>
+      <ellipse cx="59" cy="41" rx="7" ry="4.8" fill="#FF92A8"/>
+      <line x1="56.5" y1="41" x2="61.5" y2="41" stroke="#8C2640" stroke-width="2.2" stroke-linecap="round"/>
+    </symbol><use href="#pet-yoyo" x="0" y="20" width="88" height="88"/><use href="#pet-hawking" x="94" y="0" width="112" height="112"/><use href="#pet-click" x="212" y="20" width="88" height="88"/></svg>

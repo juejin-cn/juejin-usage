@@ -11,6 +11,7 @@ export {
   IconCreditCard as CreditCard,
   IconDeviceDesktopAnalytics as DisplayPulse,
   IconDownload as ArrowDownToLine,
+  IconLayoutGrid as LayoutCells,
   IconHeadset as Headset,
   IconHeart as Heart,
   IconInfoCircle as CircleInfo,

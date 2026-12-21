@@ -141,6 +141,9 @@ impl Sidecar {
                 Arc::new(move |event| match event {
                     Event::Status(snapshot) => {
                         let _ = app.emit("tud:runtime-status", &snapshot);
+                        if snapshot.phase == "ready" {
+                            crate::desktop_widgets::refresh_native_widget_snapshot(app.clone());
+                        }
                         if snapshot.phase == "ready" && snapshot.attempt > 0 {
                             let _ = app.emit("tud:data-synced", ());
                         }
@@ -158,6 +161,7 @@ impl Sidecar {
                     }
                     Event::Synced(feedback) => {
                         crate::desktop::refresh_usage(app.clone());
+                        crate::desktop_widgets::refresh_native_widget_snapshot(app.clone());
                         let _ = app.emit("tud:data-synced", feedback);
                     }
                     Event::ConfigReset(_) => {

@@ -1,0 +1,140 @@
+html:has(.desktop-widget-root),
+body:has(.desktop-widget-root),
+#root:has(.desktop-widget-root) {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.desktop-widget-root {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  border-radius: 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 15px;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+/* Light system glass */
+.desktop-widget-root[data-material='glass'] {
+  background: rgba(255, 255, 255, 0.62);
+  color: #111318;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.dark .desktop-widget-root[data-material='glass'] {
+  background: rgba(24, 26, 32, 0.56);
+  color: #f4f6fa;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Dark HUD glass (always dark regardless of system theme) */
+.desktop-widget-root[data-material='dark-glass'] {
+  background: linear-gradient(
+    160deg,
+    rgba(24, 27, 36, 0.72) 0%,
+    rgba(14, 16, 22, 0.78) 100%
+  );
+  color: #f5f7fb;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+/* Solid card */
+.desktop-widget-root[data-material='solid'] {
+  background: #ffffff;
+  color: #111318;
+  box-shadow: inset 0 0 0 1px rgba(17, 19, 24, 0.08);
+}
+
+.dark .desktop-widget-root[data-material='solid'] {
+  background: #16181f;
+  color: #f4f6fa;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+
+.desktop-widget-root[data-draggable='true'] {
+  cursor: grab;
+}
+
+.desktop-widget-root[data-draggable='true']:active {
+  cursor: grabbing;
+}
+
+.desktop-widget-actions {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(15, 17, 22, 0.52);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 150ms ease, transform 150ms ease;
+  z-index: 10;
+}
+
+.desktop-widget-root:hover .desktop-widget-actions {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.desktop-widget-action-btn {
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.desktop-widget-action-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+@keyframes widget-pulse-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+.widget-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.75);
+  animation: widget-pulse-dot 2.4s ease-in-out infinite;
+}

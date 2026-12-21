@@ -1,4 +1,5 @@
 import { TauriPetSettings } from './TauriPetSettings';
+import { TauriWidgetSettings } from './TauriWidgetSettings';
 import { getTauriDesktopBridge } from '@/lib/tauri-desktop';
 import { TauriAppSettings } from './TauriAppSettings';
 import { TauriUpdateSettings } from './TauriUpdateStatus';
@@ -46,6 +47,7 @@ import {
   CreditCard,
   Gear,
   Heart,
+  LayoutCells,
 } from '@gravity-ui/icons';
 import { cn } from '@/lib/utils';
 
@@ -57,6 +59,7 @@ const TAB_ITEMS: {
   { id: 'sync', label: '云端同步', description: '管理掘金账号关联、云端上报与本地数据校准' },
   { id: 'subscription', label: '订阅卡片', description: '选择概览页中展示的订阅额度渠道' },
   { id: 'pet', label: '桌面宠物', description: '自定义桌面宠物形象、移动频率与同步反馈' },
+  { id: 'widgets', label: '桌面卡片', description: '在桌面常驻展示 Token 用量、趋势与热力图小组件' },
   { id: 'app', label: '应用偏好', description: '管理开机启动、菜单栏显示、版本更新与设备信息' },
   { id: 'about', label: '关于', description: '当前客户端版本与开源项目说明' },
 ];
@@ -69,6 +72,8 @@ function SettingsTabIcon({ id }: { id: SettingsTabId }) {
       return <CreditCard className="size-4 shrink-0" aria-hidden="true" />;
     case 'pet':
       return <Heart className="size-4 shrink-0" aria-hidden="true" />;
+    case 'widgets':
+      return <LayoutCells className="size-4 shrink-0" aria-hidden="true" />;
     case 'app':
       return <Gear className="size-4 shrink-0" aria-hidden="true" />;
     case 'about':
@@ -102,12 +107,15 @@ export function SettingsPanel({
   const visibleTabs = TAB_ITEMS.filter(
     (item) =>
       (cliMode || item.id !== 'subscription') &&
-      (item.id !== 'pet' || getTauriDesktopBridge()),
+      ((item.id !== 'pet' && item.id !== 'widgets') || getTauriDesktopBridge()),
   );
 
-  // Web dashboard has no pet tab — fall back if a desktop-only tab is requested.
+  // Web dashboard has no pet/widgets tabs — fall back if a desktop-only tab is requested.
   const resolvedTab: SettingsTabId =
-    (tab === 'pet' && !getTauriDesktopBridge()) || (tab === 'subscription' && !cliMode) ? 'sync' : tab;
+    ((tab === 'pet' || tab === 'widgets') && !getTauriDesktopBridge()) ||
+    (tab === 'subscription' && !cliMode)
+      ? 'sync'
+      : tab;
 
   const activeMeta =
     visibleTabs.find((item) => item.id === resolvedTab) ?? visibleTabs[0]!;
@@ -147,6 +155,8 @@ export function SettingsPanel({
         return cliMode ? <SubscriptionChannelSettings /> : null;
       case 'pet':
         return <TauriPetSettings />;
+      case 'widgets':
+        return <TauriWidgetSettings />;
       case 'app':
         return (
           <div className="flex flex-col gap-3">
