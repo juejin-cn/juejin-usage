@@ -27,7 +27,7 @@ test('only annual requests opt into the extended ingest window', async (t) => {
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
     requests.push(new URL(url).searchParams.get('annual'));
-    return Response.json({ success: true, data: { accepted_count: 1 } });
+    return Response.json({ success: true, data: { accepted_count: 0, duplicate_count: 0 } });
   });
   for (const year of [undefined, 2026]) {
     await fetchRemoteUploadWatermark('https://example.org', 'test', 'device', year);
