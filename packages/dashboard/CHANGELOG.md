@@ -1,5 +1,16 @@
 # @juejin-opensource/jusage-dashboard
 
+## 1.4.0
+
+### Minor Changes
+
+- 桌面端可在设置中打开桌面卡片，默认关闭。
+
+### Patch Changes
+
+- Updated dependencies
+  - @juejin-opensource/jusage-core@1.4.0
+
 ## 1.3.2
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @juejin-opensource/jusage-core
 
+## 1.4.0
+
+### Minor Changes
+
+- 上报和同步状态支持年度补传窗口，年度报告可以补传当年用量。
+
 ## 1.3.2
 
 ### Patch Changes
