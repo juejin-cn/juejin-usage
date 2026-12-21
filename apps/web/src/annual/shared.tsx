@@ -1,12 +1,14 @@
 import { ProviderIcon, hasProviderIcon } from '@/components/ProviderIcon';
-import { copyShareCardPng, downloadShareCardPng, renderSharePosterPng } from '@/lib/share-card-image';
+import { copyShareCardPng, downloadShareCardPng } from '@/lib/share-card-image';
 import { createHeatScale } from './heat-scale';
 import { useEffect, useMemo, useState } from 'react';
 import {
   buildQrMatrix,
   formatUsd,
+  splitTokenDisplay,
   type AnnualAgent,
   type AnnualReportData,
+  type Persona,
 } from './catalog';
 
 /**
@@ -506,14 +508,775 @@ export function getStagePoint(stage: HTMLElement | null, el: Element | null): [n
   return [r.left - sr.left + r.width / 2, r.top - sr.top + r.height / 2];
 }
 
-export async function saveAnnualPoster(node: HTMLElement, filename: string) {
-  downloadShareCardPng(await renderSharePosterPng(node, { embedPageFonts: true }), filename);
+const JUEJIN_LOGO_PATH =
+  'm12 14.316 7.454-5.88-2.022-1.625L12 11.1l-.004.003-5.432-4.288-2.02 1.624 7.452 5.88Zm0-7.247 2.89-2.298L12 2.453l-.004-.005-2.884 2.318 2.884 2.3Zm0 11.266-.005.002-9.975-7.87L0 12.088l.194.156 11.803 9.308 7.463-5.885L24 12.085l-2.023-1.624Z';
+
+type PixelRect = [number, number, number, number, string];
+
+const PIXEL_PET_RECTS: Record<string, PixelRect[]> = {
+  '#pet-yoyo': [
+    [6, 1, 4, 1, '#4B95FF'], [5, 2, 6, 1, '#4B95FF'],
+    [4, 3, 8, 2, '#2578FF'], [3, 5, 10, 6, '#2578FF'],
+    [2, 8, 12, 3, '#2578FF'], [3, 11, 11, 2, '#1852B8'],
+    [5, 4, 2, 1, '#103678'], [9, 4, 2, 1, '#103678'], [7, 5, 2, 1, '#103678'],
+    [7, 7, 2, 4, '#FFD94D'], [6, 8, 4, 2, '#FFD94D'], [7, 8, 2, 2, '#FFF3B8'],
+    [5, 13, 2, 2, '#FFD3C2'], [9, 13, 2, 2, '#FFD3C2'],
+    [4, 14, 3, 1, '#1852B8'], [9, 14, 3, 1, '#1852B8'],
+  ],
+  '#pet-hawking': [
+    [1, 7, 3, 2, '#E4A712'], [12, 6, 3, 2, '#E4A712'],
+    [6, 1, 4, 1, '#FFA473'], [4, 2, 8, 2, '#FF7A45'],
+    [3, 4, 10, 7, '#FF7A45'], [4, 11, 8, 1, '#D95823'],
+    [5, 5, 2, 2, '#FFE67A'], [9, 5, 2, 2, '#FFE67A'],
+    [6, 6, 1, 1, '#6E2E06'], [10, 6, 1, 1, '#6E2E06'],
+    [2, 9, 12, 2, '#FFD94D'], [4, 8, 8, 1, '#FFF1A8'],
+    [4, 12, 2, 3, '#D95823'], [7, 12, 2, 3, '#FF7A45'], [10, 12, 2, 3, '#D95823'],
+  ],
+  '#pet-click': [
+    [6, 1, 3, 3, '#FFFFFF'], [10, 1, 3, 3, '#FFFFFF'],
+    [7, 2, 1, 1, '#175C42'], [11, 2, 1, 1, '#175C42'],
+    [3, 4, 10, 2, '#5CE0AE'], [4, 6, 8, 2, '#27BA84'],
+    [5, 8, 6, 2, '#27BA84'], [3, 10, 7, 2, '#1C986B'],
+    [7, 12, 3, 2, '#1C986B'],
+    [8, 6, 3, 2, '#FF92A8'], [9, 6, 1, 1, '#8C2640'],
+  ],
+};
+
+function drawJuejinBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  radius: number,
+  bgColor = '#2578FF',
+) {
+  ctx.save();
+  ctx.fillStyle = bgColor;
+  ctx.beginPath();
+  ctx.roundRect(x, y, size, size, radius);
+  ctx.fill();
+  ctx.translate(x + size * 0.1, y + size * 0.1);
+  ctx.scale((size * 0.8) / 24, (size * 0.8) / 24);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill(new Path2D(JUEJIN_LOGO_PATH));
+  ctx.restore();
 }
 
-export async function copyAnnualPoster(node: HTMLElement, fallbackText: string) {
+function drawPixelPet(
+  ctx: CanvasRenderingContext2D,
+  petId: string,
+  x: number,
+  y: number,
+  size: number,
+) {
+  const rects = PIXEL_PET_RECTS[petId] ?? PIXEL_PET_RECTS['#pet-hawking'];
+  const unit = size / 16;
+  ctx.save();
+  for (const [rx, ry, rw, rh, fill] of rects) {
+    ctx.fillStyle = fill;
+    ctx.fillRect(
+      Math.round(x + rx * unit),
+      Math.round(y + ry * unit),
+      Math.ceil(rw * unit),
+      Math.ceil(rh * unit),
+    );
+  }
+  ctx.restore();
+}
+
+function drawSegmentedBar(
+  ctx: CanvasRenderingContext2D,
+  agents: AnnualAgent[],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+  gap: number,
+  colors: string[],
+) {
+  if (!agents.length) return;
+  const totalShare = agents.reduce((sum, a) => sum + Math.max(0, a.share), 0) || 100;
+  const usableW = Math.max(0, width - gap * Math.max(0, agents.length - 1));
+  let curX = x;
+  agents.forEach((a, i) => {
+    const isLast = i === agents.length - 1;
+    const rawW = isLast
+      ? Math.max(0, x + width - curX)
+      : Math.max(10, Math.round((usableW * Math.max(0, a.share)) / totalShare));
+    const segW = Math.min(rawW, Math.max(0, x + width - curX));
+    if (segW <= 0) return;
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.roundRect(curX, y, segW, height, radius);
+    ctx.fill();
+    curX += segW + gap;
+  });
+}
+
+function splitCtaSubLines(ctaSub: string): string[] {
+  const parts = ctaSub
+    .split(/\s*·\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length >= 2 ? [parts[0], parts.slice(1).join(' · ')] : [ctaSub];
+}
+
+export function renderPixelPosterCanvas(
+  data: AnnualReportData,
+  persona: Persona,
+  rateLabel: string,
+): HTMLCanvasElement {
+  const S = data.summary;
+  const DPR = 2;
+  const W = 920;
+  const H = 1360;
+  const cv = document.createElement('canvas');
+  cv.width = W * DPR;
+  cv.height = H * DPR;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return cv;
+  ctx.scale(DPR, DPR);
+
+  const rrect = (x: number, y: number, w: number, h: number, r: number) => {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  };
+
+  // 1. Warm cream pixel-grid backdrop matching .yr-background
+  ctx.fillStyle = '#FAF6E8';
+  ctx.fillRect(0, 0, W, H);
+  const bottomGrad = ctx.createLinearGradient(0, 1140, 0, H);
+  bottomGrad.addColorStop(0, 'rgba(227, 219, 198, 0)');
+  bottomGrad.addColorStop(1, '#E3DBC6');
+  ctx.fillStyle = bottomGrad;
+  ctx.fillRect(0, 1140, W, 220);
+  ctx.strokeStyle = 'rgba(37, 120, 255, 0.045)';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx <= W; gx += 18) {
+    ctx.beginPath();
+    ctx.moveTo(gx + 0.5, 0);
+    ctx.lineTo(gx + 0.5, H);
+    ctx.stroke();
+  }
+  for (let gy = 0; gy <= H; gy += 18) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy + 0.5);
+    ctx.lineTo(W, gy + 0.5);
+    ctx.stroke();
+  }
+
+  const PX_FONT = "'Fusion Pixel 12px Proportional SC', system-ui, sans-serif";
+  const fillBoldPx = (text: string, x: number, y: number, maxWidth?: number) => {
+    if (maxWidth !== undefined) {
+      ctx.fillText(text, x, y, maxWidth);
+      ctx.fillText(text, x + 1, y, maxWidth);
+    } else {
+      ctx.fillText(text, x, y);
+      ctx.fillText(text, x + 1, y);
+    }
+  };
+
+  const drawTile = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fill = '#F4F8FE',
+    border = '#DCE5F4',
+    shadow = '#C5D4EC',
+  ) => {
+    ctx.fillStyle = shadow;
+    rrect(x + 5, y + 5, w, h, 12);
+    ctx.fill();
+    ctx.fillStyle = fill;
+    rrect(x, y, w, h, 12);
+    ctx.fill();
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 3;
+    rrect(x, y, w, h, 12);
+    ctx.stroke();
+  };
+
+  // 2. Top HUD brand pill (稀土掘金) + SAVE #YEAR badge
+  ctx.font = `400 24px ${PX_FONT}`;
+  const brandLabel = '稀土掘金';
+  const brandPillW = Math.max(190, Math.ceil(ctx.measureText(brandLabel).width) + 82);
+  ctx.fillStyle = '#BAC9E3';
+  rrect(52, 36, brandPillW, 56, 10);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  rrect(52, 30, brandPillW, 56, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#D0DDF2';
+  ctx.lineWidth = 3;
+  rrect(52, 30, brandPillW, 56, 10);
+  ctx.stroke();
+  drawJuejinBadge(ctx, 64, 39, 38, 7, '#2578FF');
+  ctx.fillStyle = '#1D203B';
+  fillBoldPx(brandLabel, 114, 67);
+
+  ctx.fillStyle = '#E4BC4C';
+  rrect(672, 36, 196, 56, 10);
+  ctx.fill();
+  ctx.fillStyle = '#FFF5D1';
+  rrect(672, 30, 196, 56, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#F2D379';
+  ctx.lineWidth = 3;
+  rrect(672, 30, 196, 56, 10);
+  ctx.stroke();
+  ctx.fillStyle = '#9C6C00';
+  ctx.font = `400 22px ${PX_FONT}`;
+  ctx.textAlign = 'center';
+  fillBoldPx(`SAVE #${data.user.year}`, 770, 66);
+  ctx.textAlign = 'left';
+
+  // 3. Main Gold Save Cartridge Frame
+  ctx.fillStyle = '#E4BC4C';
+  rrect(60, 118, 816, 1192, 16);
+  ctx.fill();
+  ctx.fillStyle = '#FFFDF5';
+  rrect(52, 108, 816, 1192, 16);
+  ctx.fill();
+  ctx.strokeStyle = '#F2D379';
+  ctx.lineWidth = 5;
+  rrect(52, 108, 816, 1192, 16);
+  ctx.stroke();
+
+  // 4. Header: Pixel Pet + Handle + Persona + Rarity
+  ctx.fillStyle = '#E6F0FF';
+  rrect(92, 144, 88, 88, 12);
+  ctx.fill();
+  ctx.strokeStyle = '#C3DAFF';
+  ctx.lineWidth = 3;
+  rrect(92, 144, 88, 88, 12);
+  ctx.stroke();
+  drawPixelPet(ctx, persona.pet, 99, 151, 74);
+
+  ctx.font = `400 18px ${PX_FONT}`;
+  const rarityW = Math.min(240, ctx.measureText(persona.rarity).width + 28);
+  ctx.fillStyle = '#E6F0FF';
+  rrect(828 - rarityW, 150, rarityW, 34, 7);
+  ctx.fill();
+  ctx.fillStyle = '#1852B8';
+  ctx.textAlign = 'center';
+  ctx.fillText(persona.rarity, 828 - rarityW / 2, 173, rarityW - 16);
+  ctx.textAlign = 'left';
+
+  ctx.fillStyle = '#1D203B';
+  ctx.font = `400 34px ${PX_FONT}`;
+  fillBoldPx(`@${data.user.handle}`, 200, 182, Math.max(160, 828 - rarityW - 216));
+
+  ctx.font = `400 22px ${PX_FONT}`;
+  const personaW = Math.min(400, ctx.measureText(persona.short).width + 28);
+  ctx.fillStyle = '#FFF5D1';
+  rrect(200, 196, personaW, 36, 6);
+  ctx.fill();
+  ctx.strokeStyle = '#F2D379';
+  ctx.lineWidth = 2;
+  rrect(200, 196, personaW, 36, 6);
+  ctx.stroke();
+  ctx.fillStyle = '#5A3B00';
+  fillBoldPx(persona.short, 214, 222, personaW - 28);
+
+  // 5. Bento Row 1: Left Hero Token + Mini Heatmap | Right Active Days + Streak
+  const tokenText = splitTokenDisplay(S.totalTokens).formatted;
+  const peakText = splitTokenDisplay(S.peakTokens).formatted;
+  drawTile(92, 256, 480, 286, '#FFFFFF', '#DCE5F4', '#C5D4EC');
+  ctx.fillStyle = '#4B5374';
+  ctx.font = `400 20px ${PX_FONT}`;
+  ctx.fillText('⚡ 年度消耗 Token', 116, 292);
+  ctx.font = `400 66px ${PX_FONT}`;
+  ctx.fillStyle = '#F5BC38';
+  fillBoldPx(tokenText, 120, 364, 432);
+  ctx.fillStyle = '#2578FF';
+  fillBoldPx(tokenText, 116, 360, 432);
+
+  // Mini 36x7 heatmap inside Hero Token card
+  const miniGrid = buildMiniHeatmapLevels(data);
+  const hmPal = ['#EAF0FB', '#9CC4FF', '#4D97FF', '#1F6FE5', '#F4B820'];
+  const cellW = 10;
+  const cellH = 10;
+  const gap = 2;
+  const hmX = 116;
+  const hmY = 400;
+  for (let c = 0; c < miniGrid.length; c++) {
+    for (let r = 0; r < miniGrid[c].length; r++) {
+      ctx.fillStyle = hmPal[miniGrid[c][r]] ?? hmPal[0];
+      ctx.fillRect(hmX + c * (cellW + gap), hmY + r * (cellH + gap), cellW, cellH);
+    }
+  }
+  ctx.fillStyle = '#828BA8';
+  ctx.font = `400 15px ${PX_FONT}`;
+  [
+    ['1月', 0],
+    ['4月', 9],
+    ['7月', 18],
+    ['10月', 27],
+  ].forEach(([lbl, col]) => {
+    ctx.fillText(String(lbl), hmX + Number(col) * (cellW + gap), hmY + 7 * (cellH + gap) + 18);
+  });
+
+  // Right stacked: Active Days & Streak
+  drawTile(592, 256, 236, 134, '#F4F8FE', '#DCE5F4', '#C5D4EC');
+  ctx.fillStyle = '#4B5374';
+  ctx.font = `400 18px ${PX_FONT}`;
+  ctx.fillText('📅 活跃打卡', 614, 290);
+  ctx.fillStyle = '#2578FF';
+  ctx.font = `400 44px ${PX_FONT}`;
+  fillBoldPx(`${S.activeDays} 天`, 614, 344, 192);
+  ctx.fillStyle = '#828BA8';
+  ctx.font = `400 16px ${PX_FONT}`;
+  ctx.fillText(`全年 ${S.modelsTried} 款模型`, 614, 374, 192);
+
+  drawTile(592, 408, 236, 134, '#FFF8E2', '#F2D379', '#E4BC4C');
+  ctx.fillStyle = '#8A5B00';
+  ctx.font = `400 18px ${PX_FONT}`;
+  ctx.fillText('🔥 最长连烧', 614, 442);
+  ctx.fillStyle = '#D96620';
+  ctx.font = `400 44px ${PX_FONT}`;
+  fillBoldPx(`${S.streakDays} 天`, 614, 496, 192);
+  ctx.fillStyle = '#8A5B00';
+  ctx.font = `400 16px ${PX_FONT}`;
+  ctx.fillText('连续不断电', 614, 526, 192);
+
+  // 6. Bento Row 2: Left Cost + Sessions | Right Top Agent Showcase
+  drawTile(92, 562, 236, 132, '#F4F8FE', '#DCE5F4', '#C5D4EC');
+  ctx.fillStyle = '#4B5374';
+  ctx.font = `400 18px ${PX_FONT}`;
+  ctx.fillText('💰 算力估值', 114, 596);
+  ctx.fillStyle = '#1D203B';
+  ctx.font = `400 40px ${PX_FONT}`;
+  fillBoldPx(formatUsd(S.apiUsd), 114, 648, 192);
+  ctx.fillStyle = '#828BA8';
+  ctx.font = `400 16px ${PX_FONT}`;
+  ctx.fillText(`${rateLabel} ${S.shareRate}%`, 114, 678, 192);
+
+  drawTile(92, 712, 236, 132, '#F4F8FE', '#DCE5F4', '#C5D4EC');
+  ctx.fillStyle = '#4B5374';
+  ctx.font = `400 18px ${PX_FONT}`;
+  ctx.fillText('💬 AI 会话', 114, 746);
+  ctx.fillStyle = '#2578FF';
+  ctx.font = `400 40px ${PX_FONT}`;
+  fillBoldPx(`${S.sessions.toLocaleString()} 次`, 114, 798, 192);
+  ctx.fillStyle = '#828BA8';
+  ctx.font = `400 16px ${PX_FONT}`;
+  ctx.fillText('全年高频协作', 114, 828, 192);
+
+  // Right wide: Top Agent Showcase
+  const topAgent = data.agents[0] ?? { id: 'ai', name: 'AI Agent', share: 100, icon: '#ico-juejin' };
+  drawTile(348, 562, 480, 282, '#FFFFFF', '#B9D4FF', '#95BCFF');
+  ctx.fillStyle = '#4B5374';
+  ctx.font = `400 20px ${PX_FONT}`;
+  ctx.fillText('🤖 本命搭子 · 主力 Agent', 372, 598);
+  ctx.fillStyle = '#2578FF';
+  ctx.font = `400 54px ${PX_FONT}`;
+  fillBoldPx(topAgent.name, 372, 668, 432);
+  ctx.fillStyle = '#4B5374';
+  ctx.font = `400 20px ${PX_FONT}`;
+  const agentSub = data.leadingModel
+    ? `占比 ${topAgent.share}% · 主力模型 ${data.leadingModel}`
+    : `占比 ${topAgent.share}%`;
+  ctx.fillText(agentSub, 372, 708, 432);
+
+  // Agent stacked bar
+  const barX = 372;
+  const barY = 730;
+  const barW = 432;
+  const barH = 22;
+  const pxAgentCols = ['#334672', '#D97757', '#2578FF', '#8D9EBC'];
+  ctx.fillStyle = '#E8EEF8';
+  rrect(barX, barY, barW, barH, 5);
+  ctx.fill();
+  drawSegmentedBar(ctx, data.agents, barX + 3, barY + 3, barW - 6, barH - 6, 3, 3, pxAgentCols);
+
+  // Agent legend rows (2x2)
+  data.agents.slice(0, 4).forEach((a, i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const lx = 372 + col * 218;
+    const ly = 786 + row * 32;
+    ctx.fillStyle = pxAgentCols[i % pxAgentCols.length];
+    ctx.fillRect(lx, ly - 12, 12, 12);
+    ctx.fillStyle = '#1D203B';
+    ctx.font = `400 18px ${PX_FONT}`;
+    ctx.fillText(`${a.name} ${a.share}%`, lx + 18, ly, 190);
+  });
+
+  // 7. Bento Row 3: Midnight & Peak Strip
+  drawTile(92, 864, 736, 94, '#1E2A4A', '#364B80', '#141D36');
+  ctx.fillStyle = '#FFD64D';
+  ctx.font = `400 20px ${PX_FONT}`;
+  ctx.fillText(`🌙 ${S.lateDate} 最晚收工`, 118, 902, 320);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `400 32px ${PX_FONT}`;
+  fillBoldPx(S.lateTime, 118, 942, 320);
+
+  ctx.fillStyle = '#8FA7D9';
+  ctx.font = `400 20px ${PX_FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillText(`🏆 单日峰值 · ${S.peakLabel}`, 804, 902, 340);
+  ctx.fillStyle = '#FFD64D';
+  ctx.font = `400 30px ${PX_FONT}`;
+  fillBoldPx(`${peakText} Token`, 804, 942, 340);
+  ctx.textAlign = 'left';
+
+  // 8. Pixel grass floor divider
+  const grassY = 984;
+  for (let x = 92; x < 828; x += 36) {
+    const w = Math.min(36, 828 - x);
+    ctx.fillStyle = ((x - 92) / 36) % 2 === 0 ? '#52C28E' : '#3EAD79';
+    ctx.fillRect(x, grassY, w, 12);
+  }
+  ctx.fillStyle = '#2D8A5F';
+  ctx.fillRect(92, grassY + 12, 736, 4);
+
+  // 9. Pixel QR Share Dock
+  drawTile(92, 1024, 736, 226, '#F5F9FF', '#C8DAFA', '#B3CCFA');
+  ctx.fillStyle = '#1D203B';
+  ctx.font = `400 30px ${PX_FONT}`;
+  fillBoldPx(data.share.ctaTitle, 126, 1084, 450);
+
+  ctx.fillStyle = '#4B5374';
+  ctx.font = `400 20px ${PX_FONT}`;
+  const subLines = splitCtaSubLines(data.share.ctaSub);
+  if (subLines.length >= 2) {
+    ctx.fillText(subLines[0], 126, 1122, 450);
+    ctx.fillText(subLines[1], 126, 1150, 450);
+  } else {
+    ctx.fillText(subLines[0] ?? '', 126, 1130, 450);
+  }
+
+  ctx.font = `400 22px ${PX_FONT}`;
+  const urlW = Math.min(430, ctx.measureText(data.share.displayUrl).width + 36);
+  ctx.fillStyle = '#E4BC4C';
+  rrect(126, 1184, urlW, 44, 8);
+  ctx.fill();
+  ctx.fillStyle = '#FFF5D1';
+  rrect(126, 1180, urlW, 44, 8);
+  ctx.fill();
+  ctx.fillStyle = '#5A3B00';
+  fillBoldPx(data.share.displayUrl, 144, 1210, urlW - 36);
+
+  // Crisp ISO Pixel QR Code + centered Juejin logo
+  const mat = buildQrMatrix(data.share.url);
+  const qSize = 192;
+  const qx = 604;
+  const qy = 1041;
+  const pad = 12;
+  ctx.fillStyle = '#FFFFFF';
+  rrect(qx, qy, qSize, qSize, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#CBD6E8';
+  ctx.lineWidth = 4;
+  rrect(qx, qy, qSize, qSize, 10);
+  ctx.stroke();
+
+  const cell = (qSize - pad * 2) / mat.length;
+  for (let r = 0; r < mat.length; r++) {
+    for (let c = 0; c < mat.length; c++) {
+      if (!mat[r][c]) continue;
+      const isF = (c < 7 && r < 7) || (c >= mat.length - 7 && r < 7) || (c < 7 && r >= mat.length - 7);
+      ctx.fillStyle = isF ? '#2578FF' : '#243356';
+      ctx.fillRect(qx + pad + c * cell, qy + pad + r * cell, Math.ceil(cell), Math.ceil(cell));
+    }
+  }
+  const logoFrame = 40;
+  const lx = qx + (qSize - logoFrame) / 2;
+  const ly = qy + (qSize - logoFrame) / 2;
+  ctx.fillStyle = '#FFFFFF';
+  rrect(lx, ly, logoFrame, logoFrame, 8);
+  ctx.fill();
+  drawJuejinBadge(ctx, lx + 5, ly + 5, logoFrame - 10, 6, '#2578FF');
+
+  return cv;
+}
+
+export function renderClayPosterCanvas(
+  data: AnnualReportData,
+  persona: Persona,
+  rateLabel: string,
+): HTMLCanvasElement {
+  const S = data.summary;
+  const DPR = 2;
+  const W = 920;
+  const H = 1270;
+  const cv = document.createElement('canvas');
+  cv.width = W * DPR;
+  cv.height = H * DPR;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return cv;
+  ctx.scale(DPR, DPR);
+
+  const rrect = (x: number, y: number, w: number, h: number, r: number) => {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  };
+
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#EAF2FF');
+  bg.addColorStop(0.55, '#F8FAFE');
+  bg.addColorStop(1, '#FFF4E6');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Main Clay card frame
+  ctx.fillStyle = '#D7E3F6';
+  rrect(56, 62, 808, 1148, 36);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  rrect(56, 52, 808, 1148, 36);
+  ctx.fill();
+
+  const drawClayTile = (x: number, y: number, w: number, h: number, fill: string, shadow: string) => {
+    ctx.fillStyle = shadow;
+    rrect(x, y + 6, w, h, 24);
+    ctx.fill();
+    ctx.fillStyle = fill;
+    rrect(x, y, w, h, 24);
+    ctx.fill();
+  };
+
+  // Header
+  drawJuejinBadge(ctx, 96, 94, 52, 16, '#2B84FF');
+  ctx.font = 'bold 22px PingFang SC, sans-serif';
+  const badgeW = Math.min(340, ctx.measureText(`🏆 ${persona.short}`).width + 44);
+  ctx.fillStyle = '#FFF4CC';
+  rrect(824 - badgeW, 96, badgeW, 46, 23);
+  ctx.fill();
+  ctx.fillStyle = '#6E4900';
+  ctx.textAlign = 'center';
+  ctx.fillText(`🏆 ${persona.short}`, 824 - badgeW / 2, 127, badgeW - 24);
+  ctx.textAlign = 'left';
+
+  ctx.fillStyle = '#1F2A44';
+  ctx.font = 'bold 34px DIN Alternate, Bahnschrift, PingFang SC, sans-serif';
+  ctx.fillText(`@${data.user.handle} · ${data.user.year}`, 166, 130, Math.max(160, 824 - badgeW - 182));
+
+  // Bento Row 1: Left Hero Token + Mini Heatmap | Right Active + Streak
+  const tokenText = splitTokenDisplay(S.totalTokens).formatted;
+  const peakText = splitTokenDisplay(S.peakTokens).formatted;
+  drawClayTile(96, 172, 476, 290, '#F5F9FF', '#DCE6F7');
+  ctx.fillStyle = '#5A6885';
+  ctx.font = 'bold 20px PingFang SC, sans-serif';
+  ctx.fillText('⚡ 一共烧掉', 122, 212);
+  ctx.fillStyle = '#2B84FF';
+  ctx.font = 'bold 74px DIN Alternate, Bahnschrift, sans-serif';
+  const tokenW = Math.min(350, ctx.measureText(tokenText).width);
+  ctx.fillText(tokenText, 122, 290, 350);
+  ctx.fillStyle = '#5A6885';
+  ctx.font = 'bold 20px PingFang SC, sans-serif';
+  ctx.fillText('Token', 124 + tokenW + 10, 290);
+
+  const miniGrid = buildMiniHeatmapLevels(data);
+  const hmPal = ['#E6EEFB', '#9DC6FF', '#4D97FF', '#1F6FE5', '#FFD245'];
+  const cellW = 10;
+  const cellH = 10;
+  const gap = 2;
+  const hmX = 122;
+  const hmY = 324;
+  for (let c = 0; c < miniGrid.length; c++) {
+    for (let r = 0; r < miniGrid[c].length; r++) {
+      ctx.fillStyle = hmPal[miniGrid[c][r]] ?? hmPal[0];
+      rrect(hmX + c * (cellW + gap), hmY + r * (cellH + gap), cellW, cellH, 3);
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = '#8E9BB5';
+  ctx.font = 'bold 14px DIN Alternate, PingFang SC, sans-serif';
+  [
+    ['1月', 0],
+    ['4月', 9],
+    ['7月', 18],
+    ['10月', 27],
+  ].forEach(([lbl, col]) => {
+    ctx.fillText(String(lbl), hmX + Number(col) * (cellW + gap), hmY + 7 * (cellH + gap) + 18);
+  });
+
+  drawClayTile(592, 172, 232, 136, '#F4F8FF', '#DCE6F7');
+  ctx.fillStyle = '#5A6885';
+  ctx.font = 'bold 18px PingFang SC, sans-serif';
+  ctx.fillText('📅 累计活跃', 616, 208);
+  ctx.fillStyle = '#2B84FF';
+  ctx.font = 'bold 46px DIN Alternate, Bahnschrift, sans-serif';
+  ctx.fillText(`${S.activeDays} 天`, 616, 262, 184);
+  ctx.fillStyle = '#8E9BB5';
+  ctx.font = 'bold 16px PingFang SC, sans-serif';
+  ctx.fillText(`全年 ${S.modelsTried} 款模型`, 616, 292, 184);
+
+  drawClayTile(592, 326, 232, 136, '#FFF7DF', '#E8C143');
+  ctx.fillStyle = '#8A5B00';
+  ctx.font = 'bold 18px PingFang SC, sans-serif';
+  ctx.fillText('🔥 最长连烧', 616, 362);
+  ctx.fillStyle = '#D96620';
+  ctx.font = 'bold 46px DIN Alternate, Bahnschrift, sans-serif';
+  ctx.fillText(`${S.streakDays} 天`, 616, 416, 184);
+  ctx.fillStyle = '#8A5B00';
+  ctx.font = 'bold 16px PingFang SC, sans-serif';
+  ctx.fillText('持续交付不停歇', 616, 446, 184);
+
+  // Bento Row 2: Left Cost + Sessions | Right Top Agent
+  drawClayTile(96, 484, 232, 136, '#F4F8FF', '#DCE6F7');
+  ctx.fillStyle = '#5A6885';
+  ctx.font = 'bold 18px PingFang SC, sans-serif';
+  ctx.fillText('💰 算力估值', 120, 520);
+  ctx.fillStyle = '#1F2A44';
+  ctx.font = 'bold 42px DIN Alternate, Bahnschrift, sans-serif';
+  ctx.fillText(formatUsd(S.apiUsd), 120, 574, 184);
+  ctx.fillStyle = '#8E9BB5';
+  ctx.font = 'bold 16px PingFang SC, sans-serif';
+  ctx.fillText(`${rateLabel} ${S.shareRate}%`, 120, 604, 184);
+
+  drawClayTile(96, 638, 232, 136, '#F4F8FF', '#DCE6F7');
+  ctx.fillStyle = '#5A6885';
+  ctx.font = 'bold 18px PingFang SC, sans-serif';
+  ctx.fillText('💬 AI 对话', 120, 674);
+  ctx.fillStyle = '#2B84FF';
+  ctx.font = 'bold 42px DIN Alternate, Bahnschrift, sans-serif';
+  ctx.fillText(`${S.sessions.toLocaleString()} 次`, 120, 728, 184);
+  ctx.fillStyle = '#8E9BB5';
+  ctx.font = 'bold 16px PingFang SC, sans-serif';
+  ctx.fillText('全年狂开会话', 120, 758, 184);
+
+  const topAgent = data.agents[0] ?? { id: 'ai', name: 'AI Agent', share: 100, icon: '#ico-juejin' };
+  drawClayTile(348, 484, 476, 290, '#F5F9FF', '#C9DCFA');
+  ctx.fillStyle = '#5A6885';
+  ctx.font = 'bold 20px PingFang SC, sans-serif';
+  ctx.fillText('🤖 本命搭子 · 主力 Agent', 376, 524);
+  ctx.fillStyle = '#2B84FF';
+  ctx.font = 'bold 58px DIN Alternate, Bahnschrift, sans-serif';
+  ctx.fillText(topAgent.name, 376, 594, 420);
+  ctx.fillStyle = '#5A6885';
+  ctx.font = 'bold 19px PingFang SC, sans-serif';
+  const clayAgentSub = data.leadingModel
+    ? `主力占比 ${topAgent.share}% · 主力模型 ${data.leadingModel}`
+    : `主力占比 ${topAgent.share}%`;
+  ctx.fillText(clayAgentSub, 376, 634, 420);
+
+  const aCols = ['#2B3650', '#D97757', '#2B84FF', '#B2BDD2'];
+  drawSegmentedBar(ctx, data.agents, 376, 658, 420, 22, 11, 6, aCols);
+
+  data.agents.slice(0, 4).forEach((a, i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const lx = 376 + col * 212;
+    const ly = 716 + row * 32;
+    ctx.fillStyle = aCols[i % aCols.length];
+    ctx.beginPath();
+    ctx.arc(lx + 6, ly - 6, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1F2A44';
+    ctx.font = 'bold 18px DIN Alternate, PingFang SC, sans-serif';
+    ctx.fillText(`${a.name} ${a.share}%`, lx + 20, ly, 186);
+  });
+
+  // Bento Row 3: Midnight & Peak Strip
+  drawClayTile(96, 796, 728, 102, '#1C2948', '#0F172B');
+  ctx.fillStyle = '#FFD44D';
+  ctx.font = 'bold 19px PingFang SC, sans-serif';
+  ctx.fillText(`🌙 ${S.lateDate} 最晚收工`, 124, 836, 320);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 34px DIN Alternate, Bahnschrift, sans-serif';
+  ctx.fillText(S.lateTime, 124, 878, 320);
+
+  ctx.fillStyle = '#9FB2D9';
+  ctx.font = 'bold 19px PingFang SC, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(`🏆 单日峰值 · ${S.peakLabel}`, 796, 836, 340);
+  ctx.fillStyle = '#FFD44D';
+  ctx.font = 'bold 32px DIN Alternate, Bahnschrift, sans-serif';
+  ctx.fillText(`${peakText} Token`, 796, 878, 340);
+  ctx.textAlign = 'left';
+
+  // QR Share Dock
+  drawClayTile(96, 926, 728, 226, '#F2F7FF', '#DCE6F7');
+  ctx.fillStyle = '#1F2A44';
+  ctx.font = 'bold 34px PingFang SC, sans-serif';
+  ctx.fillText(data.share.ctaTitle, 134, 988, 440);
+  ctx.fillStyle = '#5A6885';
+  ctx.font = 'bold 21px PingFang SC, sans-serif';
+  const claySubLines = splitCtaSubLines(data.share.ctaSub);
+  if (claySubLines.length >= 2) {
+    ctx.fillText(claySubLines[0], 134, 1026, 440);
+    ctx.fillText(claySubLines[1], 134, 1054, 440);
+  } else {
+    ctx.fillText(claySubLines[0] ?? '', 134, 1034, 440);
+  }
+
+  ctx.font = 'bold 22px DIN Alternate, PingFang SC, sans-serif';
+  const clayUrlW = Math.min(410, ctx.measureText(data.share.displayUrl).width + 44);
+  ctx.fillStyle = '#FFFFFF';
+  rrect(134, 1078, clayUrlW, 46, 23);
+  ctx.fill();
+  ctx.fillStyle = '#2B84FF';
+  ctx.fillText(data.share.displayUrl, 156, 1109, clayUrlW - 44);
+
+  const mat = buildQrMatrix(data.share.url);
+  const qSize = 192;
+  const qx = 598;
+  const qy = 943;
+  const pad = 12;
+  ctx.fillStyle = '#FFFFFF';
+  rrect(qx, qy, qSize, qSize, 20);
+  ctx.fill();
+  const cell = (qSize - pad * 2) / mat.length;
+  for (let r = 0; r < mat.length; r++) {
+    for (let c = 0; c < mat.length; c++) {
+      if (!mat[r][c]) continue;
+      const isF = (c < 7 && r < 7) || (c >= mat.length - 7 && r < 7) || (c < 7 && r >= mat.length - 7);
+      ctx.fillStyle = isF ? '#2B84FF' : '#1F2A44';
+      ctx.fillRect(qx + pad + c * cell, qy + pad + r * cell, Math.ceil(cell), Math.ceil(cell));
+    }
+  }
+  const logoFrame = 40;
+  const lx = qx + (qSize - logoFrame) / 2;
+  const ly = qy + (qSize - logoFrame) / 2;
+  ctx.fillStyle = '#FFFFFF';
+  rrect(lx, ly, logoFrame, logoFrame, 10);
+  ctx.fill();
+  drawJuejinBadge(ctx, lx + 5, ly + 5, logoFrame - 10, 8, '#2B84FF');
+
+  return cv;
+}
+
+async function renderAnnualPosterBlob(
+  theme: 'pixel' | 'clay',
+  data: AnnualReportData,
+  persona: Persona,
+  rateLabel: string,
+): Promise<Blob> {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    await document.fonts.ready;
+  }
+  const canvas =
+    theme === 'pixel'
+      ? renderPixelPosterCanvas(data, persona, rateLabel)
+      : renderClayPosterCanvas(data, persona, rateLabel);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('生成分享图片失败');
+  return blob;
+}
+
+export async function saveAnnualPoster(
+  theme: 'pixel' | 'clay',
+  data: AnnualReportData,
+  persona: Persona,
+  rateLabel: string,
+  filename: string,
+) {
+  downloadShareCardPng(await renderAnnualPosterBlob(theme, data, persona, rateLabel), filename);
+}
+
+export async function copyAnnualPoster(
+  theme: 'pixel' | 'clay',
+  data: AnnualReportData,
+  persona: Persona,
+  rateLabel: string,
+  fallbackText: string,
+) {
   try {
-    const image = renderSharePosterPng(node, { embedPageFonts: true });
-    // A clipboard may reject the write before image rendering has finished.
+    const image = renderAnnualPosterBlob(theme, data, persona, rateLabel);
     await Promise.all([copyShareCardPng(image), image]);
     return 'image';
   } catch {

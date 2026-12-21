@@ -177,7 +177,6 @@ export function ClayAnnual({
   const holdIntRef = useRef<number | null>(null);
   const holdValRef = useRef(0);
   const [copyState, setCopyState] = useState<'idle' | 'image' | 'text'>('idle');
-  const posterRef = useRef<HTMLDivElement>(null);
   const copyBtnRef = useRef<HTMLButtonElement>(null);
   const miniHeatmap = useMemo(() => buildMiniHeatmapLevels(data), [data]);
 
@@ -1099,7 +1098,7 @@ export function ClayAnnual({
         {/* 09 Rich Bento Summary Share Poster */}
         <section className={`scene${cur === 8 ? ' on' : ''}`}>
           <div className="inner" ref={setInnerRef(8)}>
-            <div className="clay sum-clay" ref={posterRef}>
+            <div className="clay sum-clay">
               <AnnualSprites theme="clay" prefix="poster-" />
               <div className="sum-head">
                 <div className="brand">
@@ -1264,10 +1263,15 @@ export function ClayAnnual({
                 className="clay-btn"
                 type="button"
                 onClick={async () => {
-                  if (!posterRef.current) return;
                   const [fx, fy] = getStagePoint(stageRef.current, saveBtnRef.current);
                   try {
-                    await saveAnnualPoster(posterRef.current, `vibe-coding-${data.user.year}-${data.user.handle}-clay.png`);
+                    await saveAnnualPoster(
+                      'clay',
+                      data,
+                      persona,
+                      rateLabel,
+                      `vibe-coding-${data.user.year}-${data.user.handle}-clay.png`,
+                    );
                   } catch {
                     popBubble(fx, fy - 14, '海报生成失败，请重试');
                     return;
@@ -1285,9 +1289,8 @@ export function ClayAnnual({
                 className="clay-btn soft"
                 type="button"
                 onClick={async () => {
-                  if (!posterRef.current) return;
                   const fallbackTxt = `我的 ${data.user.year} 掘金 AI 编程年报：${totalTok.formatted} Token · ${persona.short}｜扫码生成你的：${data.share.url}`;
-                  const mode = await copyAnnualPoster(posterRef.current, fallbackTxt);
+                  const mode = await copyAnnualPoster('clay', data, persona, rateLabel, fallbackTxt);
                   const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
                   if (mode === 'error') {
                     popBubble(fx, fy - 14, '复制失败，请重试');
