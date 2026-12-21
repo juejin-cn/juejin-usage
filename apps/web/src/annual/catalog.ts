@@ -176,7 +176,7 @@ const DEFAULT_SHARE: AnnualShareInfo = {
 export const PREVIEW_REPORT_DATA: AnnualReportData = {
   preview: true,
   user: {
-    handle: 'wangly19',
+    handle: 'juejin',
     year: 2026,
   },
   share: DEFAULT_SHARE,
