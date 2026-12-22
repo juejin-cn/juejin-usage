@@ -9,6 +9,7 @@ import {
   BACKFILL_BATCH_LIMIT,
   bucketToIngestEvent,
   dedupeBuckets,
+  DEFAULT_DATA_DIR,
   DEFAULT_PORT,
   fetchRemoteUploadWatermark,
   getRunningOwner,
@@ -16,6 +17,7 @@ import {
   loadConfig,
   normalizeApiUrl,
   postBatch,
+  readObserverConfig,
   saveConfig,
   syncAll,
 } from '@juejin-opensource/jusage-core';
@@ -120,8 +122,14 @@ export async function annual() {
   const start = boundary(year);
   const save = args[0] === 'save';
   if (save && !args.includes('--stdin')) throw new Error('请通过 --stdin 提交 JSON');
-  let local = await loadConfig();
+  const desktopRunning = (await getRunningOwner(DEFAULT_DATA_DIR))?.kind === 'desktop';
+  let local = desktopRunning
+    ? { dir: DEFAULT_DATA_DIR, config: await readObserverConfig(DEFAULT_DATA_DIR) }
+    : await loadConfig();
   if (!local.config.juejin.enabled || !local.config.juejin.token?.startsWith('jau.')) {
+    if (desktopRunning) {
+      throw new Error('请先在桌面端登录掘金并开启云端同步，再重新运行');
+    }
     await login();
     local = await loadConfig();
   }

@@ -13,15 +13,14 @@ import {
   type AnnualReportData,
   type SloganPoolName,
 } from './catalog';
+import { copyAnnualPoster, saveAnnualPoster } from './poster-canvas';
 import {
   AnnualAgentIcon,
   AnnualSprites,
   buildMiniHeatmapLevels,
   ClayModeIcon,
   ModelShareBar,
-  copyAnnualPoster,
   CountUpValue,
-  saveAnnualPoster,
   getStagePoint,
   PxBoltIcon,
   PxCalendarIcon,
@@ -134,7 +133,6 @@ export function PixelAnnual({
   const [litWins, setLitWins] = useState<boolean[]>(() => Array.from({ length: 12 }, (_, i) => i === 5));
   const [activeMeme, setActiveMeme] = useState(0);
   const [copyState, setCopyState] = useState<'idle' | 'image' | 'text'>('idle');
-  const posterRef = useRef<HTMLDivElement>(null);
   const copyBtnRef = useRef<HTMLButtonElement>(null);
   const miniHeatmap = useMemo(() => buildMiniHeatmapLevels(data), [data]);
 
@@ -1047,7 +1045,7 @@ export function PixelAnnual({
         {/* 09 Bento Save Cartridge Poster */}
         <section className={`scene${idx === 8 ? ' on' : ''}`}>
           <div className="inner">
-            <div className="px-card gold save-card" ref={posterRef}>
+            <div className="px-card gold save-card">
               <AnnualSprites theme="pixel" prefix="poster-" />
               <div className="save-head">
                 <div className="save-user">
@@ -1211,10 +1209,15 @@ export function PixelAnnual({
                 className="px-btn"
                 type="button"
                 onClick={async () => {
-                  if (!posterRef.current) return;
                   const [fx, fy] = getStagePoint(stageRef.current, saveBtnRef.current);
                   try {
-                    await saveAnnualPoster(posterRef.current, `vibe-coding-${data.user.year}-${data.user.handle}-pixel.png`);
+                    await saveAnnualPoster(
+                      'pixel',
+                      data,
+                      persona,
+                      rateLabel,
+                      `vibe-coding-${data.user.year}-${data.user.handle}-pixel.png`,
+                    );
                   } catch {
                     pxPop(fx, fy - 14, '海报生成失败，请重试');
                     return;
@@ -1232,9 +1235,8 @@ export function PixelAnnual({
                 className="px-btn soft"
                 type="button"
                 onClick={async () => {
-                  if (!posterRef.current) return;
                   const fallbackTxt = `Vibe Coding ${data.user.year} 年度报告｜@${data.user.handle}\n称号：${persona.short}\n年度算力：${totalTok.formatted} Token (${formatUsd(S.apiUsd)}) · ${rateLabel} ${S.shareRate}% · 连烧 ${S.streakDays} 天\n扫码生成你的：${data.share.url}`;
-                  const mode = await copyAnnualPoster(posterRef.current, fallbackTxt);
+                  const mode = await copyAnnualPoster('pixel', data, persona, rateLabel, fallbackTxt);
                   const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
                   if (mode === 'error') {
                     pxPop(fx, fy - 14, '复制失败，请重试');

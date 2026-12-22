@@ -1,5 +1,4 @@
 import { ProviderIcon, hasProviderIcon } from '@/components/ProviderIcon';
-import { copyShareCardPng, downloadShareCardPng, renderSharePosterPng } from '@/lib/share-card-image';
 import { createHeatScale } from './heat-scale';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -504,26 +503,6 @@ export function getStagePoint(stage: HTMLElement | null, el: Element | null): [n
   const sr = stage.getBoundingClientRect();
   const r = el.getBoundingClientRect();
   return [r.left - sr.left + r.width / 2, r.top - sr.top + r.height / 2];
-}
-
-export async function saveAnnualPoster(node: HTMLElement, filename: string) {
-  downloadShareCardPng(await renderSharePosterPng(node, { embedPageFonts: true }), filename);
-}
-
-export async function copyAnnualPoster(node: HTMLElement, fallbackText: string) {
-  try {
-    const image = renderSharePosterPng(node, { embedPageFonts: true });
-    // A clipboard may reject the write before image rendering has finished.
-    await Promise.all([copyShareCardPng(image), image]);
-    return 'image';
-  } catch {
-    try {
-      await navigator.clipboard.writeText(fallbackText);
-      return 'text';
-    } catch {
-      return 'error';
-    }
-  }
 }
 
 const modelColors = ['#2578ff', '#21ae87', '#8864db', '#ed9940', '#e56181'];
