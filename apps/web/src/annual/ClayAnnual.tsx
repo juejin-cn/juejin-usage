@@ -24,15 +24,14 @@ import {
   type AnnualReportData,
   type SloganPoolName,
 } from './catalog';
+import { copyAnnualPoster, saveAnnualPoster } from './poster-canvas';
 import {
   AnnualAgentIcon,
   AnnualSprites,
   buildMiniHeatmapLevels,
   ModelShareBar,
   PixelModeIcon,
-  copyAnnualPoster,
   CountUpValue,
-  saveAnnualPoster,
   getStagePoint,
   QrCodeSvg,
   UsageChartIcon,
