@@ -3,7 +3,7 @@ import { differenceInCalendarDays, format } from 'date-fns';
 import { Button, Card, Chip, ProgressBar } from '@heroui/react';
 import { CalendarXmark, ChevronDown, ChevronUp, ArrowRotateRight } from '@gravity-ui/icons';
 import { flattenedSubscriptionDetails, subscriptionPercentageTone, type SubscriptionDetailRow, type SubscriptionDetailSection } from '../lib/subscription-details';
-import { selectProgressMetrics } from '../lib/subscription-progress';
+import { formatSubscriptionResetCountdown, selectProgressMetrics, SUBSCRIPTION_RESET_ELAPSED_LABEL } from '../lib/subscription-progress';
 import { Image as ImageIcon, Video as VideoIcon } from 'lucide-react';
 import { visibleSubscriptionPlanLabel } from '@juejin-opensource/jusage-core/subscription/shared/subscription-plan';
 
@@ -79,6 +79,23 @@ export function SubscriptionUsageCard(props: SubscriptionUsageCardProps) {
   return <SubscriptionUsageCardContent {...props} {...(visible ? { data, feedback } : lastVisible)} visible={visible} />;
 }
 
+/** Minute-aligned clock so reset countdowns advance without waiting for a data refresh. */
+function useMinuteClock(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let interval: number | undefined;
+    const timeout = window.setTimeout(() => {
+      setNow(new Date());
+      interval = window.setInterval(() => setNow(new Date()), 60_000);
+    }, 60_000 - (Date.now() % 60_000));
+    return () => {
+      window.clearTimeout(timeout);
+      if (interval !== undefined) window.clearInterval(interval);
+    };
+  }, []);
+  return now;
+}
+
 function SubscriptionUsageCardContent({
   data,
   loading,
@@ -87,11 +104,12 @@ function SubscriptionUsageCardContent({
   visible,
 }: SubscriptionUsageCardProps & { visible: boolean }) {
   const [collapsed, setCollapsed] = useState(true);
+  const now = useMinuteClock();
   const detailsId = useId();
   const metricsId = useId();
   const planLabel = visibleSubscriptionPlanLabel(data.planLabel, data.showFreePlan);
   const expiryDate = subscriptionTimestampToDate(data.subscriptionExpiresAt);
-  const expiryDays = expiryDate ? differenceInCalendarDays(expiryDate, new Date()) : null;
+  const expiryDays = expiryDate ? differenceInCalendarDays(expiryDate, now) : null;
   const visibleMetrics = data.metrics.filter(
     (metric): metric is SubscriptionUsageMetric & { remainingPercent: number } =>
       metric.remainingPercent !== null && Number.isFinite(metric.remainingPercent),
@@ -167,7 +185,7 @@ function SubscriptionUsageCardContent({
           </div>
         </div>
         <div className="mt-2 grid gap-2" id={data.expandMetrics ? metricsId : undefined}>
-          {visibleMetrics.length > 0 ? <SubscriptionProgressBars metrics={displayedMetrics} title={data.title} /> : null}
+          {visibleMetrics.length > 0 ? <SubscriptionProgressBars metrics={displayedMetrics} title={data.title} now={now} /> : null}
           {collapsed && expiryDate && expiryDays !== null ? (
             <p className="flex items-center gap-1 text-xs font-normal leading-[18px] text-muted" aria-label="订阅到期时间">
               <CalendarXmark aria-hidden="true" className="size-3.5 shrink-0" />
@@ -238,25 +256,29 @@ function compactQuotaLabel(label: string): string {
 function SubscriptionProgressBars({
   metrics,
   title,
+  now,
 }: {
   metrics: readonly (SubscriptionUsageMetric & { remainingPercent: number })[];
   title: string;
+  now: Date;
 }) {
   return (
     <div className="grid content-start gap-3 text-[13px] leading-[18px]">
       {metrics.map((metric) => {
         const daysOnly = metric.resetDisplay === 'days-only';
-        const resetDate = subscriptionTimestampToDate(metric.resetsAt);
         const label = compactQuotaLabel(metric.label);
-        const timeOnly = label === '5h' || label === '1d' || label.startsWith('5h ');
         const rawReset = daysOnly
-          ? formatSubscriptionDaysRemaining(metric.resetsAt)
-          : timeOnly && resetDate ? format(resetDate, 'HH:mm') : formatSubscriptionResetTime(metric.resetsAt);
+          ? formatSubscriptionDaysRemaining(metric.resetsAt, now)
+          : formatSubscriptionResetCountdown(metric.resetsAt, now);
         const resetLabel = rawReset?.replace(/^今日\s+/, '') ?? null;
         const resetTitle = daysOnly
           ? formatSubscriptionExpiryDate(metric.resetsAt)
-          : formatSubscriptionResetTime(metric.resetsAt, new Date(), true);
+          : formatSubscriptionResetTime(metric.resetsAt);
         const timeKind = daysOnly ? '到期' : '重置时间';
+        const resetAria = daysOnly
+          ? `${timeKind}：${resetLabel}`
+          : `重置时间：${resetTitle ?? resetLabel}，${resetLabel === SUBSCRIPTION_RESET_ELAPSED_LABEL ? '已到重置时间' : `剩余 ${resetLabel}`}`;
+        const progressResetAria = daysOnly ? `${timeKind}${resetLabel}` : resetAria;
         const tone = subscriptionPercentageTone(metric.remainingPercent);
         const remainingColor = metric.hideProgress ? 'text-foreground' : detailToneClass(tone);
         const fillColor = tone === 'success' ? 'bg-success' : tone === 'warning' ? 'bg-warning' : tone === 'danger' ? 'bg-danger' : 'bg-muted';
@@ -306,7 +328,7 @@ function SubscriptionProgressBars({
               </div>
               {resetLabel ? (
                 <span
-                  aria-label={`${timeKind}：${resetLabel}`}
+                  aria-label={resetAria}
                   className="shrink-0 truncate text-right text-muted"
                   title={resetTitle ?? resetLabel}
                 >
@@ -316,7 +338,7 @@ function SubscriptionProgressBars({
             </div>
 
             <ProgressBar
-              aria-label={`${title} ${metric.group === 'image' ? '图片 ' : metric.group === 'video' ? '视频 ' : ''}${label} ${pctText}${resetLabel ? `，${timeKind}${resetLabel}` : ''}`}
+              aria-label={`${title} ${metric.group === 'image' ? '图片 ' : metric.group === 'video' ? '视频 ' : ''}${label} ${pctText}${resetLabel ? `，${progressResetAria}` : ''}`}
               className="min-w-0 w-full"
               maxValue={100}
               size="sm"
@@ -353,25 +375,11 @@ function SubscriptionProgressBars({
 }
 
 /** Format only provider-supplied reset timestamps; fetch time is intentionally excluded. */
-export function formatSubscriptionResetTime(
-  resetsAt?: number | null,
-  now = new Date(),
-  absolute = false,
-): string | null {
+export function formatSubscriptionResetTime(resetsAt?: number | null): string | null {
   if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt) || resetsAt <= 0) return null;
   const date = new Date(resetsAt * 1_000);
   if (!Number.isFinite(date.getTime())) return null;
-  if (absolute) return format(date, 'M月d日 HH:mm');
-
-  const daysUntilReset = differenceInCalendarDays(date, now);
-  const dayLabel = daysUntilReset === 0
-    ? '今日'
-    : daysUntilReset === 1
-      ? '明日'
-      : daysUntilReset > 1
-        ? `${daysUntilReset}d`
-        : format(date, 'M月d日');
-  return `${dayLabel} ${format(date, 'HH:mm')}`;
+  return format(date, 'M月d日 HH:mm');
 }
 
 function formatSubscriptionDaysRemaining(resetsAt?: number | null, now = new Date()): string | null {

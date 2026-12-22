@@ -4,6 +4,33 @@ import type { MiniMaxSubscriptionSnapshot } from '@juejin-opensource/jusage-core
 import { nonNegativeNumber } from '@juejin-opensource/jusage-core/subscription/shared/subscription-amounts';
 import { flattenedSubscriptionDetails, subscriptionDetails, subscriptionAbsoluteTime, subscriptionPoolKey, type SubscriptionDetailRow } from './subscription-details.ts';
 
+export const SUBSCRIPTION_RESET_ELAPSED_LABEL = '已重置';
+
+function subscriptionResetDate(resetsAt?: number | null): Date | null {
+  if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt) || resetsAt <= 0) return null;
+  const date = new Date(resetsAt * 1_000);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+/**
+ * Remaining time until a provider-supplied reset timestamp, e.g. `3d 21h 34m`.
+ * Rounds partial minutes up so the label matches the minute shown and never displays `0m`.
+ */
+export function formatSubscriptionResetCountdown(resetsAt?: number | null, now: Date = new Date()): string | null {
+  const date = subscriptionResetDate(resetsAt);
+  if (!date) return null;
+  const remainingMs = date.getTime() - now.getTime();
+  if (!Number.isFinite(remainingMs)) return null;
+  if (remainingMs <= 0) return SUBSCRIPTION_RESET_ELAPSED_LABEL;
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  const days = Math.floor(totalMinutes / 1_440);
+  const hours = Math.floor((totalMinutes % 1_440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
 export function geminiProgressMetrics(snapshot: AntigravitySubscriptionSnapshot) {
   return snapshot.limits.map((limit) => ({
     poolKey: subscriptionPoolKey('Antigravity 模型额度', limit),

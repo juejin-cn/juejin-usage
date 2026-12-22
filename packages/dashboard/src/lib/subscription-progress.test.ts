@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { antigravityResetDetails, geminiProgressMetrics, miniMaxResetDetails, miniMaxProgressMetrics, qoderExpiryDetails, qoderProgressMetrics } from './subscription-progress.ts';
+import { antigravityResetDetails, formatSubscriptionResetCountdown, geminiProgressMetrics, miniMaxResetDetails, miniMaxProgressMetrics, qoderExpiryDetails, qoderProgressMetrics, SUBSCRIPTION_RESET_ELAPSED_LABEL } from './subscription-progress.ts';
 import { subscriptionAbsoluteTime } from './subscription-details.ts';
 
 import type { AntigravitySubscriptionSnapshot } from '@juejin-opensource/jusage-core/subscription/shared/antigravity-subscription';
@@ -199,4 +199,34 @@ test('Antigravity CLI quota buckets preview Gemini 5h/7d, expand Claude/GPT, and
     rows.map((row) => row.label),
     ['5h · Gemini 重置', '7d · Gemini 重置', '5h · Claude/GPT 重置'],
   );
+});
+
+const localTime = (month: number, day: number, hour: number, minute: number, second = 0) =>
+  new Date(2026, month - 1, day, hour, minute, second);
+const unixSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
+
+test('quota reset labels show the real remaining duration instead of calendar days plus clock time', () => {
+  const weeklyReset = unixSeconds(localTime(12, 25, 11, 15));
+  assert.equal(formatSubscriptionResetCountdown(weeklyReset, localTime(12, 21, 13, 41)), '3d 21h 34m');
+  assert.equal(formatSubscriptionResetCountdown(weeklyReset, localTime(12, 21, 13, 42)), '3d 21h 33m');
+
+  const fiveHourReset = unixSeconds(localTime(12, 21, 15, 27));
+  assert.equal(formatSubscriptionResetCountdown(fiveHourReset, localTime(12, 21, 13, 41)), '1h 46m');
+});
+
+test('quota reset countdown keeps sub-hour and sub-minute remainders positive', () => {
+  const reset = unixSeconds(localTime(12, 21, 13, 42));
+  assert.equal(formatSubscriptionResetCountdown(reset, localTime(12, 21, 13, 41)), '1m');
+  assert.equal(formatSubscriptionResetCountdown(reset, localTime(12, 21, 13, 41, 30)), '1m');
+  assert.equal(formatSubscriptionResetCountdown(unixSeconds(localTime(12, 21, 15, 41)), localTime(12, 21, 13, 41)), '2h 0m');
+  assert.equal(formatSubscriptionResetCountdown(unixSeconds(localTime(12, 25, 11, 15)), localTime(12, 22, 11, 15)), '3d 0h 0m');
+});
+
+test('quota reset countdown never turns negative once the reset time has passed', () => {
+  const reset = unixSeconds(localTime(12, 21, 13, 42));
+  assert.equal(formatSubscriptionResetCountdown(reset, localTime(12, 21, 13, 42)), SUBSCRIPTION_RESET_ELAPSED_LABEL);
+  assert.equal(formatSubscriptionResetCountdown(reset, localTime(12, 21, 14, 0)), SUBSCRIPTION_RESET_ELAPSED_LABEL);
+  assert.equal(formatSubscriptionResetCountdown(null, localTime(12, 21, 13, 41)), null);
+  assert.equal(formatSubscriptionResetCountdown(0, localTime(12, 21, 13, 41)), null);
+  assert.equal(formatSubscriptionResetCountdown(Number.NaN, localTime(12, 21, 13, 41)), null);
 });
