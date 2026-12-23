@@ -13,8 +13,9 @@ import {
   type AnnualReportData,
   type SloganPoolName,
 } from './catalog';
-import { copyAnnualPoster, saveAnnualPoster } from './poster-canvas';
+import { copyAnnualPoster, isWeChatBrowser, saveAnnualPoster } from './poster-canvas';
 import {
+  ANNUAL_ACTIVITY_SHARE_URL,
   AnnualAgentIcon,
   AnnualSprites,
   buildMiniHeatmapLevels,
@@ -22,6 +23,7 @@ import {
   ModelShareBar,
   CountUpValue,
   getStagePoint,
+  PosterSavePreviewModal,
   PxBoltIcon,
   PxCalendarIcon,
   PxChatIcon,
@@ -30,6 +32,7 @@ import {
   PxCpuIcon,
   PxDownloadIcon,
   PxFlameIcon,
+  PxGiftIcon,
   PxMoonIcon,
   PxReplayIcon,
   PxTrophyIcon,
@@ -133,6 +136,10 @@ export function PixelAnnual({
   const [litWins, setLitWins] = useState<boolean[]>(() => Array.from({ length: 12 }, (_, i) => i === 5));
   const [activeMeme, setActiveMeme] = useState(0);
   const [copyState, setCopyState] = useState<'idle' | 'image' | 'text'>('idle');
+  const isWeChat = useMemo(() => isWeChatBrowser(), []);
+  const [posterPreviewUrl, setPosterPreviewUrl] = useState<string | null>(null);
+  const posterPreviewRef = useRef<string | null>(null);
+  posterPreviewRef.current = posterPreviewUrl;
   const copyBtnRef = useRef<HTMLButtonElement>(null);
   const miniHeatmap = useMemo(() => buildMiniHeatmapLevels(data), [data]);
 
@@ -325,6 +332,7 @@ export function PixelAnnual({
   // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (posterPreviewRef.current) return;
       if (e.key === ' ' && e.target instanceof HTMLButtonElement) return;
       if (e.key === 'ArrowRight' || e.key === ' ') {
         e.preventDefault();
@@ -530,6 +538,18 @@ export function PixelAnnual({
             <b className="hud-val">{tokenLabel}</b>
             <span className="hud-unit">Token</span>
           </span>
+          <a
+            className="action activity-link"
+            href={ANNUAL_ACTIVITY_SHARE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="分享领好礼"
+            aria-label="分享领好礼"
+            onClick={() => coinSfx()}
+          >
+            <PxGiftIcon size={16} />
+            <span>分享领好礼</span>
+          </a>
           {themeUnlocked && onToggleTheme && (
             <button
               className="action"
@@ -601,15 +621,25 @@ export function PixelAnnual({
             >
               PRESS START ▶
             </button>
-            <button
-              className="sound-shortcut"
-              type="button"
-              aria-pressed={soundOn}
-              onClick={toggleSound}
-            >
-              {soundOn ? <VolumePlayingIcon /> : <VolumeMuteIcon />}
-              <span>{soundOn ? '8-bit 音效已开启' : '开启 8-bit 音效'}</span>
-            </button>
+            <div className="cover-shortcuts">
+              <button
+                className="cover-shortcut result-shortcut"
+                type="button"
+                onClick={() => go(8)}
+              >
+                <PxTrophyIcon size={14} />
+                <span>直接看海报</span>
+              </button>
+              <button
+                className="sound-shortcut"
+                type="button"
+                aria-pressed={soundOn}
+                onClick={toggleSound}
+              >
+                {soundOn ? <VolumePlayingIcon /> : <VolumeMuteIcon />}
+                <span>{soundOn ? '8-bit 音效已开启' : '开启 8-bit 音效'}</span>
+              </button>
+            </div>
           </div>
         </section>
 
@@ -1211,13 +1241,18 @@ export function PixelAnnual({
                 onClick={async () => {
                   const [fx, fy] = getStagePoint(stageRef.current, saveBtnRef.current);
                   try {
-                    await saveAnnualPoster(
+                    const result = await saveAnnualPoster(
                       'pixel',
                       data,
                       persona,
                       rateLabel,
                       `vibe-coding-${data.user.year}-${data.user.handle}-pixel.png`,
                     );
+                    if (result.mode === 'preview') {
+                      setPosterPreviewUrl(result.dataUrl);
+                      coinSfx();
+                      return;
+                    }
                   } catch {
                     pxPop(fx, fy - 14, '海报生成失败，请重试');
                     return;
@@ -1230,37 +1265,55 @@ export function PixelAnnual({
                 <PxDownloadIcon size={15} />
                 <span>保存海报</span>
               </button>
-              <button
-                ref={copyBtnRef}
-                className="px-btn soft"
-                type="button"
-                onClick={async () => {
-                  const fallbackTxt = `Vibe Coding ${data.user.year} 年度报告｜@${data.user.handle}\n称号：${persona.short}\n年度算力：${totalTok.formatted} Token (${formatUsd(S.apiUsd)}) · ${rateLabel} ${S.shareRate}% · 连烧 ${S.streakDays} 天\n扫码生成你的：${data.share.url}`;
-                  const mode = await copyAnnualPoster('pixel', data, persona, rateLabel, fallbackTxt);
-                  const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
-                  if (mode === 'error') {
-                    pxPop(fx, fy - 14, '复制失败，请重试');
-                    return;
-                  }
-                  setCopyState(mode);
-                  pxBurst(fx, fy, 14, 62);
-                  pxPop(fx, fy - 14, mode === 'image' ? '年终总结卡片已复制 🖼️' : '文案已复制 📋');
-                  coinSfx();
-                  window.setTimeout(() => setCopyState('idle'), 2000);
-                }}
+              {!isWeChat && (
+                <button
+                  ref={copyBtnRef}
+                  className="px-btn soft"
+                  type="button"
+                  onClick={async () => {
+                    const fallbackTxt = `Vibe Coding ${data.user.year} 年度报告｜@${data.user.handle}\n称号：${persona.short}\n年度算力：${totalTok.formatted} Token (${formatUsd(S.apiUsd)}) · ${rateLabel} ${S.shareRate}% · 连烧 ${S.streakDays} 天\n扫码生成你的：${data.share.url}`;
+                    const mode = await copyAnnualPoster('pixel', data, persona, rateLabel, fallbackTxt);
+                    const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
+                    if (mode === 'error') {
+                      pxPop(fx, fy - 14, '复制失败，请重试');
+                      return;
+                    }
+                    setCopyState(mode);
+                    pxBurst(fx, fy, 14, 62);
+                    pxPop(fx, fy - 14, mode === 'image' ? '年终总结卡片已复制 🖼️' : '文案已复制 📋');
+                    coinSfx();
+                    window.setTimeout(() => setCopyState('idle'), 2000);
+                  }}
+                >
+                  <PxCopyIcon size={15} />
+                  <span>
+                    {copyState === 'image' ? '已复制' : copyState === 'text' ? '已复制文案' : '复制海报'}
+                  </span>
+                </button>
+              )}
+              <a
+                className="px-btn gold"
+                href={ANNUAL_ACTIVITY_SHARE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => coinSfx()}
               >
-                <PxCopyIcon size={15} />
-                <span>
-                  {copyState === 'image' ? '已复制' : copyState === 'text' ? '已复制文案' : '复制海报'}
-                </span>
-              </button>
+                <PxGiftIcon size={17} />
+                <span>分享领好礼</span>
+              </a>
               <button className="px-btn soft" type="button" title="重看一遍" aria-label="重看一遍" onClick={() => go(0)}>
-                <PxReplayIcon size={15} />
+                <PxReplayIcon size={18} />
               </button>
             </div>
           </div>
         </section>
       </main>
+
+      <PosterSavePreviewModal
+        dataUrl={posterPreviewUrl}
+        theme="pixel"
+        onClose={() => setPosterPreviewUrl(null)}
+      />
 
       <footer className="runner-dock">
         <button className="px-btn soft mini" type="button" disabled={idx === 0} onClick={() => go(idx - 1)}>

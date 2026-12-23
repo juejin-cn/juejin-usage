@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { ProviderIcon, hasProviderIcon } from '@/components/ProviderIcon';
 import { createHeatScale } from './heat-scale';
 import { useEffect, useMemo, useState } from 'react';
@@ -137,11 +138,66 @@ export function PxCopyIcon({ size = 15 }: { size?: number }) {
   );
 }
 
-export function PxReplayIcon({ size = 15 }: { size?: number }) {
+export const ANNUAL_ACTIVITY_SHARE_URL = `${(import.meta.env.VITE_ROUTER_BASE ?? '/aiusage/').replace(/\/+$/, '')}/activity/2026-summary`;
+
+export function PxReplayIcon({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" fill="currentColor" aria-hidden="true">
-      <path d="M7 2h4v2h2v3h-2V5H7v2L4 4.5 7 2zm2 12H5v-2H3V9h2v2h4V9l3 2.5L9 14z" />
+      <path d="M10 1h2v1h-2zM4 2h9v1H4zm0 1h10v1H4zM2 4h2v4H2zm8 0h3v1h-3zm0 1h2v1h-2zM12 8h2v4h-2zM4 10h2v1H4zm-1 1h3v1H3zm-1 1h10v1H2zm1 1h9v1H3zm1 1h2v1H4z" />
     </svg>
+  );
+}
+
+export function PxGiftIcon({ size = 17 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" fill="currentColor" aria-hidden="true">
+      <path d="M3 1h3v1H3zm7 0h3v1h-3zM2 2h2v1H2zm4 0h4v1H6zm6 0h2v1h-2zM3 3h10v1H3zM1 4h6v3H1zm8 0h6v3H9zM2 8h5v7H2zm7 0h5v7H9z" />
+    </svg>
+  );
+}
+
+export function PosterSavePreviewModal({
+  dataUrl,
+  theme,
+  onClose,
+}: {
+  dataUrl: string | null;
+  theme: 'pixel' | 'clay';
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    if (!dataUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [dataUrl, onClose]);
+
+  if (!dataUrl) return null;
+
+  return createPortal(
+    <div
+      className={`poster-preview-backdrop ${theme}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="长按保存年度总结海报"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="poster-preview-sheet">
+        <div className="poster-preview-tip">长按下方海报保存到相册或转发好友</div>
+        <img className="poster-preview-img" src={dataUrl} alt="年度总结海报" />
+        <button className="poster-preview-close" type="button" onClick={onClose}>
+          关闭预览
+        </button>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
