@@ -12,7 +12,7 @@ import {
   IconTrophy,
 } from '@tabler/icons-react';
 import { ProviderIcon, hasProviderIcon } from '@/components/ProviderIcon';
-import { copyShareCardPng, downloadShareCardPng } from '@/lib/share-card-image';
+import { copyShareCardPng } from '@/lib/share-card-image';
 import {
   buildQrMatrix,
   formatUsd,
@@ -828,16 +828,68 @@ function renderClayPoster(data: AnnualReportData, persona: Persona, rateLabel: s
   return cv;
 }
 
-async function renderAnnualPosterBlob(theme: Theme, data: AnnualReportData, persona: Persona, rateLabel: string) {
-  const [assets] = await Promise.all([loadPosterAssets(theme, data, persona), waitForFonts(theme)]);
-  const canvas =
-    theme === 'pixel'
-      ? renderPixelPoster(data, persona, rateLabel, assets)
-      : renderClayPoster(data, persona, rateLabel, assets);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-  if (!blob) throw new Error('生成分享图片失败');
-  return blob;
+export function isWeChatBrowser(): boolean {
+  return typeof navigator !== 'undefined' && /MicroMessenger/i.test(navigator.userAgent);
 }
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [header, body] = dataUrl.split(',');
+  const mime = header.match(/:(.*?);/)?.[1] ?? 'image/png';
+  const binary = atob(body);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.download = filename;
+  anchor.href = url;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+function fallbackCopyText(text: string): boolean {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.top = '-9999px';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(ta);
+  return ok;
+}
+
+async function renderAnnualPosterCanvas(theme: Theme, data: AnnualReportData, persona: Persona, rateLabel: string) {
+  const [assets] = await Promise.all([loadPosterAssets(theme, data, persona), waitForFonts(theme)]);
+  return theme === 'pixel'
+    ? renderPixelPoster(data, persona, rateLabel, assets)
+    : renderClayPoster(data, persona, rateLabel, assets);
+}
+
+async function renderAnnualPosterBlob(theme: Theme, data: AnnualReportData, persona: Persona, rateLabel: string) {
+  const canvas = await renderAnnualPosterCanvas(theme, data, persona, rateLabel);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (blob) return blob;
+  return dataUrlToBlob(canvas.toDataURL('image/png'));
+}
+
+export type SaveAnnualPosterResult =
+  | { mode: 'downloaded' }
+  | { mode: 'preview'; dataUrl: string };
 
 export async function saveAnnualPoster(
   theme: Theme,
@@ -845,8 +897,14 @@ export async function saveAnnualPoster(
   persona: Persona,
   rateLabel: string,
   filename: string,
-) {
-  downloadShareCardPng(await renderAnnualPosterBlob(theme, data, persona, rateLabel), filename);
+): Promise<SaveAnnualPosterResult> {
+  const canvas = await renderAnnualPosterCanvas(theme, data, persona, rateLabel);
+  if (isWeChatBrowser()) {
+    return { mode: 'preview', dataUrl: canvas.toDataURL('image/png') };
+  }
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  triggerBlobDownload(blob ?? dataUrlToBlob(canvas.toDataURL('image/png')), filename);
+  return { mode: 'downloaded' };
 }
 
 export async function copyAnnualPoster(
@@ -866,7 +924,7 @@ export async function copyAnnualPoster(
       await navigator.clipboard.writeText(fallbackText);
       return 'text';
     } catch {
-      return 'error';
+      return fallbackCopyText(fallbackText) ? 'text' : 'error';
     }
   }
 }

@@ -9,6 +9,7 @@ import {
   IconCpu,
   IconDownload,
   IconFlame,
+  IconGift,
   IconMessageDots,
   IconMoonStars,
   IconRefresh,
@@ -24,8 +25,9 @@ import {
   type AnnualReportData,
   type SloganPoolName,
 } from './catalog';
-import { copyAnnualPoster, saveAnnualPoster } from './poster-canvas';
+import { copyAnnualPoster, isWeChatBrowser, saveAnnualPoster } from './poster-canvas';
 import {
+  ANNUAL_ACTIVITY_SHARE_URL,
   AnnualAgentIcon,
   AnnualSprites,
   buildMiniHeatmapLevels,
@@ -33,6 +35,7 @@ import {
   PixelModeIcon,
   CountUpValue,
   getStagePoint,
+  PosterSavePreviewModal,
   QrCodeSvg,
   UsageChartIcon,
   VolumeMuteIcon,
@@ -176,6 +179,10 @@ export function ClayAnnual({
   const holdIntRef = useRef<number | null>(null);
   const holdValRef = useRef(0);
   const [copyState, setCopyState] = useState<'idle' | 'image' | 'text'>('idle');
+  const isWeChat = useMemo(() => isWeChatBrowser(), []);
+  const [posterPreviewUrl, setPosterPreviewUrl] = useState<string | null>(null);
+  const posterPreviewRef = useRef<string | null>(null);
+  posterPreviewRef.current = posterPreviewUrl;
   const copyBtnRef = useRef<HTMLButtonElement>(null);
   const miniHeatmap = useMemo(() => buildMiniHeatmapLevels(data), [data]);
 
@@ -376,6 +383,7 @@ export function ClayAnnual({
   // Keyboard & wheel navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (posterPreviewRef.current) return;
       if (['ArrowRight', 'ArrowDown', ' '].includes(e.key)) {
         e.preventDefault();
         go(curRef.current + 1);
@@ -392,6 +400,7 @@ export function ClayAnnual({
     const stage = stageRef.current;
     if (!stage) return;
     const onWheel = (e: WheelEvent) => {
+      if (posterPreviewRef.current) return;
       e.preventDefault();
       if (Date.now() - wheelLockRef.current < 700 || Math.abs(e.deltaY) < 18) return;
       wheelLockRef.current = Date.now();
@@ -1264,13 +1273,18 @@ export function ClayAnnual({
                 onClick={async () => {
                   const [fx, fy] = getStagePoint(stageRef.current, saveBtnRef.current);
                   try {
-                    await saveAnnualPoster(
+                    const result = await saveAnnualPoster(
                       'clay',
                       data,
                       persona,
                       rateLabel,
                       `vibe-coding-${data.user.year}-${data.user.handle}-clay.png`,
                     );
+                    if (result.mode === 'preview') {
+                      setPosterPreviewUrl(result.dataUrl);
+                      tone(987, 'sine', 0.18, 0.06);
+                      return;
+                    }
                   } catch {
                     popBubble(fx, fy - 14, '海报生成失败，请重试');
                     return;
@@ -1283,37 +1297,55 @@ export function ClayAnnual({
                 <IconDownload size={17} stroke={2.4} />
                 <span>保存海报</span>
               </button>
-              <button
-                ref={copyBtnRef}
-                className="clay-btn soft"
-                type="button"
-                onClick={async () => {
-                  const fallbackTxt = `我的 ${data.user.year} 掘金 AI 编程年报：${totalTok.formatted} Token · ${persona.short}｜扫码生成你的：${data.share.url}`;
-                  const mode = await copyAnnualPoster('clay', data, persona, rateLabel, fallbackTxt);
-                  const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
-                  if (mode === 'error') {
-                    popBubble(fx, fy - 14, '复制失败，请重试');
-                    return;
-                  }
-                  setCopyState(mode);
-                  burstSparks(fx, fy, 14, 68);
-                  popBubble(fx, fy - 16, mode === 'image' ? '年终总结卡片已复制 🖼️' : '文案已复制 📋');
-                  tone(880, 'sine', 0.18, 0.06);
-                  window.setTimeout(() => setCopyState('idle'), 2000);
-                }}
+              {!isWeChat && (
+                <button
+                  ref={copyBtnRef}
+                  className="clay-btn soft"
+                  type="button"
+                  onClick={async () => {
+                    const fallbackTxt = `我的 ${data.user.year} 掘金 AI 编程年报：${totalTok.formatted} Token · ${persona.short}｜扫码生成你的：${data.share.url}`;
+                    const mode = await copyAnnualPoster('clay', data, persona, rateLabel, fallbackTxt);
+                    const [fx, fy] = getStagePoint(stageRef.current, copyBtnRef.current);
+                    if (mode === 'error') {
+                      popBubble(fx, fy - 14, '复制失败，请重试');
+                      return;
+                    }
+                    setCopyState(mode);
+                    burstSparks(fx, fy, 14, 68);
+                    popBubble(fx, fy - 16, mode === 'image' ? '年终总结卡片已复制 🖼️' : '文案已复制 📋');
+                    tone(880, 'sine', 0.18, 0.06);
+                    window.setTimeout(() => setCopyState('idle'), 2000);
+                  }}
+                >
+                  <IconCopy size={17} stroke={2.4} />
+                  <span>
+                    {copyState === 'image' ? '已复制' : copyState === 'text' ? '已复制文案' : '复制海报'}
+                  </span>
+                </button>
+              )}
+              <a
+                className="clay-btn gold"
+                href={ANNUAL_ACTIVITY_SHARE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => tone(880, 'sine', 0.16, 0.05)}
               >
-                <IconCopy size={17} stroke={2.4} />
-                <span>
-                  {copyState === 'image' ? '已复制' : copyState === 'text' ? '已复制文案' : '复制海报'}
-                </span>
-              </button>
+                <IconGift size={18} stroke={2.4} />
+                <span>分享领好礼</span>
+              </a>
               <button className="clay-btn soft" type="button" title="重看一遍" aria-label="重看一遍" onClick={() => go(0)}>
-                <IconRefresh size={17} stroke={2.4} />
+                <IconRefresh size={19} stroke={2.4} />
               </button>
             </div>
           </div>
         </section>
       </main>
+
+      <PosterSavePreviewModal
+        dataUrl={posterPreviewUrl}
+        theme="clay"
+        onClose={() => setPosterPreviewUrl(null)}
+      />
 
       <footer className="bottombar">
         <button className="clay-btn soft mini-clay" type="button" disabled={cur === 0} onClick={() => go(cur - 1)}>
