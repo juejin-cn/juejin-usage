@@ -108,6 +108,53 @@ function webStaticPagesPlugin(mountPrefix: string): Plugin {
   };
 }
 
+const ANNUAL_STATIC_PAGES = [
+  {
+    year: 2026,
+    title: '2026年度总结 - AI用量 - 稀土掘金',
+    description: '稀土掘金-ai用量 2026年度总结',
+  },
+] as const;
+
+function applyAnnualMeta(html: string, meta: (typeof ANNUAL_STATIC_PAGES)[number]): string {
+  const tags = [
+    `<title>${meta.title}</title>`,
+    `    <meta name="description" content="${meta.description}" />`,
+    `    <meta property="og:title" content="${meta.title}" />`,
+    `    <meta property="og:description" content="${meta.description}" />`,
+  ].join('\n');
+  return html.replace(/<title>[\s\S]*?<\/title>/, tags);
+}
+
+function annualStaticMetaPlugin(): Plugin {
+  return {
+    name: 'annual-static-meta',
+    enforce: 'post',
+    transformIndexHtml(html, ctx) {
+      const urlPath = ctx.originalUrl?.split(/[?#]/)[0];
+      if (!urlPath) return html;
+      const matched = ANNUAL_STATIC_PAGES.find((page) =>
+        new RegExp(`/${page.year}/?$`).test(urlPath),
+      );
+      return matched ? applyAnnualMeta(html, matched) : html;
+    },
+    generateBundle(_, bundle) {
+      const entry = bundle['index.html'];
+      if (!entry || entry.type !== 'asset') return;
+      const baseHtml = typeof entry.source === 'string'
+        ? entry.source
+        : Buffer.from(entry.source).toString('utf8');
+      for (const page of ANNUAL_STATIC_PAGES) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `${page.year}/index.html`,
+          source: applyAnnualMeta(baseHtml, page),
+        });
+      }
+    },
+  };
+}
+
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const base = env.PUBLIC_PATH || env.VITE_BASE || '/aiusage/';
@@ -123,6 +170,7 @@ export default defineConfig(({ mode, command }) => {
       tanstackRouter({ target: 'react', autoCodeSplitting: true }),
       react(),
       tailwindcss(),
+      annualStaticMetaPlugin(),
     ],
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
