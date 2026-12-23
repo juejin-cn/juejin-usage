@@ -26,6 +26,8 @@ if (process.env.TUD_TEST_TRAE_QUOTA) {
 const syncAllFn = process.env.TUD_TEST_SYNC_ROW ? async () => {
   const row=JSON.parse(await readFile(process.env.TUD_TEST_SYNC_ROW,'utf8'));
   return [{source:row.source,eventsParsed:1,filesProcessed:1,bucketsWritten:1,writtenBuckets:[row]}];
+} : process.env.TUD_TEST_SYNC_FAIL ? async () => {
+  throw new Error(process.env.TUD_TEST_SYNC_FAIL);
 } : undefined;
 const stop = async (code = 0) => { await shutdown(); process.exit(code); };
 process.on('SIGTERM', () => void stop());
@@ -216,6 +218,20 @@ for (const engine of ['node','rust']) {
   });
 }
 
+
+test('host reports failed sync rounds for widget freshness markers', {timeout:30_000}, async t => {
+  const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-sync-failed-'));
+  const {child,ready}=await start(t,dir,{TUD_TEST_SYNC_FAIL:'磁盘不可用'});
+  const port=await ready;
+  let output='';child.stdout.on('data',data=>{output+=data;});
+  const failed=await fetch(`http://127.0.0.1:${port}/functions/tud-trigger-sync`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source:'codex'})});
+  assert.equal(failed.status,500);
+  await new Promise(resolve=>setTimeout(resolve,20));
+  const lines=output.split('\n');
+  assert.ok(lines.includes('SYNCFAILED="磁盘不可用"'), output);
+  assert.equal(lines.includes('SYNCOK'), false);
+  const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
+});
 
 test('Tauri sidecar exposes Trae quota and idempotent usage through the shared local API', { timeout: 30_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'jusage-tauri-trae-'));

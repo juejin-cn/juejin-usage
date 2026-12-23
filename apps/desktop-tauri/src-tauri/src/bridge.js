@@ -37,6 +37,8 @@
     onWidgetPreferences: callback => subscribe('desktop-widgets:preferences', callback),
     dragWidget: () => invoke('widget_drag'),
     hideWidget: () => invoke('widget_hide'),
+    onSyncFailed: callback => subscribe('tud:sync-failed', callback),
+    onSyncOk: callback => subscribe('tud:sync-ok', callback),
     getStartupSettings: () => invoke('startup_get'),
     setStartupSettings: changes => invoke('startup_set', changes),
     onStartupSettings: callback => subscribe('app:startup-settings', callback),

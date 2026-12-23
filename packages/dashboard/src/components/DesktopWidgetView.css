@@ -76,6 +76,40 @@ body:has(.desktop-widget-root),
   cursor: grabbing;
 }
 
+/* Collapsed: a single-line strip; the Rust host shrinks the window to match. */
+.desktop-widget-root[data-collapsed='true'] {
+  padding: 0 12px 0 14px;
+  justify-content: center;
+  border-radius: 16px;
+  cursor: default;
+}
+
+.desktop-widget-collapsed {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Sync failure keeps the last dataset visible; mark the card as stale. */
+.desktop-widget-root[data-sync-failed='true'] {
+  box-shadow:
+    inset 0 0 0 1px rgba(245, 158, 11, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.desktop-widget-action-btn--on-surface {
+  color: currentColor;
+  opacity: 0.62;
+}
+
+.desktop-widget-action-btn--on-surface:hover {
+  background: rgba(128, 128, 140, 0.2);
+  color: currentColor;
+  opacity: 1;
+}
+
 .desktop-widget-actions {
   position: absolute;
   top: 9px;

@@ -30,6 +30,10 @@ pub struct ConfigNotice {
 pub enum Event {
     Status(Snapshot),
     Synced(Option<serde_json::Value>),
+    /// A sync round finished without error (even when nothing changed).
+    SyncOk,
+    /// A sync round failed; keeps the message for the stale-data indicator.
+    SyncFailed(String),
     Linked,
     ConfigReset(bool),
 }
@@ -37,6 +41,8 @@ pub enum Event {
 pub enum Marker {
     Port(u16),
     Synced(Option<serde_json::Value>),
+    SyncOk,
+    SyncFailed(String),
     Linked,
     ConfigReset(bool),
     Blocked,
@@ -46,6 +52,14 @@ pub fn parse_marker(line: &str) -> Option<Marker> {
         return serde_json::from_str::<Option<serde_json::Value>>(json)
             .ok()
             .map(Marker::Synced);
+    }
+    if let Some(json) = line.strip_prefix("SYNCFAILED=") {
+        return serde_json::from_str::<Option<String>>(json)
+            .ok()
+            .map(|message| Marker::SyncFailed(message.unwrap_or_default()));
+    }
+    if line == "SYNCOK" {
+        return Some(Marker::SyncOk);
     }
     match line {
         "SYNCED" => Some(Marker::Synced(None)),
@@ -283,6 +297,10 @@ impl Supervisor {
                                 state.publish_ready(generation, attempt, &on_event);
                             }
                             Some(Marker::Synced(feedback)) => on_event(Event::Synced(feedback)),
+                            Some(Marker::SyncOk) => on_event(Event::SyncOk),
+                            Some(Marker::SyncFailed(message)) => {
+                                on_event(Event::SyncFailed(message))
+                            }
                             Some(Marker::Linked) => on_event(Event::Linked),
                             Some(Marker::ConfigReset(salvaged)) => {
                                 *state.notice.lock().unwrap() = Some(ConfigNotice {
@@ -419,6 +437,13 @@ mod tests {
             Some(Marker::Synced(Some(feedback)))
         );
         assert_eq!(parse_marker("SYNCED=invalid"), None);
+        assert_eq!(parse_marker("SYNCOK"), Some(Marker::SyncOk));
+        assert_eq!(
+            parse_marker("SYNCFAILED=\"本地服务不可用\""),
+            Some(Marker::SyncFailed("本地服务不可用".into()))
+        );
+        assert_eq!(parse_marker("SYNCFAILED=null"), Some(Marker::SyncFailed(String::new())));
+        assert_eq!(parse_marker("SYNCFAILED=invalid"), None);
         assert_eq!(parse_marker("PORT=1234"), Some(Marker::Port(1234)));
         assert_eq!(parse_marker("PORT=0"), None);
         assert_eq!(parse_marker("PORT=65536"), None);

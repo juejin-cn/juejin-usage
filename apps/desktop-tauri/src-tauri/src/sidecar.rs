@@ -164,6 +164,18 @@ impl Sidecar {
                         crate::desktop_widgets::refresh_native_widget_snapshot(app.clone());
                         let _ = app.emit("tud:data-synced", feedback);
                     }
+                    Event::SyncOk => {
+                        // Clears any stale marker and refreshes the snapshot time.
+                        crate::desktop_widgets::refresh_native_widget_snapshot(app.clone());
+                        let _ = app.emit("tud:sync-ok", ());
+                    }
+                    Event::SyncFailed(message) => {
+                        crate::desktop_widgets::mark_native_widget_snapshot_failed(Some(message.clone()));
+                        let _ = app.emit(
+                            "tud:sync-failed",
+                            serde_json::json!({"message": message}),
+                        );
+                    }
                     Event::ConfigReset(_) => {
                         let _ = app.emit("app:runtime-notice", ());
                     }

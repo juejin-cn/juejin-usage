@@ -101,6 +101,18 @@ function notifySynced(celebrate = true): void {
     ? buildPetSyncFeedback(previous, current, lastPublishedDay) : null;
   process.stdout.write(`SYNCED=${JSON.stringify(feedback)}\n`);
 }
+/**
+ * Native widget freshness markers. Every sync round reports its outcome so
+ * desktop widgets can badge stale data even when no buckets changed.
+ */
+function notifySyncOk(): void {
+  process.stdout.write('SYNCOK\n');
+}
+function notifySyncFailed(error: unknown): void {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const message = raw.trim().slice(0, 200) || null;
+  process.stdout.write(`SYNCFAILED=${JSON.stringify(message)}\n`);
+}
 
 /**
  * Record config recovery on the host log, including identity salvage status.
@@ -267,7 +279,7 @@ export async function boot(options: BootOptions = {}): Promise<void> {
 
   // Live round progress for the loading UI (`tud-sync-progress`).
   const syncProgress = new SyncProgressTracker();
-  const { stop, runSync } = watchRuntimeSignals({
+  const { stop, runSync: runSyncRound } = watchRuntimeSignals({
     dataDir: dir,
     getConfig: () => runtime!.config,
     setConfig: (next: TudConfig) => {
@@ -295,6 +307,16 @@ export async function boot(options: BootOptions = {}): Promise<void> {
     syncAllFn: options.syncAllFn,
     progressTracker: syncProgress,
   });
+  const runSync = async (reason: string, source?: string) => {
+    try {
+      const results = await runSyncRound(reason, source);
+      notifySyncOk();
+      return results;
+    } catch (error) {
+      notifySyncFailed(error);
+      throw error;
+    }
+  };
   syncWatcherStop = stop;
   runSyncFn = runSync;
 

@@ -14,6 +14,9 @@ pub const WIDGET_IDS: [&str; 4] = [
     "cost-ticker",
 ];
 
+/// Window height (logical px) of a card collapsed into its single-line strip.
+pub const COLLAPSED_HEIGHT: f64 = 48.0;
+
 #[derive(Clone, Copy, Debug)]
 pub struct WidgetSpec {
     pub id: &'static str,
@@ -57,6 +60,14 @@ pub fn widget_spec(id: &str) -> Option<WidgetSpec> {
     }
 }
 
+pub fn widget_window_height(spec: WidgetSpec, collapsed: bool) -> f64 {
+    if collapsed {
+        COLLAPSED_HEIGHT
+    } else {
+        spec.height
+    }
+}
+
 pub fn widget_id_from_label(label: &str) -> Option<&'static str> {
     let id = label.strip_prefix("widget-")?;
     widget_spec(id).map(|spec| spec.id)
@@ -71,6 +82,8 @@ pub fn is_widget_label(label: &str) -> bool {
 pub struct WidgetInstanceConfig {
     pub enabled: bool,
     pub position: Option<(i32, i32)>,
+    /// Collapsed to the compact single-line strip instead of hidden.
+    pub collapsed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -107,6 +120,7 @@ pub struct WidgetPreferenceChanges {
     pub material: Option<String>,
     pub locked: Option<bool>,
     pub toggle: Option<(String, bool)>,
+    pub toggle_collapse: Option<(String, bool)>,
     pub reset_positions: Option<bool>,
 }
 
@@ -264,6 +278,7 @@ fn ensure_widget_window(
     prefs: &WidgetPreferences,
 ) -> Result<(), String> {
     let instance = prefs.widgets.get(spec.id).cloned().unwrap_or_default();
+    let height = widget_window_height(spec, instance.collapsed);
     if let Some(existing) = app.get_webview_window(spec.label) {
         let _ = existing.set_always_on_top(prefs.layer == "floating");
         #[cfg(target_os = "macos")]
@@ -271,6 +286,9 @@ fn ensure_widget_window(
             apply_material_effect(&existing, &prefs.material);
             apply_macos_window_style(app, spec.label, &prefs.layer);
         }
+        let _ = existing.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+            spec.width, height,
+        )));
         if let Some((x, y)) = instance.position {
             if position_in_monitors(app, x, y) {
                 let _ = existing.set_position(tauri::PhysicalPosition::new(x, y));
@@ -286,7 +304,7 @@ fn ensure_widget_window(
     let url = format!("index.html?view=desktop-widget&id={}", spec.id);
     let mut builder = WebviewWindowBuilder::new(app, spec.label, WebviewUrl::App(url.into()))
         .title(spec.title)
-        .inner_size(spec.width, spec.height)
+        .inner_size(spec.width, height)
         .decorations(false)
         .transparent(true)
         .background_color(tauri::window::Color(0, 0, 0, 0))
@@ -405,6 +423,11 @@ pub fn widgets_set(
                 prefs.widgets.entry(id.clone()).or_default().enabled = *enabled;
             }
         }
+        if let Some((id, collapsed)) = changes.toggle_collapse.as_ref() {
+            if widget_spec(id).is_some() {
+                prefs.widgets.entry(id.clone()).or_default().collapsed = *collapsed;
+            }
+        }
         if changes.reset_positions == Some(true) {
             reset_positions = true;
             for item in prefs.widgets.values_mut() {
@@ -478,6 +501,14 @@ struct NativeWidgetHeatmapCell {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct NativeWidgetRecentDay {
+    date: String,
+    cost_usd: f64,
+    tokens: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct NativeWidgetSnapshot {
     updated_at: String,
     currency_symbol: String,
@@ -493,7 +524,78 @@ struct NativeWidgetSnapshot {
     streak_days: i64,
     heatmap_total_tokens: f64,
     heatmap_days: Vec<NativeWidgetHeatmapCell>,
+    /// Last 7 local days, oldest first; drives the 7-day cost trend widget.
+    recent_days: Vec<NativeWidgetRecentDay>,
+    /// True when the most recent sync round failed; the rest of the snapshot
+    /// still holds the last successful dataset.
+    sync_failed: bool,
+    sync_error: Option<String>,
+    failed_at: Option<String>,
     is_placeholder: bool,
+}
+
+fn widget_snapshot_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".ai-usage"))
+}
+
+fn write_widget_snapshot(dir: &std::path::Path, value: &serde_json::Value) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let Ok(bytes) = serde_json::to_vec(value) else {
+        return false;
+    };
+    let target = dir.join("widget-snapshot.json");
+    let tmp = dir.join("widget-snapshot.json.tmp");
+    if std::fs::write(&tmp, bytes).is_ok() {
+        std::fs::rename(&tmp, &target).is_ok()
+    } else {
+        false
+    }
+}
+
+/// Pure helper: mark an existing snapshot JSON as failed while keeping every
+/// metric from the last successful refresh.
+fn apply_snapshot_failure(
+    raw: &[u8],
+    message: Option<&str>,
+    failed_at: &str,
+) -> Option<serde_json::Value> {
+    let mut value = serde_json::from_slice::<serde_json::Value>(raw).ok()?;
+    let obj = value.as_object_mut()?;
+    obj.insert("syncFailed".into(), serde_json::Value::Bool(true));
+    obj.insert(
+        "failedAt".into(),
+        serde_json::Value::String(failed_at.to_string()),
+    );
+    match message.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(msg) => {
+            obj.insert(
+                "syncError".into(),
+                serde_json::Value::String(msg.to_string()),
+            );
+        }
+        None => {
+            obj.remove("syncError");
+        }
+    }
+    Some(value)
+}
+
+/// Flag the native macOS widget snapshot as stale after a failed sync round.
+pub fn mark_native_widget_snapshot_failed(message: Option<String>) {
+    let Some(dir) = widget_snapshot_dir() else {
+        return;
+    };
+    let target = dir.join("widget-snapshot.json");
+    let Ok(raw) = std::fs::read(&target) else {
+        return;
+    };
+    let failed_at = chrono::Local::now().format("%H:%M").to_string();
+    let Some(value) = apply_snapshot_failure(&raw, message.as_deref(), &failed_at) else {
+        return;
+    };
+    write_widget_snapshot(&dir, &value);
 }
 
 fn source_meta(source: &str) -> (&'static str, &'static str) {
@@ -515,6 +617,7 @@ pub fn refresh_native_widget_snapshot(app: tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     tauri::async_runtime::spawn(async move {
         let Ok(port) = app.state::<crate::sidecar::Sidecar>().port().await else {
+            mark_native_widget_snapshot_failed(Some("本地服务未就绪".into()));
             return;
         };
         let host_key = app.state::<crate::sidecar::Sidecar>().host_key.clone();
@@ -530,12 +633,15 @@ pub fn refresh_native_widget_snapshot(app: tauri::AppHandle) {
             .send()
             .await;
         let (Ok(daily_res), Ok(hourly_res)) = (daily_res, hourly_res) else {
+            mark_native_widget_snapshot_failed(Some("本地数据服务请求失败".into()));
             return;
         };
         let Ok(daily_json) = daily_res.json::<serde_json::Value>().await else {
+            mark_native_widget_snapshot_failed(Some("本地用量数据解析失败".into()));
             return;
         };
         let Ok(hourly_json) = hourly_res.json::<serde_json::Value>().await else {
+            mark_native_widget_snapshot_failed(Some("本地用量数据解析失败".into()));
             return;
         };
         let days = daily_json["data"]["days"]
@@ -679,6 +785,19 @@ pub fn refresh_native_widget_snapshot(app: tauri::AppHandle) {
             }
         }
 
+        let mut recent_days = Vec::with_capacity(7);
+        for offset in (0..7).rev() {
+            let key = (today - chrono::Duration::days(offset))
+                .format("%Y-%m-%d")
+                .to_string();
+            let row = day_map.get(&key);
+            recent_days.push(NativeWidgetRecentDay {
+                date: key,
+                cost_usd: row.and_then(|r| r["costUsd"].as_f64()).unwrap_or(0.0),
+                tokens: row.and_then(|r| r["tokens"].as_f64()).unwrap_or(0.0),
+            });
+        }
+
         let snapshot = NativeWidgetSnapshot {
             updated_at: chrono::Local::now().format("%H:%M").to_string(),
             currency_symbol: "$".into(),
@@ -694,22 +813,18 @@ pub fn refresh_native_widget_snapshot(app: tauri::AppHandle) {
             streak_days,
             heatmap_total_tokens,
             heatmap_days,
+            recent_days,
+            sync_failed: false,
+            sync_error: None,
+            failed_at: None,
             is_placeholder: false,
         };
 
-        let Some(home) = std::env::var_os("HOME") else {
+        let Some(dir) = widget_snapshot_dir() else {
             return;
         };
-        let dir = PathBuf::from(home).join(".ai-usage");
-        if std::fs::create_dir_all(&dir).is_err() {
-            return;
-        }
-        let target = dir.join("widget-snapshot.json");
-        let tmp = dir.join("widget-snapshot.json.tmp");
-        if let Ok(bytes) = serde_json::to_vec(&snapshot) {
-            if std::fs::write(&tmp, bytes).is_ok() {
-                let _ = std::fs::rename(&tmp, &target);
-            }
+        if let Ok(value) = serde_json::to_value(&snapshot) {
+            write_widget_snapshot(&dir, &value);
         }
     });
 }
@@ -765,6 +880,68 @@ mod tests {
         let item = snap.widgets.get("today-pulse").unwrap();
         assert!(item.enabled);
         assert_eq!(item.position, Some((120, 80)));
+        assert!(!item.collapsed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn collapsed_cards_persist_and_shrink_to_strip_height() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let state = WidgetState::default();
+        state.load(dir.join("desktop-widgets.json"));
+        state
+            .update(|p| {
+                let item = p.widgets.get_mut("cost-ticker").unwrap();
+                item.enabled = true;
+                item.collapsed = true;
+            })
+            .unwrap();
+
+        let restored = WidgetState::default();
+        restored.load(dir.join("desktop-widgets.json"));
+        assert!(restored.snapshot().widgets.get("cost-ticker").unwrap().collapsed);
+
+        for id in WIDGET_IDS {
+            let spec = widget_spec(id).unwrap();
+            assert_eq!(widget_window_height(spec, false), spec.height);
+            assert_eq!(widget_window_height(spec, true), COLLAPSED_HEIGHT);
+        }
+        assert!(COLLAPSED_HEIGHT < widget_spec("today-pulse").unwrap().height);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_sync_marks_snapshot_without_dropping_last_data() {
+        let raw = br#"{"updatedAt":"09:05","todayCost":4.82,"recentDays":[{"date":"2026-12-23","costUsd":4.82,"tokens":400}],"syncFailed":false,"syncError":null}"#;
+        let marked = apply_snapshot_failure(raw, Some("  本地服务正在恢复  "), "09:12").unwrap();
+        assert_eq!(marked["syncFailed"], serde_json::json!(true));
+        assert_eq!(marked["failedAt"], serde_json::json!("09:12"));
+        assert_eq!(marked["syncError"], serde_json::json!("本地服务正在恢复"));
+        assert_eq!(marked["updatedAt"], serde_json::json!("09:05"));
+        assert_eq!(marked["todayCost"], serde_json::json!(4.82));
+        assert_eq!(marked["recentDays"][0]["costUsd"], serde_json::json!(4.82));
+
+        let without_reason = apply_snapshot_failure(&marked.to_string().into_bytes(), None, "09:13").unwrap();
+        assert_eq!(without_reason["syncFailed"], serde_json::json!(true));
+        assert!(without_reason.get("syncError").is_none());
+        assert!(apply_snapshot_failure(b"not json", None, "09:13").is_none());
+    }
+
+    #[test]
+    fn snapshot_write_clears_previous_failure() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let fresh = serde_json::json!({
+            "updatedAt": "09:20",
+            "syncFailed": false,
+            "syncError": null,
+            "failedAt": null,
+            "recentDays": [{"date": "2026-12-23", "costUsd": 4.82, "tokens": 400}],
+        });
+        assert!(write_widget_snapshot(&dir, &fresh));
+        let stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("widget-snapshot.json")).unwrap()).unwrap();
+        assert_eq!(stored["syncFailed"], serde_json::json!(false));
+        assert_eq!(stored["recentDays"].as_array().unwrap().len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
