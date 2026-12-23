@@ -538,6 +538,18 @@ export function PixelAnnual({
             <b className="hud-val">{tokenLabel}</b>
             <span className="hud-unit">Token</span>
           </span>
+          <a
+            className="action activity-link"
+            href={ANNUAL_ACTIVITY_SHARE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="分享领好礼"
+            aria-label="分享领好礼"
+            onClick={() => coinSfx()}
+          >
+            <PxGiftIcon size={16} />
+            <span>分享领好礼</span>
+          </a>
           {themeUnlocked && onToggleTheme && (
             <button
               className="action"
@@ -609,15 +621,25 @@ export function PixelAnnual({
             >
               PRESS START ▶
             </button>
-            <button
-              className="sound-shortcut"
-              type="button"
-              aria-pressed={soundOn}
-              onClick={toggleSound}
-            >
-              {soundOn ? <VolumePlayingIcon /> : <VolumeMuteIcon />}
-              <span>{soundOn ? '8-bit 音效已开启' : '开启 8-bit 音效'}</span>
-            </button>
+            <div className="cover-shortcuts">
+              <button
+                className="cover-shortcut result-shortcut"
+                type="button"
+                onClick={() => go(8)}
+              >
+                <PxTrophyIcon size={14} />
+                <span>直接看海报</span>
+              </button>
+              <button
+                className="sound-shortcut"
+                type="button"
+                aria-pressed={soundOn}
+                onClick={toggleSound}
+              >
+                {soundOn ? <VolumePlayingIcon /> : <VolumeMuteIcon />}
+                <span>{soundOn ? '8-bit 音效已开启' : '开启 8-bit 音效'}</span>
+              </button>
+            </div>
           </div>
         </section>
 

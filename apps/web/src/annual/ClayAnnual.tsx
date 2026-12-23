@@ -675,6 +675,18 @@ export function ClayAnnual({
           <span>稀土掘金</span>
         </div>
         <div className="top-actions">
+          <a
+            className="action activity-link"
+            href={ANNUAL_ACTIVITY_SHARE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="分享领好礼"
+            aria-label="分享领好礼"
+            onClick={() => tone(880, 'sine', 0.16, 0.05)}
+          >
+            <IconGift size={17} stroke={2.3} />
+            <span>分享领好礼</span>
+          </a>
           {themeUnlocked && onToggleTheme && (
             <button
               className="action"
@@ -747,15 +759,25 @@ export function ClayAnnual({
             >
               开启年度报告 ✨
             </button>
-            <button
-              className="sound-shortcut"
-              type="button"
-              aria-pressed={soundOn}
-              onClick={toggleSound}
-            >
-              {soundOn ? <VolumePlayingIcon /> : <VolumeMuteIcon />}
-              <span>{soundOn ? '音效已开启' : '开启音效体验'}</span>
-            </button>
+            <div className="cover-shortcuts">
+              <button
+                className="cover-shortcut result-shortcut"
+                type="button"
+                onClick={() => go(8)}
+              >
+                <IconTrophy size={15} stroke={2.3} />
+                <span>直接看海报</span>
+              </button>
+              <button
+                className="sound-shortcut"
+                type="button"
+                aria-pressed={soundOn}
+                onClick={toggleSound}
+              >
+                {soundOn ? <VolumePlayingIcon /> : <VolumeMuteIcon />}
+                <span>{soundOn ? '音效已开启' : '开启音效体验'}</span>
+              </button>
+            </div>
           </div>
         </section>
 

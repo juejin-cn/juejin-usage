@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { IconArrowRight, IconChartBar, IconCheck, IconChevronDown, IconCopy, IconRefresh, IconTerminal2 } from '@tabler/icons-react';
+import {
+  IconArrowRight,
+  IconChartBar,
+  IconCheck,
+  IconChevronDown,
+  IconCopy,
+  IconGift,
+  IconRefresh,
+  IconTerminal2,
+} from '@tabler/icons-react';
 import { Link, useLocation } from '@tanstack/react-router';
 import { openJuejinAccountLogin } from '@/lib/juejin-client-link';
 import pixel from './pixel.svg';
@@ -9,7 +18,7 @@ import { buildReportData, PREVIEW_REPORT_DATA, type AnnualReportApi } from './ca
 import { fetchAnnualReport } from './annual-api';
 import { PixelAnnual } from './PixelAnnual';
 import { ClayAnnual } from './ClayAnnual';
-import { AnnualSprites } from './shared';
+import { ANNUAL_ACTIVITY_SHARE_URL, AnnualSprites, PxGiftIcon } from './shared';
 
 import promptText from '../../../../docs/annual-prompt.md?raw';
 
@@ -242,9 +251,21 @@ function AnnualContent({
   return (
     <div className={'yr ' + (soft ? 'yr-clay' : 'yr-pixel')}>
       <AnnualSprites theme={soft ? 'clay' : 'pixel'} />
-      <header className="yr-brand">
-        <svg aria-hidden="true"><use href="#ico-juejin" /></svg>
-        <span>稀土掘金</span>
+      <header className="yr-topbar">
+        <div className="yr-brand">
+          <svg aria-hidden="true"><use href="#ico-juejin" /></svg>
+          <span>稀土掘金</span>
+        </div>
+        <a
+          className="yr-share-link"
+          href={ANNUAL_ACTIVITY_SHARE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="分享领好礼"
+        >
+          {soft ? <IconGift size={16} stroke={2.3} /> : <PxGiftIcon size={15} />}
+          <span>分享领好礼</span>
+        </a>
       </header>
       <section className="yr-entry" aria-labelledby="annual-entry-title">
         <img className="yr-pets" alt="" src={soft ? clay : pixel} />
