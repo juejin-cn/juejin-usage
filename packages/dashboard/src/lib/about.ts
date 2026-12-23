@@ -62,6 +62,7 @@ export const SUPPORTED_TOOLS: readonly SupportedToolLine[] = [
   { name: 'MiniMax Code', source: 'minimax-code' },
   { name: 'WPS Comate', source: 'wps-comate' },
   { name: 'CodeArts Agent', source: 'codearts-agent' },
+  { name: 'Cindy', source: 'cindy' },
 ] as const;
 
 export function formatSupportedTool(line: SupportedToolLine): string {
