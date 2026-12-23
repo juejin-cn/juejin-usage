@@ -13,6 +13,7 @@ import { DashboardLoadError } from '@/components/DashboardLoadError';
 import { DashboardLoadingSkeleton } from '@/components/DashboardLoadingSkeleton';
 import { DashboardOverviewCard } from '@/components/DashboardOverviewCard';
 import { DailyUsageTrendCard } from '@/components/DailyUsageTrendCard';
+import { ModelSpeedCard } from '@/components/ModelSpeedCard';
 import { TokenUsageTrendCard } from '@/components/TokenUsageTrendCard';
 // 分时热力图：暂时注释，保留组件便于以后恢复
 // import { HourlyActivityHeatmap } from '@/components/HourlyActivityHeatmap';
@@ -25,6 +26,7 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useShareSnapshot } from '@/hooks/ShareSnapshotContext';
 import { isCliBackend } from '@/lib/api';
 import { projectDashboardForDate } from '@/lib/dashboard-data';
+import { buildModelSpeedRows } from '@/lib/model-speed';
 import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { localDateNow } from '@/lib/stats-timezone';
@@ -297,6 +299,10 @@ export function DashboardPage({
     () => filterModelRowsBySources(data.modelRows, selectedTools),
     [data.modelRows, selectedTools],
   );
+  const visibleSpeedRows = useMemo(
+    () => buildModelSpeedRows(visibleModelRows),
+    [visibleModelRows],
+  );
 
   // Publish the visible usage so the receipt modal can render the same
   // range, tool selection and totals the dashboard is showing.
@@ -479,6 +485,15 @@ export function DashboardPage({
               description="按模型查看 Token 与费用占比"
               rows={distributionStage.models}
               title="模型分布"
+            />
+            <ModelSpeedCard
+              className="md:col-span-2"
+              emptyHint={
+                selectedDate
+                  ? '日期下钻暂不支持测速，请切换到今天 / 近 7 天等时间范围查看'
+                  : undefined
+              }
+              rows={visibleSpeedRows}
             />
           </section>
         </div>

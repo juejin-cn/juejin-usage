@@ -92,6 +92,12 @@ export interface ClaudeFileCursor {
   offset: number;
   /** Resolved project name cached so unchanged files skip the cwd peek. */
   project?: string;
+  /** Timestamp (ms) of the last `user` record before `offset`; start anchor for speed evidence. */
+  lastUserAtMs?: number;
+  /** Dedup key of the last assistant message stream seen before `offset`. */
+  lastAssistantKey?: string;
+  /** Start anchor (ms) captured for `lastAssistantKey` (the user record before its first fragment). */
+  lastAssistantStartMs?: number;
 }
 
 export interface CodexFileCursor {
@@ -102,6 +108,10 @@ export interface CodexFileCursor {
   /** File mtimeMs for compressed `.jsonl.zst` rollouts (cannot seek by byte offset). */
   mtimeMs?: number;
   tokenCountSeen?: number;
+  /** Timestamp (ms) of the last request boundary (turn start / user message / tool output). */
+  lastBoundaryTsMs?: number;
+  /** Latest `token_usage_record` (written at response end) awaiting its `token_count` delta. */
+  lastTokenUsageRecord?: { tsMs: number; signature: string; startMs?: number };
   prevTotal?: Record<
     string,
     {
@@ -271,6 +281,8 @@ export interface CursorsFile {
           reasoning_output_tokens: number;
           total_tokens: number;
         };
+        /** True once this message's speed evidence was emitted. */
+        speedRecorded?: boolean;
       }
     >;
   };
