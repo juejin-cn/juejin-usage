@@ -1,0 +1,1611 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>分享 2026 年度总结，赚掘金币 · #AI用量排行榜# · 稀土掘金</title>
+  <meta name="description" content="稀土掘金 AI 用量排行榜与 2026 年度总结分享活动页：一键复制带 https://juejin.cn/aiusage/2026 链接与 #AI用量排行榜# 话题的文案，分享至沸点、小红书、微博与 X 领取掘金币奖励。">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/fusion-pixel-12px-proportional-sc/index.css">
+  <style>
+    :root {
+      --desk: #F2ECDC;
+      --shell: #E4ECF7;
+      --shell-shade: #BFCDE3;
+      --screen: #FAF6E8;
+      --card: #FFFDF7;
+      --ink: #1D203B;
+      --ink-2: #4B5374;
+      --ink-3: #828BA8;
+      --blue: #2578FF;
+      --blue-dark: #1852B8;
+      --blue-soft: #E6F0FF;
+      --gold: #F5BC38;
+      --gold-dark: #C28908;
+      --gold-soft: #FFF5D1;
+      --mint: #27BA84;
+      --mint-dark: #178A60;
+      --mint-soft: #DFF8EE;
+      --coral: #E8563A;
+      --coral-dark: #B83B23;
+      --font-px: "Fusion Pixel 12px Proportional SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      --step-ease: cubic-bezier(.22, 1, .36, 1);
+      --pop: cubic-bezier(.34, 1.56, .64, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      color-scheme: light;
+      background:
+        linear-gradient(transparent, #E6DEC8) bottom / 100% 140px no-repeat,
+        linear-gradient(rgb(37 120 255 / 3.8%) 1px, transparent 1px) 0 0 / 16px 16px,
+        linear-gradient(90deg, rgb(37 120 255 / 3.8%) 1px, transparent 1px) 0 0 / 16px 16px,
+        var(--screen);
+      color: var(--ink);
+      font-family: var(--font-px);
+      font-size: 16px;
+      font-weight: 400;
+      font-synthesis: none;
+      -webkit-font-smoothing: none;
+      image-rendering: pixelated;
+    }
+
+    /* Native 400-weight bitmap pixel font: avoid faux-bold smearing */
+    h1, h2, h3, b, strong, button, textarea, a {
+      font-family: inherit;
+      font-weight: 400;
+    }
+
+    /* Pixel FX Layer */
+    .fx-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 80;
+      overflow: hidden;
+    }
+    .px-spark {
+      position: fixed;
+      pointer-events: none;
+      border-radius: 1px;
+      animation: pxSparkFly .68s ease-out forwards;
+    }
+    @keyframes pxSparkFly {
+      0% { opacity: 1; transform: translate(0, 0) scale(1); }
+      100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(.3); }
+    }
+    .px-pop {
+      position: fixed;
+      pointer-events: none;
+      padding: 4px 10px;
+      border-radius: 4px;
+      background: #FFFDF7;
+      color: var(--ink);
+      font-size: 13px;
+      line-height: 1.2;
+      box-shadow: 0 0 0 2px #CBD6E8, 0 3px 0 #B6C6DF;
+      white-space: nowrap;
+      animation: pxPopUp 1.05s var(--step-ease) forwards;
+    }
+    @keyframes pxPopUp {
+      0% { opacity: 0; transform: translate(-50%, 6px) scale(.85); }
+      18% { opacity: 1; transform: translate(-50%, -10px) scale(1.04); }
+      75% { opacity: 1; transform: translate(-50%, -30px); }
+      100% { opacity: 0; transform: translate(-50%, -44px); }
+    }
+
+    /* Main Mobile-First Shell */
+    .app-shell {
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Pixel Card Primitives */
+    .px-card {
+      background: var(--card);
+      border-radius: 6px;
+      box-shadow: 0 0 0 2px #D5E0F2, 4px 4px 0 #C5D4EC;
+    }
+    .px-card.blue {
+      box-shadow: 0 0 0 2px #B9D4FF, 4px 4px 0 #95BCFF;
+    }
+    .px-card.gold {
+      background: #FFFDF5;
+      box-shadow: 0 0 0 2px #F2D379, 4px 4px 0 #E4BC4C;
+    }
+
+    /* Pixel Pressable Buttons */
+    .px-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 0;
+      border-radius: 5px;
+      cursor: pointer;
+      user-select: none;
+      text-decoration: none;
+      font-size: 15px;
+      line-height: 1;
+      padding: 10px 16px;
+      color: #fff;
+      background: var(--blue);
+      box-shadow:
+        inset 0 3px 0 rgba(255, 255, 255, .28),
+        0 4px 0 var(--blue-dark);
+      transition: transform .12s ease, box-shadow .12s ease, background .14s ease;
+    }
+    .px-btn:hover {
+      background: #3383FF;
+      transform: translateY(-2px);
+      box-shadow:
+        inset 0 3px 0 rgba(255, 255, 255, .34),
+        0 6px 0 var(--blue-dark);
+    }
+    .px-btn:active {
+      transform: translateY(3px);
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, .2),
+        0 1px 0 var(--blue-dark);
+    }
+    .px-btn.soft {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 0 0 2px #CBD6E8, 0 4px 0 #B8C7DF;
+    }
+    .px-btn.soft:hover {
+      background: #F4F8FF;
+      transform: translateY(-2px);
+      box-shadow: 0 0 0 2px #AFC3E4, 0 6px 0 #A5B8D8;
+    }
+    .px-btn.soft:active {
+      transform: translateY(2px);
+      box-shadow: 0 0 0 2px #AFC3E4, 0 2px 0 #A5B8D8;
+    }
+    .px-btn.gold {
+      background: var(--gold);
+      color: #5A3B00;
+      box-shadow:
+        inset 0 3px 0 rgba(255, 255, 255, .45),
+        0 4px 0 var(--gold-dark);
+    }
+    .px-btn.gold:hover {
+      background: #F9C84E;
+      transform: translateY(-2px);
+      box-shadow:
+        inset 0 3px 0 rgba(255, 255, 255, .52),
+        0 6px 0 var(--gold-dark);
+    }
+    .px-btn.gold:active {
+      transform: translateY(3px);
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, .3),
+        0 1px 0 var(--gold-dark);
+    }
+    .px-btn:focus-visible,
+    .icon-btn:focus-visible,
+    .preset-btn:focus-visible,
+    .tag-chip:focus-visible,
+    .platform-btn:focus-visible {
+      outline: 2px solid var(--blue);
+      outline-offset: 2px;
+    }
+
+    /* WeChat In-App Browser Notice */
+    .wx-banner {
+      display: none;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      background: var(--gold-soft);
+      color: #6B4400;
+      font-size: 13px;
+      line-height: 1.5;
+      box-shadow: 0 0 0 2px #F2D379, 3px 3px 0 #E4BC4C;
+    }
+    .wx-banner.visible {
+      display: flex;
+    }
+    .wx-banner-icon {
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      background: var(--gold);
+      color: #5A3B00;
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      box-shadow: 0 2px 0 var(--gold-dark);
+    }
+
+    /* Top Brand Bar */
+    .brand-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .hud-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 12px 0 6px;
+      border-radius: 6px;
+      background: var(--card);
+      color: var(--ink);
+      font-size: 17px;
+      line-height: 1;
+      letter-spacing: .04em;
+      text-decoration: none;
+      border: 2px solid #D0DDF2;
+      box-shadow: 0 3px 0 #BAC9E3;
+    }
+    .hud-brand svg {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .brand-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .event-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 6px;
+      background: var(--card);
+      border: 2px solid #D0DDF2;
+      box-shadow: 0 3px 0 #BAC9E3;
+      color: var(--ink-2);
+      font-size: 13px;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .event-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 1px;
+      background: var(--gold);
+      box-shadow: 0 1px 0 var(--gold-dark);
+      flex-shrink: 0;
+    }
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      background: var(--card);
+      color: var(--ink);
+      border: 2px solid #D0DDF2;
+      box-shadow: 0 3px 0 #BAC9E3;
+      cursor: pointer;
+      transition: transform .12s ease, box-shadow .12s ease, background .14s ease, color .14s ease;
+    }
+    .icon-btn:hover {
+      background: #F4F8FF;
+      color: var(--blue-dark);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 0 #A5B8D8;
+    }
+    .icon-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 #A5B8D8;
+    }
+    .icon-btn[aria-pressed="true"] {
+      background: var(--blue);
+      color: #fff;
+      border-color: var(--blue);
+      box-shadow: inset 0 2px 0 rgba(255, 255, 255, .28), 0 3px 0 var(--blue-dark);
+    }
+    .icon-btn svg {
+      width: 18px;
+      height: 18px;
+      fill: currentColor;
+    }
+    .icon-btn[aria-pressed="true"] .mute,
+    .icon-btn[aria-pressed="false"] .playing {
+      display: none;
+    }
+
+    /* Hero Card */
+    .hero-card {
+      position: relative;
+      overflow: hidden;
+      padding: 18px 16px 16px;
+      background: linear-gradient(160deg, #FFFDF7 0%, #F2F7FF 100%);
+      text-align: center;
+    }
+    .pixel-deco {
+      position: absolute;
+      display: grid;
+      grid-template-columns: repeat(2, 6px);
+      gap: 3px;
+      pointer-events: none;
+    }
+    .pixel-deco span {
+      display: block;
+      width: 6px;
+      height: 6px;
+      border-radius: 1px;
+    }
+    .pixel-deco.top-right {
+      top: 12px;
+      right: 12px;
+    }
+    .pixel-deco.bottom-left {
+      bottom: 10px;
+      left: 12px;
+    }
+
+    /* Pokeable Pixel Pets */
+    .pet-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 6px;
+    }
+    .px-pet {
+      display: inline-grid;
+      place-items: center;
+      cursor: pointer;
+      user-select: none;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      animation: pxIdle 1.2s steps(2, end) infinite;
+      filter: drop-shadow(0 4px 0 rgba(29, 32, 59, .14));
+    }
+    .px-pet:hover {
+      transform: translateY(-4px) scale(1.06);
+    }
+    .px-pet.poked {
+      animation: pxBounce .44s var(--pop);
+    }
+    @keyframes pxIdle {
+      0% { transform: translateY(0); }
+      50% { transform: translateY(-4px); }
+    }
+    @keyframes pxBounce {
+      0% { transform: scale(1); }
+      35% { transform: translateY(-14px) scale(1.16); }
+      70% { transform: translateY(2px) scale(.94); }
+      100% { transform: scale(1); }
+    }
+
+    .hero-title {
+      margin: 2px 0 6px;
+      font-size: clamp(21px, 5.8vw, 26px);
+      line-height: 1.25;
+      letter-spacing: .03em;
+      color: var(--ink);
+      text-shadow: 2px 2px 0 var(--gold);
+    }
+    .hero-title .angle {
+      display: inline-block;
+      margin: 0 4px;
+      color: var(--mint-dark);
+      text-shadow: none;
+    }
+    .hero-sub {
+      margin: 0 0 14px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--ink-2);
+    }
+
+    /* 3-Step Quest Cards */
+    .steps-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      text-align: center;
+    }
+    .step-tile {
+      padding: 9px 6px;
+      border-radius: 5px;
+      background: #FFFDF7;
+      box-shadow: 0 0 0 2px #D5E0F2, 0 3px 0 #C5D4EC;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .step-kicker {
+      font-size: 12px;
+      line-height: 1;
+      color: var(--blue);
+      background: var(--blue-soft);
+      padding: 3px 6px;
+      border-radius: 3px;
+    }
+    .step-text {
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--ink);
+    }
+
+    /* Section Cards */
+    .section-card {
+      padding: 16px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .section-title-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .step-badge {
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 14px;
+      line-height: 1;
+      display: grid;
+      place-items: center;
+      box-shadow: inset 0 2px 0 rgba(255, 255, 255, .28), 0 2px 0 var(--blue-dark);
+    }
+    .section-title {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.3;
+      color: var(--ink);
+    }
+    .section-hint {
+      font-size: 12px;
+      color: var(--ink-3);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Preset Tabs */
+    .preset-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .preset-btn {
+      border: 0;
+      border-radius: 5px;
+      padding: 7px 12px;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      background: #F4F7FD;
+      color: var(--ink-2);
+      box-shadow: 0 0 0 2px #D5E0F2, 0 3px 0 #C5D4EC;
+      transition: transform .12s ease, background .14s ease, color .14s ease, box-shadow .14s ease;
+    }
+    .preset-btn:hover {
+      background: var(--blue-soft);
+      color: var(--blue-dark);
+      transform: translateY(-1px);
+    }
+    .preset-btn.active {
+      background: var(--blue);
+      color: #fff;
+      box-shadow: inset 0 2px 0 rgba(255, 255, 255, .25), 0 0 0 2px var(--blue), 0 3px 0 var(--blue-dark);
+    }
+    .preset-btn:active {
+      transform: translateY(2px);
+    }
+
+    /* Caption Textarea */
+    .caption-box {
+      width: 100%;
+      min-height: 138px;
+      padding: 12px;
+      border-radius: 5px;
+      border: 2px solid #CBD6E8;
+      background: #FAF6E8;
+      color: var(--ink);
+      font-size: 16px; /* >=16px prevents iOS Safari auto-zoom */
+      line-height: 1.6;
+      resize: vertical;
+      outline: none;
+      box-shadow: inset 2px 2px 0 rgba(29, 32, 59, .05);
+      transition: border-color .14s ease, background .14s ease, box-shadow .14s ease;
+    }
+    .caption-box:focus {
+      border-color: var(--blue);
+      background: #FFFFFF;
+      box-shadow: inset 2px 2px 0 rgba(37, 120, 255, .08), 0 0 0 3px rgba(37, 120, 255, .14);
+    }
+
+    /* Caption Action Bar */
+    .caption-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .tag-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 0;
+      border-radius: 4px;
+      padding: 8px 10px;
+      background: var(--gold-soft);
+      color: #6B4400;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      box-shadow: 0 0 0 2px #F2D379, 0 3px 0 #E4BC4C;
+      transition: transform .12s ease, background .14s ease;
+    }
+    .tag-chip:hover {
+      background: #FFEBA8;
+      transform: translateY(-1px);
+    }
+    .tag-chip:active {
+      transform: translateY(2px);
+      box-shadow: 0 0 0 2px #F2D379, 0 1px 0 #E4BC4C;
+    }
+
+    /* Platform Share List */
+    .platform-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .platform-btn {
+      width: 100%;
+      border: 0;
+      border-radius: 6px;
+      padding: 12px;
+      background: #FFFFFF;
+      color: var(--ink);
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 0 0 2px #D5E0F2, 0 4px 0 #C5D4EC;
+      transition: transform .12s ease, box-shadow .12s ease, background .14s ease;
+    }
+    .platform-btn:hover {
+      background: #F6FAFF;
+      transform: translateY(-2px);
+      box-shadow: 0 0 0 2px #9CC4FF, 0 6px 0 #8DB7FA;
+    }
+    .platform-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 0 0 2px #9CC4FF, 0 2px 0 #8DB7FA;
+    }
+    .platform-btn.featured {
+      background: linear-gradient(135deg, #F0F7FF 0%, #FFFDF7 100%);
+      box-shadow: 0 0 0 2px var(--blue), 4px 4px 0 var(--blue-dark);
+    }
+    .platform-btn.featured:hover {
+      background: linear-gradient(135deg, #E6F1FF 0%, #FFFFFF 100%);
+      transform: translateY(-2px);
+      box-shadow: 0 0 0 2px var(--blue), 4px 6px 0 var(--blue-dark);
+    }
+    .platform-btn.featured:active {
+      transform: translateY(2px);
+      box-shadow: 0 0 0 2px var(--blue), 2px 2px 0 var(--blue-dark);
+    }
+    .platform-icon {
+      flex: 0 0 40px;
+      width: 40px;
+      height: 40px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      box-shadow: inset 0 2px 0 rgba(255, 255, 255, .28), 0 3px 0 rgba(29, 32, 59, .24);
+    }
+    .platform-icon.juejin { background: var(--blue); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .3), 0 3px 0 var(--blue-dark); }
+    .platform-icon.xhs { background: #FF2442; box-shadow: inset 0 2px 0 rgba(255, 255, 255, .28), 0 3px 0 #B8142C; }
+    .platform-icon.weibo { background: #FA2F2F; box-shadow: inset 0 2px 0 rgba(255, 255, 255, .28), 0 3px 0 #B51C1C; }
+    .platform-icon.x { background: #1D203B; box-shadow: inset 0 2px 0 rgba(255, 255, 255, .18), 0 3px 0 #0B0E1E; }
+    .platform-icon svg {
+      width: 22px;
+      height: 22px;
+    }
+    .platform-icon.xhs svg {
+      width: 28px;
+      height: 28px;
+    }
+    .platform-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .platform-name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .platform-name {
+      font-size: 15px;
+      line-height: 1.25;
+      color: var(--ink);
+    }
+    .featured-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: var(--mint-soft);
+      color: var(--mint-dark);
+      font-size: 11px;
+      line-height: 1.1;
+      box-shadow: 0 0 0 1.5px #8CE0BE;
+    }
+    .platform-desc {
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--ink-2);
+    }
+    .platform-cta {
+      flex: 0 0 auto;
+      padding: 7px 11px;
+      border-radius: 4px;
+      font-size: 12px;
+      line-height: 1;
+      white-space: nowrap;
+      background: #F2F5FB;
+      color: var(--ink-2);
+      box-shadow: 0 0 0 1.5px #D5E0F2, 0 2px 0 #C5D4EC;
+    }
+    .platform-btn.featured .platform-cta {
+      background: var(--blue);
+      color: #fff;
+      box-shadow: inset 0 2px 0 rgba(255, 255, 255, .28), 0 3px 0 var(--blue-dark);
+    }
+
+    /* Bottom Quest Bonus Card (Night Pixel Sky) */
+    .quest-card {
+      position: relative;
+      overflow: hidden;
+      padding: 16px 15px;
+      border-radius: 6px;
+      background: #1E2A4A;
+      color: #F4F7FF;
+      box-shadow: 0 0 0 2px #364B80, 4px 4px 0 #141D36;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .px-star {
+      position: absolute;
+      width: 4px;
+      height: 4px;
+      background: #FFE680;
+      pointer-events: none;
+      animation: pxTwinkle 1.8s steps(2, end) infinite;
+    }
+    @keyframes pxTwinkle {
+      0%, 100% { opacity: .25; }
+      50% { opacity: 1; }
+    }
+    .quest-top {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .coin-badge {
+      flex: 0 0 56px;
+      height: 56px;
+      border-radius: 6px;
+      background: rgba(245, 188, 56, .18);
+      box-shadow: 0 0 0 2px var(--gold), 0 3px 0 var(--gold-dark);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+    }
+    .coin-badge svg {
+      width: 22px;
+      height: 22px;
+      color: #FFE58F;
+    }
+    .coin-badge span {
+      font-size: 11px;
+      line-height: 1;
+      color: #FFE58F;
+    }
+    .quest-copy {
+      flex: 1;
+      min-width: 0;
+    }
+    .quest-copy h3 {
+      margin: 0 0 4px;
+      font-size: 15px;
+      line-height: 1.3;
+      color: #FFFFFF;
+    }
+    .quest-copy p {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #B7C7E8;
+    }
+    .quest-links {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .quest-links .px-btn {
+      flex: 1 1 130px;
+      padding: 9px 12px;
+      font-size: 13px;
+    }
+    .quest-links .px-btn.ghost {
+      background: #2A3A64;
+      color: #EAF2FF;
+      box-shadow: 0 0 0 2px #4A639E, 0 4px 0 #141D36;
+    }
+    .quest-links .px-btn.ghost:hover {
+      background: #35497C;
+    }
+
+    /* Retro Pixel Grass Strip + Footer */
+    .footer-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding-top: 2px;
+    }
+    .px-floor {
+      width: 100%;
+      height: 8px;
+      border-radius: 3px;
+      background: repeating-linear-gradient(90deg, #52C28E 0 16px, #3EAD79 16px 32px);
+      box-shadow: 0 3px 0 #2D8A5F;
+    }
+    .footer-note {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+      text-align: center;
+      color: var(--ink-3);
+    }
+
+    /* Pixel Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(24px + env(safe-area-inset-bottom));
+      z-index: 90;
+      max-width: calc(100vw - 32px);
+      padding: 9px 16px;
+      border-radius: 6px;
+      background: #1D203B;
+      color: #FFFFFF;
+      font-size: 13px;
+      line-height: 1.35;
+      text-align: center;
+      box-shadow: 0 0 0 2px #364B80, 0 4px 0 #0F1328;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, 16px);
+      transition: opacity .2s ease, transform .22s var(--step-ease);
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* Bottom-Sheet Guide Modal (Xiaohongshu) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 95;
+      background: rgba(20, 29, 54, .58);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-sheet {
+      width: 100%;
+      max-width: 460px;
+      padding: 18px 16px 16px;
+      border-radius: 8px;
+      background: var(--card);
+      box-shadow: 0 0 0 2px var(--ink), 0 6px 0 #141D36;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      animation: slideUp .22s var(--step-ease);
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(24px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .modal-title {
+      margin: 0;
+      font-size: 16px;
+      color: var(--ink);
+    }
+    .modal-close {
+      width: 30px;
+      height: 30px;
+      border: 0;
+      border-radius: 4px;
+      background: #F2F5FB;
+      color: var(--ink-2);
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      box-shadow: 0 0 0 2px #D5E0F2, 0 2px 0 #C5D4EC;
+    }
+    .modal-preview {
+      padding: 10px 12px;
+      border-radius: 5px;
+      background: var(--screen);
+      border: 2px dashed #CBD6E8;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--ink);
+      word-break: break-word;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .modal-steps {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--ink-2);
+    }
+    .modal-steps li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .modal-step-num {
+      flex: 0 0 20px;
+      height: 20px;
+      border-radius: 4px;
+      background: var(--gold-soft);
+      color: #6B4400;
+      font-size: 12px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 0 1.5px #F2D379;
+      margin-top: 1px;
+    }
+    .modal-actions {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr;
+      gap: 10px;
+      margin-top: 2px;
+    }
+
+    @media (max-width: 360px) {
+      .app-shell {
+        padding-inline: 12px;
+      }
+      .section-card {
+        padding: 14px 12px;
+      }
+      .platform-icon {
+        flex-basis: 36px;
+        width: 36px;
+        height: 36px;
+      }
+      .platform-name {
+        font-size: 14px;
+      }
+      .platform-cta {
+        padding: 6px 9px;
+        font-size: 11px;
+      }
+      .event-badge {
+        font-size: 12px;
+        padding: 0 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Inline Pixel SVG Sprites (from local PixelAnnual design system) -->
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+    <defs>
+      <symbol id="ico-juejin" viewBox="0 0 24 24">
+        <rect width="24" height="24" rx="4" fill="#2578FF" />
+        <path
+          fill="#fff"
+          transform="translate(2.4 2.4) scale(.8)"
+          d="m12 14.316 7.454-5.88-2.022-1.625L12 11.1l-.004.003-5.432-4.288-2.02 1.624 7.452 5.88Zm0-7.247 2.89-2.298L12 2.453l-.004-.005-2.884 2.318 2.884 2.3Zm0 11.266-.005.002-9.975-7.87L0 12.088l.194.156 11.803 9.308 7.463-5.885L24 12.085l-2.023-1.624Z"
+        />
+      </symbol>
+      <symbol id="pet-yoyo" viewBox="0 0 16 16" shape-rendering="crispEdges">
+        <rect x="6" y="1" width="4" height="1" fill="#4B95FF"/><rect x="5" y="2" width="6" height="1" fill="#4B95FF"/>
+        <rect x="4" y="3" width="8" height="2" fill="#2578FF"/><rect x="3" y="5" width="10" height="6" fill="#2578FF"/>
+        <rect x="2" y="8" width="12" height="3" fill="#2578FF"/><rect x="3" y="11" width="11" height="2" fill="#1852B8"/>
+        <rect x="5" y="4" width="2" height="1" fill="#103678"/><rect x="9" y="4" width="2" height="1" fill="#103678"/><rect x="7" y="5" width="2" height="1" fill="#103678"/>
+        <rect x="7" y="7" width="2" height="4" fill="#FFD94D"/><rect x="6" y="8" width="4" height="2" fill="#FFD94D"/><rect x="7" y="8" width="2" height="2" fill="#FFF3B8"/>
+        <rect x="5" y="13" width="2" height="2" fill="#FFD3C2"/><rect x="9" y="13" width="2" height="2" fill="#FFD3C2"/>
+        <rect x="4" y="14" width="3" height="1" fill="#1852B8"/><rect x="9" y="14" width="3" height="1" fill="#1852B8"/>
+      </symbol>
+      <symbol id="pet-hawking" viewBox="0 0 16 16" shape-rendering="crispEdges">
+        <rect x="1" y="7" width="3" height="2" fill="#E4A712"/><rect x="12" y="6" width="3" height="2" fill="#E4A712"/>
+        <rect x="6" y="1" width="4" height="1" fill="#FFA473"/><rect x="4" y="2" width="8" height="2" fill="#FF7A45"/>
+        <rect x="3" y="4" width="10" height="7" fill="#FF7A45"/><rect x="4" y="11" width="8" height="1" fill="#D95823"/>
+        <rect x="5" y="5" width="2" height="2" fill="#FFE67A"/><rect x="9" y="5" width="2" height="2" fill="#FFE67A"/>
+        <rect x="6" y="6" width="1" height="1" fill="#6E2E06"/><rect x="10" y="6" width="1" height="1" fill="#6E2E06"/>
+        <rect x="2" y="9" width="12" height="2" fill="#FFD94D"/><rect x="4" y="8" width="8" height="1" fill="#FFF1A8"/>
+        <rect x="4" y="12" width="2" height="3" fill="#D95823"/><rect x="7" y="12" width="2" height="3" fill="#FF7A45"/><rect x="10" y="12" width="2" height="3" fill="#D95823"/>
+      </symbol>
+      <symbol id="pet-click" viewBox="0 0 16 16" shape-rendering="crispEdges">
+        <rect x="6" y="1" width="3" height="3" fill="#FFFFFF"/><rect x="10" y="1" width="3" height="3" fill="#FFFFFF"/>
+        <rect x="7" y="2" width="1" height="1" fill="#175C42"/><rect x="11" y="2" width="1" height="1" fill="#175C42"/>
+        <rect x="3" y="4" width="10" height="2" fill="#5CE0AE"/><rect x="4" y="6" width="8" height="2" fill="#27BA84"/>
+        <rect x="5" y="8" width="6" height="2" fill="#27BA84"/><rect x="3" y="10" width="7" height="2" fill="#1C986B"/>
+        <rect x="7" y="12" width="3" height="2" fill="#1C986B"/>
+        <rect x="8" y="6" width="3" height="2" fill="#FF92A8"/><rect x="9" y="6" width="1" height="1" fill="#8C2640"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div class="fx-layer" id="fxLayer" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- WeChat In-App Warning -->
+    <div class="wx-banner" id="wxBanner" role="status">
+      <span class="wx-banner-icon" aria-hidden="true">!</span>
+      <div>当前在微信内打开，若外跳受限请点击右上角 <strong>···</strong> 选择「在默认浏览器中打开」，文案复制功能不受影响。</div>
+    </div>
+
+    <!-- Top HUD Brand Bar -->
+    <header class="brand-bar">
+      <a class="hud-brand" href="https://juejin.cn/aiusage/" target="_blank" rel="noopener">
+        <svg aria-hidden="true"><use href="#ico-juejin" /></svg>
+        <span>稀土掘金</span>
+      </a>
+      <div class="brand-right">
+        <span class="event-badge">
+          <span class="event-dot" aria-hidden="true"></span>
+          <span>AI 用量榜 2026</span>
+        </span>
+        <button
+          class="icon-btn"
+          id="soundToggleBtn"
+          type="button"
+          aria-pressed="false"
+          aria-label="开启 8-bit 音效"
+          title="开启 8-bit 音效"
+        >
+          <svg aria-hidden="true" class="mute" viewBox="0 0 24 24">
+            <path d="M13 22h-2v-2H9v-2h2V6H9V4h2V2h2v20Zm-4-4H7v-2h2v2Zm-2-8H5v4h2v2H3V8h4v2Zm10.001 5.224h-2v-2H17v-2h-1.999v-2h2v2H19v2h-1.999v2Zm3.999 0h-2v-2h2v2Zm0-4h-2v-2h2v2ZM9 8H7V6h2v2Z" />
+          </svg>
+          <svg aria-hidden="true" class="playing" viewBox="0 0 24 24">
+            <path d="M13 22h-2v-2H9v-2h2V6H9V4h2V2h2v20Zm-4-4H7v-2h2v2Zm10 0h-4v-2h4v2ZM7 10H5v4h2v2H3V8h4v2Zm14 6h-2V8h2v8Zm-4-2h-2v-4h2v4ZM9 8H7V6h2v2Zm10 0h-4V6h4v2Z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Hero Quest Banner -->
+    <section class="hero-card px-card blue">
+      <div class="pixel-deco top-right" aria-hidden="true">
+        <span style="background:#2578FF"></span>
+        <span style="background:#95BCFF"></span>
+        <span style="background:#95BCFF"></span>
+        <span style="background:#F5BC38"></span>
+      </div>
+      <div class="pixel-deco bottom-left" aria-hidden="true">
+        <span style="background:#27BA84"></span>
+        <span style="background:#A4E8CF"></span>
+        <span style="background:#2578FF"></span>
+        <span style="background:#27BA84"></span>
+      </div>
+
+      <div class="pet-row">
+        <button class="px-pet" type="button" data-say="+1 UP 💙" aria-label="像素小宠 Yoyo">
+          <svg width="44" height="44"><use href="#pet-yoyo" /></svg>
+        </button>
+        <button class="px-pet" type="button" style="animation-delay:.3s" data-say="算力起飞 🚀" aria-label="像素小宠 Hawking">
+          <svg width="52" height="52"><use href="#pet-hawking" /></svg>
+        </button>
+        <button class="px-pet" type="button" style="animation-delay:.6s" data-say="冲榜连击 ⚡" aria-label="像素小宠 Click">
+          <svg width="44" height="44"><use href="#pet-click" /></svg>
+        </button>
+      </div>
+
+      <h1 class="hero-title">
+        <span class="angle">&lt;</span>分享年度总结，赚掘金币<span class="angle">&gt;</span>
+      </h1>
+      <p class="hero-sub">稀土掘金 AI 用量排行榜 · 2026 年度总结分享活动</p>
+
+      <div class="steps-row">
+        <div class="step-tile">
+          <span class="step-kicker">STEP 1</span>
+          <span class="step-text">选一句分享文案<br>自带活动链接</span>
+        </div>
+        <div class="step-tile">
+          <span class="step-kicker">STEP 2</span>
+          <span class="step-text">带话题分享至<br>沸点或社交平台</span>
+        </div>
+        <div class="step-tile">
+          <span class="step-kicker">STEP 3</span>
+          <span class="step-text">出示分享页面<br>领取掘金币奖励</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 1: Caption Picker & Editor -->
+    <section class="section-card px-card">
+      <div class="section-head">
+        <div class="section-title-group">
+          <span class="step-badge">1</span>
+          <h2 class="section-title">选一句分享文案（含活动链接，可修改）</h2>
+        </div>
+      </div>
+
+      <div class="preset-tabs" id="presetTabs" role="tablist" aria-label="文案风格">
+        <button class="preset-btn active" type="button" role="tab" aria-selected="true" data-preset="summary">2026年度总结</button>
+        <button class="preset-btn" type="button" role="tab" aria-selected="false" data-preset="rank">硬核冲榜</button>
+        <button class="preset-btn" type="button" role="tab" aria-selected="false" data-preset="en">Global / X</button>
+      </div>
+
+      <textarea
+        id="captionInput"
+        class="caption-box"
+        aria-label="分享文案编辑框"
+        spellcheck="false"
+      ></textarea>
+
+      <div class="caption-actions">
+        <button class="tag-chip" id="copyTagOnlyBtn" type="button" title="点击仅复制话题关键词">
+          #AI用量排行榜#
+        </button>
+        <button class="px-btn" id="copyAllBtn" type="button">
+          <svg width="15" height="15" viewBox="0 0 16 16" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">
+            <path d="M5 2h9v9h-2V4H5V2zM2 5h9v9H2V5zm2 2v5h5V7H4z" />
+          </svg>
+          <span>一键复制文案</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Section 2: Platform Share List -->
+    <section class="section-card px-card">
+      <div class="section-head">
+        <div class="section-title-group">
+          <span class="step-badge">2</span>
+          <h2 class="section-title">选平台带话题发布</h2>
+        </div>
+        <span class="section-hint">点击自动复制文案</span>
+      </div>
+
+      <div class="platform-list">
+        <!-- 1. Juejin Pin (Featured) -->
+        <button class="platform-btn featured" type="button" data-platform="juejin">
+          <span class="platform-icon juejin" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="m12 14.316 7.454-5.88-2.022-1.625L12 11.1l-.004.003-5.432-4.288-2.02 1.624 7.452 5.88Zm0-7.247 2.89-2.298L12 2.453l-.004-.005-2.884 2.318 2.884 2.3Zm0 11.266-.005.002-9.975-7.87L0 12.088l.194.156 11.803 9.308 7.463-5.885L24 12.085l-2.023-1.624Z" />
+            </svg>
+          </span>
+          <span class="platform-meta">
+            <span class="platform-name-row">
+              <span class="platform-name">稀土掘金 · 沸点</span>
+              <span class="featured-tag">主推</span>
+            </span>
+            <span class="platform-desc">直达 #AI用量排行榜# 话题页，粘贴链接文案</span>
+          </span>
+          <span class="platform-cta">去发沸点</span>
+        </button>
+
+        <!-- 2. Xiaohongshu -->
+        <button class="platform-btn" type="button" data-platform="xhs">
+          <span class="platform-icon xhs" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M22.405 9.879c0.002 0.016 0.01 0.02 0.07 0.019h0.725a0.797 0.797 0 0 0 0.78 -0.972 0.794 0.794 0 0 0 -0.884 -0.618 0.795 0.795 0 0 0 -0.692 0.794c0 0.101 -0.002 0.666 0.001 0.777zm-11.509 4.808c-0.203 0.001 -1.353 0.004 -1.685 0.003a2.528 2.528 0 0 1 -0.766 -0.126 0.025 0.025 0 0 0 -0.03 0.014L7.7 16.127a0.025 0.025 0 0 0 0.01 0.032c0.111 0.06 0.336 0.124 0.495 0.124 0.66 0.01 1.32 0.002 1.981 0 0.01 0 0.02 -0.006 0.023 -0.015l0.712 -1.545a0.025 0.025 0 0 0 -0.024 -0.036zM0.477 9.91c-0.071 0 -0.076 0.002 -0.076 0.01a0.834 0.834 0 0 0 -0.01 0.08c-0.027 0.397 -0.038 0.495 -0.234 3.06 -0.012 0.24 -0.034 0.389 -0.135 0.607 -0.026 0.057 -0.033 0.042 0.003 0.112 0.046 0.092 0.681 1.523 0.787 1.74 0.008 0.015 0.011 0.02 0.017 0.02 0.008 0 0.033 -0.026 0.047 -0.044 0.147 -0.187 0.268 -0.391 0.371 -0.606 0.306 -0.635 0.44 -1.325 0.486 -1.706 0.014 -0.11 0.021 -0.22 0.03 -0.33l0.204 -2.616 0.022 -0.293c0.003 -0.029 0 -0.033 -0.03 -0.034zm7.203 3.757a1.427 1.427 0 0 1 -0.135 -0.607c-0.004 -0.084 -0.031 -0.39 -0.235 -3.06a0.443 0.443 0 0 0 -0.01 -0.082c-0.004 -0.011 -0.052 -0.008 -0.076 -0.008h-1.48c-0.03 0.001 -0.034 0.005 -0.03 0.034l0.021 0.293c0.076 0.982 0.153 1.964 0.233 2.946 0.05 0.4 0.186 1.085 0.487 1.706 0.103 0.215 0.223 0.419 0.37 0.606 0.015 0.018 0.037 0.051 0.048 0.049 0.02 -0.003 0.742 -1.642 0.804 -1.765 0.036 -0.07 0.03 -0.055 0.003 -0.112zm3.861 -0.913h-0.872a0.126 0.126 0 0 1 -0.116 -0.178l1.178 -2.625a0.025 0.025 0 0 0 -0.023 -0.035l-1.318 -0.003a0.148 0.148 0 0 1 -0.135 -0.21l0.876 -1.954a0.025 0.025 0 0 0 -0.023 -0.035h-1.56c-0.01 0 -0.02 0.006 -0.024 0.015l-0.926 2.068c-0.085 0.169 -0.314 0.634 -0.399 0.938a0.534 0.534 0 0 0 -0.02 0.191 0.46 0.46 0 0 0 0.23 0.378 0.981 0.981 0 0 0 0.46 0.119h0.59c0.041 0 -0.688 1.482 -0.834 1.972a0.53 0.53 0 0 0 -0.023 0.172 0.465 0.465 0 0 0 0.23 0.398c0.15 0.092 0.342 0.12 0.475 0.12l1.66 -0.001c0.01 0 0.02 -0.006 0.023 -0.015l0.575 -1.28a0.025 0.025 0 0 0 -0.024 -0.035zm-6.93 -4.937H3.1a0.032 0.032 0 0 0 -0.034 0.033c0 1.048 -0.01 2.795 -0.01 6.829 0 0.288 -0.269 0.262 -0.28 0.262h-0.74c-0.04 0.001 -0.044 0.004 -0.04 0.047 0.001 0.037 0.465 1.064 0.555 1.263 0.01 0.02 0.03 0.033 0.051 0.033 0.157 0.003 0.767 0.009 0.938 -0.014 0.153 -0.02 0.3 -0.06 0.438 -0.132 0.3 -0.156 0.49 -0.419 0.595 -0.765 0.052 -0.172 0.075 -0.353 0.075 -0.533 0.002 -2.33 0 -4.66 -0.007 -6.991a0.032 0.032 0 0 0 -0.032 -0.032zm11.784 6.896c0 -0.014 -0.01 -0.021 -0.024 -0.022h-1.465c-0.048 -0.001 -0.049 -0.002 -0.05 -0.049v-4.66c0 -0.072 -0.005 -0.07 0.07 -0.07h0.863c0.08 0 0.075 0.004 0.075 -0.074V8.393c0 -0.082 0.006 -0.076 -0.08 -0.076h-3.5c-0.064 0 -0.075 -0.006 -0.075 0.073v1.445c0 0.083 -0.006 0.077 0.08 0.077h0.854c0.075 0 0.07 -0.004 0.07 0.07v4.624c0 0.095 0.008 0.084 -0.085 0.084 -0.37 0 -1.11 -0.002 -1.304 0 -0.048 0.001 -0.06 0.03 -0.06 0.03l-0.697 1.519s-0.014 0.025 -0.008 0.036c0.006 0.01 0.013 0.008 0.058 0.008 1.748 0.003 3.495 0.002 5.243 0.002 0.03 -0.001 0.034 -0.006 0.035 -0.033v-1.539zm4.177 -3.43c0 0.013 -0.007 0.023 -0.02 0.024 -0.346 0.006 -0.692 0.004 -1.037 0.004 -0.014 -0.002 -0.022 -0.01 -0.022 -0.024 -0.005 -0.434 -0.007 -0.869 -0.01 -1.303 0 -0.072 -0.006 -0.071 0.07 -0.07l0.733 -0.003c0.041 0 0.081 0.002 0.12 0.015 0.093 0.025 0.16 0.107 0.165 0.204 0.006 0.431 0.002 1.153 0.001 1.153zm2.67 0.244a1.953 1.953 0 0 0 -0.883 -0.222h-0.18c-0.04 -0.001 -0.04 -0.003 -0.042 -0.04V10.21c0 -0.132 -0.007 -0.263 -0.025 -0.394a1.823 1.823 0 0 0 -0.153 -0.53 1.533 1.533 0 0 0 -0.677 -0.71 2.167 2.167 0 0 0 -1 -0.258c-0.153 -0.003 -0.567 0 -0.72 0 -0.07 0 -0.068 0.004 -0.068 -0.065V7.76c0 -0.031 -0.01 -0.041 -0.046 -0.039H17.93s-0.016 0 -0.023 0.007c-0.006 0.006 -0.008 0.012 -0.008 0.023v0.546c-0.008 0.036 -0.057 0.015 -0.082 0.022h-0.95c-0.022 0.002 -0.028 0.008 -0.03 0.032v1.481c0 0.09 -0.004 0.082 0.082 0.082h0.913c0.082 0 0.072 0.128 0.072 0.128v1.148s0.003 0.117 -0.06 0.117h-1.482c-0.068 0 -0.06 0.082 -0.06 0.082v1.445s-0.01 0.068 0.064 0.068h1.457c0.082 0 0.076 -0.006 0.076 0.079v3.225c0 0.088 -0.007 0.081 0.082 0.081h1.43c0.09 0 0.082 0.007 0.082 -0.08v-3.27c0 -0.029 0.006 -0.035 0.033 -0.035l2.323 -0.003c0.098 0 0.191 0.02 0.28 0.061a0.46 0.46 0 0 1 0.274 0.407c0.008 0.395 0.003 0.79 0.003 1.185 0 0.259 -0.107 0.367 -0.33 0.367h-1.218c-0.023 0.002 -0.029 0.008 -0.028 0.033 0.184 0.437 0.374 0.871 0.57 1.303a0.045 0.045 0 0 0 0.04 0.026c0.17 0.005 0.34 0.002 0.51 0.003 0.15 -0.002 0.517 0.004 0.666 -0.01a2.03 2.03 0 0 0 0.408 -0.075c0.59 -0.18 0.975 -0.698 0.976 -1.313v-1.981c0 -0.128 -0.01 -0.254 -0.034 -0.38 0 0.078 -0.029 -0.641 -0.724 -0.998z" />
+            </svg>
+          </span>
+          <span class="platform-meta">
+            <span class="platform-name-row">
+              <span class="platform-name">小红书</span>
+            </span>
+            <span class="platform-desc">复制带链接文案与标签，去小红书发笔记</span>
+          </span>
+          <span class="platform-cta">去发笔记</span>
+        </button>
+
+        <!-- 3. Weibo -->
+        <button class="platform-btn" type="button" data-platform="weibo">
+          <span class="platform-icon weibo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M10.1 18.8c-4.3.4-8-1.5-8.3-4.3-.3-2.8 3-5.4 7.3-5.8 4.3-.4 8 1.5 8.3 4.3.3 2.8-3 5.4-7.3 5.8zm9.2-8.2c-.4-.1-.7-.2-.5-.7.4-1.1.5-2.1 0-2.8-.9-1.2-3.2-1.1-5.8-.1 0 0-.8.4-.6-.3.4-1.3.3-2.4-.3-3-1.3-1.3-4.9.1-8 3.2C1.7 9.3.5 11.8.5 14c0 4.2 5.3 6.7 10.6 6.7 6.9 0 11.4-4 11.4-7.1 0-1.9-1.6-2.9-3.2-3zM18.6 5.2a3.3 3.3 0 0 1 2.7 3.7.7.7 0 0 0 1.4.2 4.7 4.7 0 0 0-3.8-5.3.7.7 0 0 0-.3 1.4zm-1.1 2.3a1.7 1.7 0 0 1 1.4 1.9.7.7 0 0 0 1.4.2 3.1 3.1 0 0 0-2.5-3.5.7.7 0 0 0-.3 1.4zM9.4 12.2c-1.9.5-3.1 2-2.7 3.4.4 1.4 2.2 2.1 4.1 1.6 1.9-.5 3.1-2 2.7-3.4-.4-1.4-2.2-2.1-4.1-1.6zm-.8 3.2c-.4.3-.9.2-1.1-.1-.2-.3 0-.8.4-1.1.4-.3.9-.2 1.1.1.2.3 0 .8-.4 1.1z" />
+            </svg>
+          </span>
+          <span class="platform-meta">
+            <span class="platform-name-row">
+              <span class="platform-name">微博</span>
+            </span>
+            <span class="platform-desc">预填 #AI用量排行榜# 与链接，直达微博</span>
+          </span>
+          <span class="platform-cta">去发微博</span>
+        </button>
+
+        <!-- 4. X (Twitter) -->
+        <button class="platform-btn" type="button" data-platform="x">
+          <span class="platform-icon x" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+            </svg>
+          </span>
+          <span class="platform-meta">
+            <span class="platform-name-row">
+              <span class="platform-name">X (Twitter)</span>
+            </span>
+            <span class="platform-desc">一键带链接与 #AI用量排行榜# 唤起 X 发帖</span>
+          </span>
+          <span class="platform-cta">去发 X</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Bottom Quest Card -->
+    <section class="quest-card">
+      <span class="px-star" style="left:8px;top:8px"></span>
+      <span class="px-star" style="right:8px;top:8px;animation-delay:.4s"></span>
+      <span class="px-star" style="right:10px;bottom:52px;animation-delay:.9s"></span>
+      <span class="px-star" style="left:8px;bottom:54px;animation-delay:1.2s"></span>
+
+      <div class="quest-top">
+        <div class="coin-badge" aria-hidden="true">
+          <svg viewBox="0 0 16 16" shape-rendering="crispEdges" fill="currentColor">
+            <path d="M5 2h6v1h2v2h1v6h-1v2h-2v1H5v-1H3v-2H2V5h1V3h2V2zm2 3v1H6v2h3v1H6v2h1v1h2v-1h1V9H7V8h3V6H9V5H7z" />
+          </svg>
+          <span>掘金币</span>
+        </div>
+        <div class="quest-copy">
+          <h3>发布完成？凭分享页面领取掘金币</h3>
+          <p>带上 #AI用量排行榜# 与活动链接分享即可领掘金币！手边没电脑也能先分享，回电脑端再生成专属报告。</p>
+        </div>
+      </div>
+
+      <div class="quest-links">
+        <a class="px-btn gold" href="https://juejin.cn/aiusage/2026" target="_blank" rel="noopener">
+          2026年度总结 ▶
+        </a>
+        <a class="px-btn ghost" href="https://juejin.cn/aiusage/rank" target="_blank" rel="noopener">
+          查看 AI 用量榜
+        </a>
+      </div>
+    </section>
+
+    <!-- Pixel Grass Floor & Footer -->
+    <footer class="footer-area">
+      <div class="px-floor" aria-hidden="true"></div>
+      <p class="footer-note">* 没带电脑也能先分享链接领掘金币 · 戳上方小宠可触发彩蛋</p>
+    </footer>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Xiaohongshu Bottom-Sheet Guide Modal -->
+  <div class="modal-backdrop" id="xhsModal" role="dialog" aria-modal="true" aria-labelledby="xhsModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h3 class="modal-title" id="xhsModalTitle">小红书文案与话题已复制 ✅</h3>
+        <button class="modal-close" id="xhsCloseBtn" type="button" aria-label="关闭弹窗">×</button>
+      </div>
+      <div class="modal-preview" id="xhsPreview"></div>
+      <ol class="modal-steps">
+        <li>
+          <span class="modal-step-num">1</span>
+          <span>点击下方按钮打开小红书「#AI用量排行榜#」话题搜索页，或直接打开小红书 App 点击底部「+」发布笔记。</span>
+        </li>
+        <li>
+          <span class="modal-step-num">2</span>
+          <span>选配现场打卡图或 2026 年度总结预览图，在正文框长按「粘贴」刚才复制好的带链接文案。</span>
+        </li>
+        <li>
+          <span class="modal-step-num">3</span>
+          <span>确认正文中包含 <strong>#AI用量排行榜#</strong> 话题与 <strong>juejin.cn/aiusage/2026</strong> 链接，发布后即可领掘金币！</span>
+        </li>
+      </ol>
+      <div class="modal-actions">
+        <button class="px-btn soft" id="xhsRecopyBtn" type="button">重新复制</button>
+        <a class="px-btn" id="xhsGoBtn" href="https://www.xiaohongshu.com/search_result?keyword=%23AI%E7%94%A8%E9%87%8F%E6%8E%92%E8%A1%8C%E6%A6%9C%23&source=web_search_result_notes" target="_blank" rel="noopener">
+          打开小红书
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var TOPIC_TAG = '#AI用量排行榜#';
+      var SHARE_URL = 'https://juejin.cn/aiusage/2026';
+      var X_HASHTAG = 'AIUsageRank';
+      var JUEJIN_TOPIC_URL = 'https://juejin.cn/pin/topic/7678541257991274523';
+      var XHS_URL = 'https://www.xiaohongshu.com/search_result?keyword=' + encodeURIComponent(TOPIC_TAG) + '&source=web_search_result_notes';
+
+      var PRESETS = {
+        summary: {
+          tag: TOPIC_TAG,
+          text: '稀土掘金 2026 AI 编程年度总结上线啦 👾 统计全年 Token 消耗、主力 Agent 和模型图鉴，像素风太好玩了！快来测测 👉 ' + SHARE_URL + ' ' + TOPIC_TAG
+        },
+        rank: {
+          tag: TOPIC_TAG,
+          text: '今年写代码到底烧了多少 AI Token？稀土掘金 2026 年度总结一键生成算力账单 ⚡️ 快来一起冲榜 👉 ' + SHARE_URL + ' ' + TOPIC_TAG
+        },
+        en: {
+          tag: TOPIC_TAG,
+          text: 'Check out Juejin\'s 2026 AI Coding Year in Review 👾 Retro 8-bit stats for your yearly tokens & top agents 👉 ' + SHARE_URL + ' #AIUsageRank ' + TOPIC_TAG
+        }
+      };
+
+      var PX_COLS = ['#2578FF', '#F5BC38', '#27BA84', '#E8563A', '#7B68EE'];
+
+      var fxLayer = document.getElementById('fxLayer');
+      var wxBanner = document.getElementById('wxBanner');
+      var soundToggleBtn = document.getElementById('soundToggleBtn');
+      var presetTabs = document.getElementById('presetTabs');
+      var captionInput = document.getElementById('captionInput');
+      var copyTagOnlyBtn = document.getElementById('copyTagOnlyBtn');
+      var copyAllBtn = document.getElementById('copyAllBtn');
+      var toastEl = document.getElementById('toast');
+      var xhsModal = document.getElementById('xhsModal');
+      var xhsPreview = document.getElementById('xhsPreview');
+      var xhsCloseBtn = document.getElementById('xhsCloseBtn');
+      var xhsRecopyBtn = document.getElementById('xhsRecopyBtn');
+      var xhsGoBtn = document.getElementById('xhsGoBtn');
+
+      var activePreset = 'summary';
+      var toastTimer = null;
+      var lastXhsText = '';
+      var soundOn = false;
+      var audioCtx = null;
+
+      // Detect WeChat in-app browser
+      if (/MicroMessenger/i.test(navigator.userAgent)) {
+        wxBanner.classList.add('visible');
+      }
+
+      // Initialize default caption
+      captionInput.value = PRESETS.summary.text;
+      xhsGoBtn.href = XHS_URL;
+
+      /* 8-bit Web Audio Synth (muted by default) */
+      function ensureAudio() {
+        try {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return null;
+          if (!audioCtx || audioCtx.state === 'closed') audioCtx = new AC();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          return audioCtx;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function beep(freq, dur, vol, type, delay) {
+        if (!soundOn) return;
+        var ctx = ensureAudio();
+        if (!ctx) return;
+        var t = ctx.currentTime + (delay || 0);
+        var o = ctx.createOscillator();
+        var g = ctx.createGain();
+        o.type = type || 'square';
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(vol || 0.03, t);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(t);
+        o.stop(t + dur);
+      }
+
+      function coinSfx() {
+        beep(987.77, 0.07, 0.032, 'square', 0);
+        beep(1318.5, 0.13, 0.032, 'square', 0.065);
+      }
+
+      soundToggleBtn.addEventListener('click', function () {
+        soundOn = !soundOn;
+        soundToggleBtn.setAttribute('aria-pressed', String(soundOn));
+        soundToggleBtn.setAttribute('aria-label', soundOn ? '关闭 8-bit 音效' : '开启 8-bit 音效');
+        soundToggleBtn.title = soundOn ? '关闭 8-bit 音效' : '开启 8-bit 音效';
+        if (soundOn) {
+          ensureAudio();
+          coinSfx();
+          showToast('8-bit 音效已开启 🔊');
+        } else {
+          showToast('已静音 🔇');
+        }
+      });
+
+      /* Retro Pixel FX */
+      function getCenter(el) {
+        var r = el.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2];
+      }
+
+      function pxBurst(x, y, count, spread) {
+        var n = count || 12;
+        var sp = spread || 56;
+        for (var i = 0; i < n; i++) {
+          var s = document.createElement('i');
+          s.className = 'px-spark';
+          var ang = ((Math.PI * 2) / n) * i + (Math.random() - 0.5) * 0.35;
+          var dist = sp * (0.45 + Math.random() * 0.7);
+          var sz = 5 + Math.round(Math.random() * 3);
+          s.style.left = x + 'px';
+          s.style.top = y + 'px';
+          s.style.width = sz + 'px';
+          s.style.height = sz + 'px';
+          s.style.background = PX_COLS[i % PX_COLS.length];
+          s.style.setProperty('--tx', (Math.cos(ang) * dist).toFixed(1) + 'px');
+          s.style.setProperty('--ty', (Math.sin(ang) * dist - 8).toFixed(1) + 'px');
+          fxLayer.appendChild(s);
+          (function (node) {
+            setTimeout(function () { node.remove(); }, 720);
+          })(s);
+        }
+      }
+
+      function pxPop(x, y, text) {
+        var b = document.createElement('div');
+        b.className = 'px-pop';
+        b.textContent = text;
+        b.style.left = Math.max(60, Math.min(window.innerWidth - 60, x)) + 'px';
+        b.style.top = Math.max(40, y - 18) + 'px';
+        fxLayer.appendChild(b);
+        setTimeout(function () { b.remove(); }, 1100);
+      }
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toastEl.classList.remove('show');
+        }, 2300);
+      }
+
+      /* Robust Clipboard Copy */
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).catch(function () {
+            return fallbackCopy(text);
+          });
+        }
+        return Promise.resolve(fallbackCopy(text));
+      }
+
+      function fallbackCopy(text) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        try {
+          document.execCommand('copy');
+        } catch (e) {
+          // ignore
+        }
+        document.body.removeChild(ta);
+      }
+
+      function getCaption() {
+        var val = (captionInput.value || '').trim();
+        return val || PRESETS[activePreset].text;
+      }
+
+      function buildXhsText(raw) {
+        var out = raw;
+        if (out.indexOf(TOPIC_TAG) === -1) out += ' ' + TOPIC_TAG;
+        if (out.indexOf('#稀土掘金') === -1) out += ' #稀土掘金';
+        if (out.indexOf('@稀土掘金') === -1) out += ' @稀土掘金';
+        return out;
+      }
+
+      function openUrl(url) {
+        var win = window.open(url, '_blank');
+        if (win) {
+          win.opener = null;
+        } else {
+          window.location.href = url;
+        }
+      }
+
+      /* Pokeable Pixel Pets */
+      var pets = document.querySelectorAll('.px-pet');
+      pets.forEach(function (pet) {
+        pet.addEventListener('click', function () {
+          pet.classList.remove('poked');
+          void pet.offsetWidth;
+          pet.classList.add('poked');
+          var pt = getCenter(pet);
+          pxBurst(pt[0], pt[1], 10, 48);
+          pxPop(pt[0], pt[1] - 12, pet.getAttribute('data-say') || '+1 UP');
+          coinSfx();
+        });
+      });
+
+      /* Preset Tab Switching */
+      presetTabs.addEventListener('click', function (e) {
+        var btn = e.target.closest('.preset-btn');
+        if (!btn) return;
+        var key = btn.getAttribute('data-preset');
+        if (!PRESETS[key]) return;
+        activePreset = key;
+        captionInput.value = PRESETS[key].text;
+        copyTagOnlyBtn.textContent = PRESETS[key].tag;
+        presetTabs.querySelectorAll('.preset-btn').forEach(function (item) {
+          var isOn = item === btn;
+          item.classList.toggle('active', isOn);
+          item.setAttribute('aria-selected', String(isOn));
+        });
+        beep(659.25, 0.06, 0.025, 'square');
+      });
+
+      /* Copy Hashtag Only */
+      copyTagOnlyBtn.addEventListener('click', function () {
+        var tag = PRESETS[activePreset].tag;
+        copyText(tag).then(function () {
+          var pt = getCenter(copyTagOnlyBtn);
+          pxBurst(pt[0], pt[1], 8, 42);
+          coinSfx();
+          showToast('已复制话题：' + tag);
+        });
+      });
+
+      /* Copy Full Caption */
+      copyAllBtn.addEventListener('click', function () {
+        var txt = getCaption();
+        copyText(txt).then(function () {
+          var pt = getCenter(copyAllBtn);
+          pxBurst(pt[0], pt[1], 14, 60);
+          pxPop(pt[0], pt[1] - 14, 'COPY +1 ✨');
+          coinSfx();
+          showToast('已复制完整文案与话题 ✅');
+        });
+      });
+
+      /* Platform Share Buttons */
+      document.querySelectorAll('.platform-btn[data-platform]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var platform = btn.getAttribute('data-platform');
+          var caption = getCaption();
+          var pt = getCenter(btn);
+
+          if (platform === 'juejin') {
+            copyText(caption).then(function () {
+              pxBurst(pt[0], pt[1], 16, 68);
+              coinSfx();
+              showToast('已复制文案，正在直达沸点话题页…');
+              setTimeout(function () {
+                openUrl(JUEJIN_TOPIC_URL);
+              }, 260);
+            });
+            return;
+          }
+
+          if (platform === 'xhs') {
+            lastXhsText = buildXhsText(caption);
+            copyText(lastXhsText).then(function () {
+              pxBurst(pt[0], pt[1], 12, 54);
+              coinSfx();
+              xhsPreview.textContent = lastXhsText;
+              xhsModal.classList.add('open');
+            });
+            return;
+          }
+
+          if (platform === 'weibo') {
+            copyText(caption).then(function () {
+              pxBurst(pt[0], pt[1], 12, 54);
+              coinSfx();
+              showToast('已复制文案，正在打开微博发布页…');
+              var wbUrl = 'https://service.weibo.com/share/share.php?title=' + encodeURIComponent(caption);
+              setTimeout(function () {
+                openUrl(wbUrl);
+              }, 260);
+            });
+            return;
+          }
+
+          if (platform === 'x') {
+            copyText(caption).then(function () {
+              pxBurst(pt[0], pt[1], 12, 54);
+              coinSfx();
+              showToast('已复制文案，正在打开 X 一键发帖…');
+              var cleanText = caption.replace(/#AIUsageRank\b/gi, '').trim();
+              var xUrl = 'https://x.com/intent/post?text=' + encodeURIComponent(cleanText) + '&hashtags=' + encodeURIComponent(X_HASHTAG);
+              setTimeout(function () {
+                openUrl(xUrl);
+              }, 260);
+            });
+          }
+        });
+      });
+
+      /* Xiaohongshu Modal Interactions */
+      function closeXhsModal() {
+        xhsModal.classList.remove('open');
+      }
+
+      xhsCloseBtn.addEventListener('click', closeXhsModal);
+      xhsModal.addEventListener('click', function (e) {
+        if (e.target === xhsModal) closeXhsModal();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && xhsModal.classList.contains('open')) {
+          closeXhsModal();
+        }
+      });
+
+      xhsRecopyBtn.addEventListener('click', function () {
+        var txt = lastXhsText || buildXhsText(getCaption());
+        copyText(txt).then(function () {
+          coinSfx();
+          showToast('已重新复制到剪贴板 ✅');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
