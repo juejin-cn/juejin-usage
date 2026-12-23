@@ -24,7 +24,7 @@ import { stat } from 'node:fs/promises';
 
 import type { CursorsFile, QueueBucket, TokenTotals } from '../types.js';
 import { resolveProjectName } from '../project-name.js';
-import { toUtcHalfHourStart } from '../queue/keys.js';
+import { bucketKey, toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
   bucketsFromState,
@@ -36,16 +36,6 @@ import { queryDbJson, readSqliteWithSnapshot, sqliteTableExists } from './sqlite
 import { vscodeHostRoots } from './roocode.js';
 
 export const CODEBUDDY_COLLECTOR = 'codebuddy';
-
-type CodebuddyExtCursors = CursorsFile & {
-  codebuddy?: {
-    seenIds?: string[];
-    fileOffsets?: Record<string, { size: number; mtimeMs: number; ino: number }>;
-    extSeenIds?: string[];
-    extFileMtimes?: Record<string, number>;
-    stepUsage?: boolean;
-  };
-};
 
 function expandHome(p: string): string {
   return p.startsWith('~') ? join(homedir(), p.slice(1)) : p;
@@ -588,6 +578,8 @@ export interface ParseCodebuddyResult {
   error?: string;
   /** Both channels were re-read from scratch; `buckets` is a full snapshot. */
   fullRescan?: boolean;
+  /** Old unknown-project keys covered by this CLI replay, excluding extension rows. */
+  replayedCliTotals?: Map<string, number>;
 }
 
 export async function parseCodebuddyIncremental(
@@ -613,32 +605,33 @@ export async function parseCodebuddyIncremental(
 ): Promise<{ result: ParseCodebuddyResult; cursors: CursorsFile }> {
   const env = opts?.env ?? process.env;
   const sinceMs = new Date(statsSince).getTime();
-  const ext = cursors as CodebuddyExtCursors;
-  if (!ext.codebuddy) ext.codebuddy = { seenIds: [], fileOffsets: {} };
-  if (!ext.codebuddy.fileOffsets) ext.codebuddy.fileOffsets = {};
-  if (!ext.codebuddy.extSeenIds) ext.codebuddy.extSeenIds = [];
-  if (!ext.codebuddy.extFileMtimes) ext.codebuddy.extFileMtimes = {};
+  if (!cursors.codebuddy) cursors.codebuddy = { seenIds: [], fileOffsets: {} };
+  if (!cursors.codebuddy.fileOffsets) cursors.codebuddy.fileOffsets = {};
+  if (!cursors.codebuddy.extSeenIds) cursors.codebuddy.extSeenIds = [];
+  if (!cursors.codebuddy.extFileMtimes) cursors.codebuddy.extFileMtimes = {};
 
   const fullRescan = opts?.fullRescan === true;
   if (fullRescan) {
     // Both channels must replay: sync zeroes every stale row after a full
     // rescan, so a channel left on its old offsets would have its history
     // dropped instead of refreshed.
-    ext.codebuddy.seenIds = [];
-    ext.codebuddy.fileOffsets = {};
-    ext.codebuddy.extSeenIds = [];
-    ext.codebuddy.extFileMtimes = {};
+    cursors.codebuddy.seenIds = [];
+    cursors.codebuddy.fileOffsets = {};
+    cursors.codebuddy.extSeenIds = [];
+    cursors.codebuddy.extFileMtimes = {};
   }
 
-  const seenIds = new Set(ext.codebuddy.seenIds ?? []);
-  const fileOffsets = ext.codebuddy.fileOffsets;
+  const seenIds = new Set(cursors.codebuddy.seenIds ?? []);
+  const fileOffsets = cursors.codebuddy.fileOffsets;
   const bucketState: BucketAccumulator = new Map();
   const fallbackModel = opts?.defaultModel ?? resolveCodebuddyDefaultModel(env);
   const files = opts?.projectFiles ?? resolveCodebuddyProjectFiles(env);
   /** `session:request` already counted — one conversation per turn, not per step. */
-  const countedTurns = new Set<string>();
-  /** Last cwd seen per session, for step records that omit it. */
-  const sessionCwds = new Map<string, string>();
+  const countedTurns = new Set(fullRescan ? [] : cursors.codebuddy.recentTurns);
+  // Store project labels only, never the full working directory.
+  const sessionProjects = new Map(fullRescan ? [] : cursors.codebuddy.sessionProjects);
+  const replayedCliTotals = new Map<string, number>();
+  const replayedMessages = new Set<string>();
 
   let eventsParsed = 0;
   let filesProcessed = 0;
@@ -706,10 +699,10 @@ export async function parseCodebuddyIncremental(
         (typeof entry.id === 'string' && entry.id) ||
         `${sessionId}:${tsMs}`;
       const seenKey = dedupeKey ?? entryKey;
-      if (seenIds.has(seenKey)) continue;
+      if (!fullRescan && seenIds.has(seenKey)) continue;
 
       const hourStart = toUtcHalfHourStart(new Date(tsMs).toISOString());
-      if (!hourStart || new Date(hourStart).getTime() < sinceMs) {
+      if (!hourStart || tsMs < sinceMs) {
         seenIds.add(seenKey);
         continue;
       }
@@ -722,20 +715,33 @@ export async function parseCodebuddyIncremental(
       // Step records do not always repeat `cwd`; keep the session's last one
       // so a turn does not split across projects.
       if (typeof entry.cwd === 'string' && entry.cwd.trim()) {
-        sessionCwds.set(sessionId, entry.cwd.trim());
+        sessionProjects.delete(sessionId);
+        sessionProjects.set(sessionId, projectFromCwd(entry.cwd));
       }
+      const project = sessionProjects.get(sessionId) ?? 'unknown';
+      // Only assistant messages existed in the legacy accounting. Their
+      // step can also occur first as a reasoning record with the same id.
+      if (fullRescan && entry.type === 'message' && project !== 'unknown' && !replayedMessages.has(seenKey)) {
+        replayedMessages.add(seenKey);
+        const key = bucketKey({ source: 'codebuddy', collector: CODEBUDDY_COLLECTOR,
+          model, project: 'unknown', hour_start: hourStart });
+        replayedCliTotals.set(key, (replayedCliTotals.get(key) ?? 0) + delta.total_tokens);
+      }
+
+      if (seenIds.has(seenKey)) continue;
 
       // `conversation_count` counts turns: every step of one request is the
       // same conversation.
       const turnKey = requestId ? `${sessionId}:${requestId}` : seenKey;
       const firstStepOfTurn = !countedTurns.has(turnKey);
+      countedTurns.delete(turnKey);
       countedTurns.add(turnKey);
 
       accumulateBucket(
         bucketState,
         'codebuddy',
         model,
-        projectFromCwd(sessionCwds.get(sessionId)),
+        project,
         hourStart,
         { ...delta, conversation_count: firstStepOfTurn ? 1 : 0 },
         CODEBUDDY_COLLECTOR,
@@ -755,12 +761,14 @@ export async function parseCodebuddyIncremental(
 
   // Step-level billing put ~8x more records in these files than one-per-turn
   // did, so the dedup window matches the other parsers instead of 10k.
-  ext.codebuddy.seenIds = Array.from(seenIds).slice(-50_000);
+  cursors.codebuddy.seenIds = Array.from(seenIds).slice(-50_000);
+  cursors.codebuddy.recentTurns = Array.from(countedTurns).slice(-2048);
+  cursors.codebuddy.sessionProjects = Array.from(sessionProjects).slice(-2048);
 
   // Channel 2 — App / editor extension history. Where the desktop app and the
   // VSCode / Cursor plugin actually record usage.
-  const extSeenIds = new Set(ext.codebuddy.extSeenIds ?? []);
-  const extFileMtimes = ext.codebuddy.extFileMtimes ?? {};
+  const extSeenIds = new Set(cursors.codebuddy.extSeenIds ?? []);
+  const extFileMtimes = cursors.codebuddy.extFileMtimes ?? {};
   // An explicit `projectFiles` list scopes the run to the CLI channel (used by
   // tests and by callers that already resolved their own files); the extension
   // channel is only auto-discovered on a normal full parse.
@@ -829,7 +837,7 @@ export async function parseCodebuddyIncremental(
       continue;
     }
     const hourStart = toUtcHalfHourStart(new Date(tsMs).toISOString());
-    if (!hourStart || new Date(hourStart).getTime() < sinceMs) {
+    if (!hourStart || tsMs < sinceMs) {
       extSeenIds.add(messageId);
       continue;
     }
@@ -853,15 +861,15 @@ export async function parseCodebuddyIncremental(
     extEventsParsed += 1;
   }
 
-  ext.codebuddy.extSeenIds = Array.from(extSeenIds).slice(-50_000);
-  ext.codebuddy.extFileMtimes = capExtFileMtimes(extFileMtimes);
+  cursors.codebuddy.extSeenIds = Array.from(extSeenIds).slice(-50_000);
+  cursors.codebuddy.extFileMtimes = capExtFileMtimes(extFileMtimes);
 
   return {
     result: {
       buckets: bucketsFromState(bucketState, 'codebuddy'),
       eventsParsed: eventsParsed + extEventsParsed,
       filesProcessed: filesProcessed + extFilesProcessed,
-      ...(fullRescan ? { fullRescan: true } : {}),
+      ...(fullRescan ? { fullRescan: true, replayedCliTotals } : {}),
     },
     cursors,
   };
