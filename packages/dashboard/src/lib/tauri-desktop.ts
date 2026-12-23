@@ -7,6 +7,8 @@ export type TauriWidgetMaterial = 'glass' | 'dark-glass' | 'solid';
 export interface TauriWidgetInstanceConfig {
   enabled: boolean;
   position: [number, number] | null;
+  /** Collapsed into the compact single-line strip instead of hidden. */
+  collapsed?: boolean;
 }
 export interface TauriWidgetPreferences {
   layer: TauriWidgetLayer;
@@ -19,8 +21,11 @@ export interface TauriWidgetPreferenceChanges {
   material?: TauriWidgetMaterial;
   locked?: boolean;
   toggle?: [TauriWidgetId, boolean];
+  /** `[widgetId, collapsed]` — collapses/expands one card without hiding it. */
+  toggleCollapse?: [TauriWidgetId, boolean];
   resetPositions?: boolean;
 }
+export interface TauriSyncFailurePayload { message?: string | null }
 export interface TauriStartupSettings { supported: boolean; openAtLogin: boolean; launchHidden: boolean; dockMode?: TauriDockMode; }
 export interface TauriUpdateSnapshot {status:'disabled'|'idle'|'checking'|'available'|'downloaded'|'notAvailable'|'downloading'|'installing'|'error';currentVersion:string;downloadedBytes?:number;totalBytes?:number|null;completedVersion?:string|null;availableVersion:string|null;message:string|null;}
 export interface TauriRuntimeSnapshot { phase: 'starting' | 'ready' | 'recovering' | 'failed' | 'stopped'; attempt: number; reason: string | null; }
@@ -37,6 +42,8 @@ export interface TauriDesktopBridge {
   onWidgetPreferences?: (callback: (value: TauriWidgetPreferences) => void) => () => void;
   dragWidget?: () => Promise<void>;
   hideWidget?: () => Promise<void>;
+  onSyncFailed?: (callback: (payload: TauriSyncFailurePayload) => void) => () => void;
+  onSyncOk?: (callback: () => void) => () => void;
   getStartupSettings: () => Promise<TauriStartupSettings>;
   setStartupSettings: (changes: {openAtLogin?: boolean; launchHidden?: boolean; dockMode?: TauriDockMode}) => Promise<TauriStartupSettings>;
   onStartupSettings: (callback: (value: TauriStartupSettings) => void) => () => void;

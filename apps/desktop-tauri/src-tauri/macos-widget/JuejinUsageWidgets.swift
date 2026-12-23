@@ -18,6 +18,12 @@ struct WidgetHeatmapCell: Codable, Hashable {
     let tokens: Double
 }
 
+struct WidgetRecentDay: Codable, Hashable {
+    let date: String
+    let costUsd: Double
+    let tokens: Double
+}
+
 struct WidgetSnapshot: Codable {
     let updatedAt: String
     let currencySymbol: String
@@ -33,6 +39,10 @@ struct WidgetSnapshot: Codable {
     let streakDays: Int
     let heatmapTotalTokens: Double
     let heatmapDays: [WidgetHeatmapCell]
+    let recentDays: [WidgetRecentDay]?
+    let syncFailed: Bool?
+    let failedAt: String?
+    let syncError: String?
     let isPlaceholder: Bool?
 
     static let sample = WidgetSnapshot(
@@ -63,6 +73,18 @@ struct WidgetSnapshot: Codable {
             let tokens: Double = wave == 0 ? 0 : Double(wave) * 320_000
             return WidgetHeatmapCell(date: "d-\(idx)", tokens: tokens)
         },
+        recentDays: [
+            WidgetRecentDay(date: "2026-12-17", costUsd: 3.12, tokens: 2_100_000),
+            WidgetRecentDay(date: "2026-12-18", costUsd: 4.48, tokens: 3_050_000),
+            WidgetRecentDay(date: "2026-12-19", costUsd: 2.96, tokens: 1_980_000),
+            WidgetRecentDay(date: "2026-12-20", costUsd: 5.21, tokens: 3_640_000),
+            WidgetRecentDay(date: "2026-12-21", costUsd: 4.02, tokens: 2_720_000),
+            WidgetRecentDay(date: "2026-12-22", costUsd: 4.08, tokens: 2_890_000),
+            WidgetRecentDay(date: "2026-12-23", costUsd: 4.82, tokens: 3_420_000),
+        ],
+        syncFailed: false,
+        failedAt: nil,
+        syncError: nil,
         isPlaceholder: true
     )
 }
@@ -157,6 +179,30 @@ struct UsageTimelineProvider: TimelineProvider {
     }
 }
 
+// MARK: - Sync Failure Badge
+
+/// Shown when the last sync round failed. The snapshot still carries the last
+/// successful dataset, so the numbers stay visible next to this warning.
+struct SyncFailedBadge: View {
+    let snapshot: WidgetSnapshot
+
+    var body: some View {
+        if snapshot.syncFailed == true {
+            HStack(spacing: 3) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 8, weight: .semibold))
+                Text("同步失败")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(Color.orange.opacity(0.18), in: Capsule())
+            .foregroundStyle(Color.orange)
+            .help(snapshot.syncError ?? "同步失败，显示上次数据")
+        }
+    }
+}
+
 // MARK: - Widget 1: Today Pulse (Small & Medium)
 
 struct TodayPulseView: View {
@@ -185,6 +231,7 @@ struct TodayPulseView: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
+                SyncFailedBadge(snapshot: snap)
                 Spacer()
                 if let pct = deltaPct {
                     Text(pct >= 0 ? "+\(pct)%" : "\(pct)%")
@@ -310,6 +357,7 @@ struct TokenMixView: View {
                         .background(Color.green.opacity(0.16), in: Capsule())
                         .foregroundStyle(Color.green)
                 }
+                SyncFailedBadge(snapshot: snap)
                 Spacer()
                 Text(snap.isPlaceholder == true ? "示例" : snap.updatedAt)
                     .font(.system(size: 10))
@@ -407,6 +455,7 @@ struct UsageHeatmapView: View {
                     .padding(.vertical, 2)
                     .background(Color.orange.opacity(0.16), in: Capsule())
                     .foregroundStyle(Color.orange)
+                SyncFailedBadge(snapshot: snap)
                 Spacer()
                 Text(formatCompactTokens(snap.heatmapTotalTokens))
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
@@ -453,6 +502,95 @@ struct UsageHeatmapWidget: Widget {
     }
 }
 
+// MARK: - Widget 4: 7-Day Cost Trend (Medium)
+
+struct CostTrendView: View {
+    let entry: UsageEntry
+
+    private func shortDay(_ iso: String) -> String {
+        let parts = iso.split(separator: "-")
+        guard parts.count == 3, let month = Int(parts[1]), let day = Int(parts[2]) else { return iso }
+        return "\(month)/\(day)"
+    }
+
+    var body: some View {
+        let snap = entry.snapshot
+        let days = snap.recentDays ?? []
+        let totalCost = days.reduce(0) { $0 + $1.costUsd }
+        let avgCost = days.isEmpty ? 0 : totalCost / Double(days.count)
+        let maxCost = max(days.map(\.costUsd).max() ?? 0, 0.0001)
+        let todayKey = days.last?.date
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("7D COST TREND")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                SyncFailedBadge(snapshot: snap)
+                Spacer()
+                Text(snap.isPlaceholder == true ? "示例" : snap.updatedAt)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(formatCost(totalCost, symbol: snap.currencySymbol))
+                    .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Text("日均 \(formatCost(avgCost, symbol: snap.currencySymbol))")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            if days.isEmpty {
+                Text("暂无近 7 日消耗数据")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else {
+                HStack(alignment: .bottom, spacing: 8) {
+                    ForEach(days, id: \.date) { day in
+                        let ratio = day.costUsd > 0 ? max(0.12, day.costUsd / maxCost) : 0.06
+                        let isToday = day.date == todayKey
+                        VStack(spacing: 3) {
+                            GeometryReader { geo in
+                                VStack(spacing: 0) {
+                                    Spacer(minLength: 0)
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(
+                                            isToday
+                                                ? Color(hex: "#1F80FF")
+                                                : Color(hex: "#1F80FF").opacity(day.costUsd > 0 ? 0.32 : 0.12)
+                                        )
+                                        .frame(height: max(3, geo.size.height * ratio))
+                                }
+                            }
+                            Text(isToday ? "今" : shortDay(day.date))
+                                .font(.system(size: 9, weight: isToday ? .semibold : .regular))
+                                .foregroundStyle(isToday ? Color(hex: "#1F80FF") : .secondary)
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .widgetSurfaceBackground()
+    }
+}
+
+struct CostTrendWidget: Widget {
+    let kind: String = "CostTrendWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: UsageTimelineProvider()) { entry in
+            CostTrendView(entry: entry)
+        }
+        .configurationDisplayName("7 日消耗趋势")
+        .description("展示近 7 日每日消耗柱状趋势、总花费与日均花费。")
+        .supportedFamilies([.systemMedium])
+    }
+}
+
 // MARK: - Bundle Entry
 
 @main
@@ -461,5 +599,6 @@ struct JuejinUsageWidgetBundle: WidgetBundle {
         TodayPulseWidget()
         TokenMixWidget()
         UsageHeatmapWidget()
+        CostTrendWidget()
     }
 }

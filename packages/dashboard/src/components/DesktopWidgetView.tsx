@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
-import { ArrowsRotateRight, ArrowUpRightFromSquare, Gear, Xmark } from '@gravity-ui/icons';
+import {
+  ArrowsRotateRight,
+  ArrowUpRightFromSquare,
+  ChevronDown,
+  ChevronUp,
+  Gear,
+  TriangleExclamation,
+  Xmark,
+} from '@gravity-ui/icons';
 import {
   fetchDaily,
   fetchHourly,
@@ -20,6 +28,14 @@ import {
   type TauriWidgetPreferences,
 } from '@/lib/tauri-desktop';
 import { cn } from '@/lib/utils';
+import {
+  collapsedWidgetMetric,
+  describeWidgetSyncStatus,
+  desktopWidgetRecentDateKeys as buildRecentDateKeys,
+  type DesktopWidgetId,
+  type WidgetSyncFailure,
+  type WidgetSyncStatus,
+} from '@/lib/desktop-widget';
 import './DesktopWidgetView.css';
 
 const WIDGET_POLL_MS = 60_000;
@@ -29,6 +45,8 @@ interface WidgetDataset {
   hours: HourlyUsageRow[];
   loading: boolean;
   error: string | null;
+  /** Local timestamp of the last successful data load; kept across failures. */
+  lastUpdatedAt: number | null;
 }
 
 function resolveWidgetId(): TauriWidgetId {
@@ -42,16 +60,6 @@ function resolveWidgetId(): TauriWidgetId {
     return raw;
   }
   return 'today-pulse';
-}
-
-function buildRecentDateKeys(count: number, todayIso: string): string[] {
-  const [y = 2026, m = 1, d = 1] = todayIso.split('-').map(Number);
-  const base = new Date(Date.UTC(y, m - 1, d));
-  return Array.from({ length: count }, (_, idx) => {
-    const dt = new Date(base);
-    dt.setUTCDate(base.getUTCDate() - (count - 1 - idx));
-    return dt.toISOString().slice(0, 10);
-  });
 }
 
 function shortDayLabel(iso: string): string {
@@ -82,6 +90,7 @@ function useWidgetDataset(widgetId: TauriWidgetId) {
     hours: [],
     loading: true,
     error: null,
+    lastUpdatedAt: null,
   });
 
   const reload = useCallback(async () => {
@@ -96,8 +105,10 @@ function useWidgetDataset(widgetId: TauriWidgetId) {
         hours: hourlyRes.hours ?? [],
         loading: false,
         error: null,
+        lastUpdatedAt: Date.now(),
       });
     } catch (err) {
+      // Keep the previous dataset on screen and surface the failure instead.
       setState((prev) => ({
         ...prev,
         loading: false,
@@ -120,16 +131,32 @@ function useWidgetDataset(widgetId: TauriWidgetId) {
   return { ...state, reload };
 }
 
+function WidgetSyncChip({ syncStatus }: { syncStatus: WidgetSyncStatus }) {
+  if (!syncStatus.failed) return null;
+  return (
+    <span
+      role="status"
+      title={syncStatus.detail}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/18 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-600 dark:text-amber-400"
+    >
+      <TriangleExclamation className="size-2.5" />
+      {syncStatus.label}
+    </span>
+  );
+}
+
 function TodayPulseCard({
   days,
   hours,
   loading,
   isDarkSurface,
+  syncStatus,
 }: {
   days: DailyUsageRow[];
   hours: HourlyUsageRow[];
   loading: boolean;
   isDarkSurface: boolean;
+  syncStatus: WidgetSyncStatus;
 }) {
   const [mode, setMode] = useState<'cost' | 'tokens'>('cost');
   const todayIso = localDateNow();
@@ -173,7 +200,9 @@ function TodayPulseCard({
             TODAY
           </span>
         </div>
-        {deltaPct !== null ? (
+        {syncStatus.failed ? (
+          <WidgetSyncChip syncStatus={syncStatus} />
+        ) : deltaPct !== null ? (
           <span
             className={cn(
               'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
@@ -248,10 +277,12 @@ function TokenMixCard({
   days,
   loading,
   isDarkSurface,
+  syncStatus,
 }: {
   days: DailyUsageRow[];
   loading: boolean;
   isDarkSurface: boolean;
+  syncStatus: WidgetSyncStatus;
 }) {
   const [windowDays, setWindowDays] = useState<1 | 7>(7);
   const todayIso = localDateNow();
@@ -308,6 +339,7 @@ function TokenMixCard({
               Cache {summary.cacheHitPct}%
             </span>
           ) : null}
+          {syncStatus.failed ? <WidgetSyncChip syncStatus={syncStatus} /> : null}
         </div>
         <button
           type="button"
@@ -382,10 +414,12 @@ function UsageHeatmapCard({
   days,
   loading,
   isDarkSurface,
+  syncStatus,
 }: {
   days: DailyUsageRow[];
   loading: boolean;
   isDarkSurface: boolean;
+  syncStatus: WidgetSyncStatus;
 }) {
   const todayIso = localDateNow();
   const [hovered, setHovered] = useState<{ date: string; tokens: number; costUsd: number } | null>(
@@ -440,6 +474,7 @@ function UsageHeatmapCard({
           <span className="rounded-full bg-amber-500/16 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-500 dark:text-amber-400">
             {streak} 天连击
           </span>
+          {syncStatus.failed ? <WidgetSyncChip syncStatus={syncStatus} /> : null}
         </div>
         <span className={cn('text-[11px] font-semibold', hovered ? '' : mutedText)}>
           {hovered
@@ -491,10 +526,12 @@ function CostTickerCard({
   days,
   loading,
   isDarkSurface,
+  syncStatus,
 }: {
   days: DailyUsageRow[];
   loading: boolean;
   isDarkSurface: boolean;
+  syncStatus: WidgetSyncStatus;
 }) {
   const todayIso = localDateNow();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -529,9 +566,12 @@ function CostTickerCard({
     <div className="flex h-full flex-col justify-between">
       <div className="flex items-start justify-between">
         <div>
-          <span className={cn('text-[10px] font-semibold tracking-[0.08em] uppercase', mutedText)}>
-            7D COST TREND
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className={cn('text-[10px] font-semibold tracking-[0.08em] uppercase', mutedText)}>
+              7D COST TREND
+            </span>
+            {syncStatus.failed ? <WidgetSyncChip syncStatus={syncStatus} /> : null}
+          </div>
           <div className="mt-0.5 flex items-baseline gap-2">
             <span className="text-[22px] font-bold leading-none tracking-tight">
               {loading
@@ -603,22 +643,53 @@ export function DesktopWidgetView() {
     material: 'glass',
     locked: false,
   });
-  const { days, hours, loading, reload } = useWidgetDataset(widgetId);
+  const [collapsed, setCollapsed] = useState(false);
+  const [syncFailure, setSyncFailure] = useState<WidgetSyncFailure | null>(null);
+  const { days, hours, loading, error, lastUpdatedAt, reload } = useWidgetDataset(widgetId);
 
   useEffect(() => {
     let active = true;
+    const apply = (next: TauriWidgetPreferences) => {
+      setPrefs({ layer: next.layer, material: next.material, locked: next.locked });
+      setCollapsed(Boolean(next.widgets?.[widgetId]?.collapsed));
+    };
     bridge
       ?.getWidgetPreferences?.()
       .then((next) => {
-        if (active) setPrefs({ layer: next.layer, material: next.material, locked: next.locked });
+        if (active) apply(next);
       })
       .catch(() => {});
     const stop = bridge?.onWidgetPreferences?.((next) => {
-      if (active) setPrefs({ layer: next.layer, material: next.material, locked: next.locked });
+      if (active) apply(next);
     });
     return () => {
       active = false;
       stop?.();
+    };
+  }, [bridge, widgetId]);
+
+  // Sync failure state: keep the last dataset rendered, mark the cards stale.
+  useEffect(() => {
+    const onSyncResult = (event: Event) => {
+      const detail = (event as CustomEvent<{ ok: boolean; message?: string | null }>).detail;
+      if (!detail) return;
+      setSyncFailure(
+        detail.ok ? null : { source: 'sync', message: detail.message ?? null, occurredAt: Date.now() },
+      );
+    };
+    const onSyncFailed = (payload: { message?: string | null } | null) => {
+      setSyncFailure({ source: 'sync', message: payload?.message ?? null, occurredAt: Date.now() });
+    };
+    const onSynced = () => setSyncFailure(null);
+    window.addEventListener('tud:desktop-sync-result', onSyncResult);
+    window.addEventListener(DATA_SYNCED_EVENT, onSynced);
+    const stopSyncFailed = bridge?.onSyncFailed?.(onSyncFailed);
+    const stopSyncOk = bridge?.onSyncOk?.(onSynced);
+    return () => {
+      window.removeEventListener('tud:desktop-sync-result', onSyncResult);
+      window.removeEventListener(DATA_SYNCED_EVENT, onSynced);
+      stopSyncFailed?.();
+      stopSyncOk?.();
     };
   }, [bridge]);
 
@@ -631,6 +702,16 @@ export function DesktopWidgetView() {
     void bridge?.setWidgetPreferences?.(changes);
   };
 
+  const setCollapsedPreference = (next: boolean) => {
+    setCollapsed(next);
+    void bridge?.setWidgetPreferences?.({ toggleCollapse: [widgetId, next] });
+  };
+
+  const enterEditing = () => {
+    if (collapsed) setCollapsedPreference(false);
+    setEditing(true);
+  };
+
   const handleMouseDown = (event: MouseEvent<HTMLDivElement>) => {
     if (event.button !== 0 || prefs.locked || editing) return;
     const target = event.target as HTMLElement | null;
@@ -640,64 +721,85 @@ export function DesktopWidgetView() {
 
   const material: TauriWidgetMaterial = prefs.material;
   const isDarkSurface = material === 'dark-glass';
+  const failure: WidgetSyncFailure | null = error
+    ? { source: 'load', message: error, occurredAt: Date.now() }
+    : syncFailure;
+  const syncStatus = describeWidgetSyncStatus(failure, lastUpdatedAt);
+  const collapsedMetric = collapsedWidgetMetric(widgetId as DesktopWidgetId, days, localDateNow());
 
   return (
     <div
       className="desktop-widget-root"
       data-material={material}
+      data-collapsed={collapsed ? 'true' : 'false'}
+      data-sync-failed={syncStatus.failed ? 'true' : 'false'}
       data-draggable={prefs.locked || editing ? 'false' : 'true'}
       onMouseDown={handleMouseDown}
       onContextMenu={(e) => {
         e.preventDefault();
-        setEditing((v) => !v);
+        enterEditing();
       }}
     >
-      <div className="desktop-widget-actions" onMouseDown={(e) => e.stopPropagation()}>
-        <button
-          type="button"
-          className="desktop-widget-action-btn"
-          title="编辑小组件"
-          onClick={(e) => {
-            e.stopPropagation();
-            setEditing((v) => !v);
-          }}
-        >
-          <Gear className="size-3" />
-        </button>
-        <button
-          type="button"
-          className="desktop-widget-action-btn"
-          title="刷新数据"
-          onClick={(e) => {
-            e.stopPropagation();
-            void reload();
-          }}
-        >
-          <ArrowsRotateRight className="size-3" />
-        </button>
-        <button
-          type="button"
-          className="desktop-widget-action-btn"
-          title="打开主面板"
-          onClick={(e) => {
-            e.stopPropagation();
-            void bridge?.showMainWindow();
-          }}
-        >
-          <ArrowUpRightFromSquare className="size-3" />
-        </button>
-        <button
-          type="button"
-          className="desktop-widget-action-btn"
-          title="隐藏小卡片"
-          onClick={(e) => {
-            e.stopPropagation();
-            void bridge?.hideWidget?.();
-          }}
-        >
-          <Xmark className="size-3" />
-        </button>
-      </div>
+      {!collapsed ? (
+        <div className="desktop-widget-actions" onMouseDown={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className="desktop-widget-action-btn"
+            title="编辑小组件"
+            onClick={(e) => {
+              e.stopPropagation();
+              enterEditing();
+            }}
+          >
+            <Gear className="size-3" />
+          </button>
+          <button
+            type="button"
+            className="desktop-widget-action-btn"
+            title="刷新数据"
+            onClick={(e) => {
+              e.stopPropagation();
+              void reload();
+            }}
+          >
+            <ArrowsRotateRight className="size-3" />
+          </button>
+          <button
+            type="button"
+            className="desktop-widget-action-btn"
+            title="打开主面板"
+            onClick={(e) => {
+              e.stopPropagation();
+              void bridge?.showMainWindow();
+            }}
+          >
+            <ArrowUpRightFromSquare className="size-3" />
+          </button>
+          <button
+            type="button"
+            className="desktop-widget-action-btn"
+            title="收起为紧凑条"
+            aria-label="收起为紧凑条"
+            onClick={(e) => {
+              e.stopPropagation();
+              setCollapsedPreference(true);
+            }}
+          >
+            <ChevronUp className="size-3" />
+          </button>
+          <button
+            type="button"
+            className="desktop-widget-action-btn"
+            title="隐藏小卡片"
+            onClick={(e) => {
+              e.stopPropagation();
+              void bridge?.hideWidget?.();
+            }}
+          >
+            <Xmark className="size-3" />
+          </button>
+        </div>
+      ) : null}
 
       {editing ? (
         <div
@@ -792,14 +894,72 @@ export function DesktopWidgetView() {
             </div>
           </div>
         </div>
+      ) : collapsed ? (
+        <div className="desktop-widget-collapsed">
+          <span className="widget-live-dot shrink-0" />
+          <span className="truncate text-[11px] font-semibold">{collapsedMetric.title}</span>
+          {syncStatus.failed ? <WidgetSyncChip syncStatus={syncStatus} /> : null}
+          <span className="ml-auto shrink-0 text-[13px] font-bold leading-none tracking-tight">
+            {loading
+              ? '—'
+              : collapsedMetric.kind === 'cost'
+                ? formatDisplayCost(collapsedMetric.value)
+                : formatTokens(collapsedMetric.value)}
+          </span>
+          <button
+            type="button"
+            className="desktop-widget-action-btn desktop-widget-action-btn--on-surface"
+            title="展开小卡片"
+            aria-label="展开小卡片"
+            onClick={(e) => {
+              e.stopPropagation();
+              setCollapsedPreference(false);
+            }}
+          >
+            <ChevronDown className="size-3" />
+          </button>
+          <button
+            type="button"
+            className="desktop-widget-action-btn desktop-widget-action-btn--on-surface"
+            title="隐藏小卡片"
+            aria-label="隐藏小卡片"
+            onClick={(e) => {
+              e.stopPropagation();
+              void bridge?.hideWidget?.();
+            }}
+          >
+            <Xmark className="size-3" />
+          </button>
+        </div>
       ) : widgetId === 'today-pulse' ? (
-        <TodayPulseCard days={days} hours={hours} loading={loading} isDarkSurface={isDarkSurface} />
+        <TodayPulseCard
+          days={days}
+          hours={hours}
+          loading={loading}
+          isDarkSurface={isDarkSurface}
+          syncStatus={syncStatus}
+        />
       ) : widgetId === 'token-mix' ? (
-        <TokenMixCard days={days} loading={loading} isDarkSurface={isDarkSurface} />
+        <TokenMixCard
+          days={days}
+          loading={loading}
+          isDarkSurface={isDarkSurface}
+          syncStatus={syncStatus}
+        />
       ) : widgetId === 'usage-heatmap' ? (
-        <UsageHeatmapCard days={days} loading={loading} isDarkSurface={isDarkSurface} />
+        <UsageHeatmapCard
+          days={days}
+          loading={loading}
+          isDarkSurface={isDarkSurface}
+          syncStatus={syncStatus}
+        />
       ) : (
-        <CostTickerCard days={days} loading={loading} isDarkSurface={isDarkSurface} />
+        <CostTickerCard
+          days={days}
+          loading={loading}
+          isDarkSurface={isDarkSurface}
+          syncStatus={syncStatus}
+        />
       )}
     </div>
   );
