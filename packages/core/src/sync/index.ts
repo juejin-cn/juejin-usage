@@ -21,7 +21,7 @@ import {
 import { CODEX_LEDGER_COLLECTOR } from '../parsers/codex-ledger.js';
 import { parseCursorIncremental } from '../parsers/cursor.js';
 import { parseQoderIncremental } from '../parsers/qoder.js';
-import { syncTraeApi } from './trae-api.js';
+import { syncTraeCnApi, syncTraeApi } from './trae-api.js';
 import { parseTraeIncremental, type ParseTraeResult } from '../parsers/trae.js';
 import { parseGeminiIncremental } from '../parsers/gemini.js';
 import { parseOpencodeIncremental } from '../parsers/opencode.js';
@@ -563,29 +563,36 @@ export async function syncQoder(dataDir: string, config: TudConfig, opts?: SyncS
 
 export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
   const cursors = opts?.sharedCursors ?? await loadCursors(dataDir);
-  const remote = await syncTraeApi(
-    dataDir,
-    resolveLocalCollectSince(config),
-    opts?.cursorMinFetchIntervalMs ? TRAE_API_MIN_FETCH_INTERVAL_MS : 0,
-  );
+  const collectSince = resolveLocalCollectSince(config);
+  const minInterval = opts?.cursorMinFetchIntervalMs ? TRAE_API_MIN_FETCH_INTERVAL_MS : 0;
+  const remote = await syncTraeApi(dataDir, collectSince, minInterval);
+  const remoteCn = await syncTraeCnApi(dataDir, collectSince, minInterval);
   let traeCnIssue: ParseTraeResult['traeCnIssue'];
   const local = await syncSourceBuckets(
     dataDir, config, 'trae',
     async (cursors, statsSince) => {
-      const parsed = await parseTraeIncremental(cursors, statsSince, { dataDir, skipGlobal: remote.ownsGlobal });
+      const parsed = await parseTraeIncremental(cursors, statsSince, {
+        dataDir,
+        skipGlobal: remote.ownsGlobal,
+        skipMainland: remoteCn.ownsMainland,
+      });
       traeCnIssue = parsed.result.traeCnIssue;
       return parsed;
     },
     { sharedCursors: cursors },
   );
   await saveCursors(dataDir, cursors);
+  const remotes = [remote.result, remoteCn.result];
   return {
-    source: 'trae', eventsParsed: local.eventsParsed + remote.result.eventsParsed,
-    filesProcessed: local.filesProcessed + remote.result.filesProcessed,
-    bucketsWritten: local.bucketsWritten + remote.result.bucketsWritten,
-    writtenBuckets: [...local.writtenBuckets, ...remote.result.writtenBuckets],
+    source: 'trae',
+    eventsParsed: local.eventsParsed + remotes.reduce((sum, item) => sum + item.eventsParsed, 0),
+    filesProcessed: local.filesProcessed + remotes.reduce((sum, item) => sum + item.filesProcessed, 0),
+    bucketsWritten: local.bucketsWritten + remotes.reduce((sum, item) => sum + item.bucketsWritten, 0),
+    writtenBuckets: [...local.writtenBuckets, ...remotes.flatMap((item) => item.writtenBuckets)],
     ...(traeCnIssue ? { traeCnIssue } : {}),
-    ...(local.error || remote.result.error ? { error: [local.error, remote.result.error].filter(Boolean).join('; ') } : {}),
+    ...(local.error || remotes.some((item) => item.error)
+      ? { error: [local.error, ...remotes.map((item) => item.error)].filter(Boolean).join('; ') }
+      : {}),
   };
 }
 
