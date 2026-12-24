@@ -8,6 +8,7 @@ export type TraeAccountRegion = 'global' | 'mainland';
 export const TRAE_CN_API_ORIGIN = 'https://api.trae.cn';
 
 export const TRAE_USAGE_COLLECTOR = 'trae-global-api';
+export const TRAE_CN_USAGE_COLLECTOR = 'trae-cn-api';
 export const TRAE_API_ORIGINS = {
   sg: 'https://api-sg-central.trae.ai',
   us: 'https://api-us-east.trae.ai',
@@ -80,8 +81,13 @@ export async function readTraeAccount(region: TraeAccountRegion = 'global'): Pro
 /** Never follow a redirect carrying an IDE credential or expose upstream bodies. */
 export async function traeAccountRequest(account: TraeAccount, endpoint: string, body: unknown, fetcher: typeof fetch = fetch): Promise<Record<string, unknown>> {
   const mainland = account.origin === TRAE_CN_API_ORIGIN;
-  if (mainland ? endpoint !== 'ide_user_ent_usage' : !Object.values(TRAE_API_ORIGINS).includes(account.origin as typeof TRAE_API_ORIGINS.sg)) throw new Error('TRAE_REGION_UNSUPPORTED');
-  const response = await fetcher(`${account.origin}/trae/api/${mainland ? 'v2' : 'v1'}/pay/${endpoint}`, {
+  const supported = mainland
+    ? endpoint === 'ide_user_ent_usage' || endpoint === 'query_user_usage_group_by_session'
+    : Object.values(TRAE_API_ORIGINS).includes(account.origin as typeof TRAE_API_ORIGINS.sg);
+  if (!supported) throw new Error('TRAE_REGION_UNSUPPORTED');
+  // Mainland entitlements live under v2; its usage history shares the v1 pay route.
+  const version = mainland && endpoint === 'ide_user_ent_usage' ? 'v2' : 'v1';
+  const response = await fetcher(`${account.origin}/trae/api/${version}/pay/${endpoint}`, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000),
     headers: { 'Content-Type': 'application/json', Authorization: `Cloud-IDE-JWT ${account.token}` }, body: JSON.stringify(body),
   });

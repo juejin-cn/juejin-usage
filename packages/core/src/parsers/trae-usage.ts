@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { localEvidence } from '../local-metrics.js';
 import type { QueueBucket } from '../types.js';
 import { bucketKey, toUtcHalfHourStart } from '../queue/keys.js';
-import { record, traeAccountRequest, TRAE_USAGE_COLLECTOR, type TraeAccount } from './trae-account.js';
+import { record, traeAccountRequest, TRAE_CN_API_ORIGIN, TRAE_CN_USAGE_COLLECTOR, TRAE_USAGE_COLLECTOR, type TraeAccount } from './trae-account.js';
 
 export const TRAE_USAGE_PAGE_SIZE = 20;
 export const TRAE_USAGE_MAX_PAGES = 500;
@@ -14,8 +14,17 @@ function integer(value: unknown): number {
   return value;
 }
 
+export function traeUsageCollector(account: Pick<TraeAccount, 'origin'>): string {
+  return account.origin === TRAE_CN_API_ORIGIN ? TRAE_CN_USAGE_COLLECTOR : TRAE_USAGE_COLLECTOR;
+}
+
 /** A session row is a mutable account snapshot, never an incremental event. */
-export function traeUsageBuckets(rows: unknown[], since: number, until: number): QueueBucket[] {
+export function traeUsageBuckets(
+  rows: unknown[],
+  since: number,
+  until: number,
+  collector: string = TRAE_USAGE_COLLECTOR,
+): QueueBucket[] {
   const sessions = new Map<string, Record<string, unknown>>();
   for (const value of rows) {
     const row = record(value);
@@ -41,14 +50,19 @@ export function traeUsageBuckets(rows: unknown[], since: number, until: number):
     if (!hour) throw new Error('TRAE_USAGE_FORMAT_CHANGED');
     const model = typeof row.model_name === 'string' && row.model_name.trim() ? row.model_name.trim() : 'trae-auto';
     if (model.length > 200 || /[\x00-\x1f]/.test(model)) throw new Error('TRAE_USAGE_FORMAT_CHANGED');
-    if (typeof row.dollar_float !== 'number' || !Number.isFinite(row.dollar_float) || row.dollar_float < 0) throw new Error('TRAE_USAGE_FORMAT_CHANGED');
+    const reportedCostValid = typeof row.dollar_float === 'number' && Number.isFinite(row.dollar_float) && row.dollar_float >= 0;
+    // International rows must carry the vendor cost; mainland usage may omit it
+    // (credit billing), in which case pricing falls back to the model table.
+    if (collector === TRAE_USAGE_COLLECTOR ? !reportedCostValid
+      : row.dollar_float !== undefined && row.dollar_float !== null && !reportedCostValid) throw new Error('TRAE_USAGE_FORMAT_CHANGED');
     const candidate: QueueBucket = {
-      source: 'trae', collector: TRAE_USAGE_COLLECTOR, model, project: 'unknown', hour_start: hour,
+      source: 'trae', collector, model, project: 'unknown', hour_start: hour,
       input_tokens: prompt - read, output_tokens: output, cached_input_tokens: read,
       cache_creation_input_tokens: 0, reasoning_output_tokens: 0,
       total_tokens: prompt + output, conversation_count: 0,
       // Session aggregation cannot establish request counts.
-      local_metrics: localEvidence(0, false, true, true), reported_cost_usd: row.dollar_float,
+      local_metrics: localEvidence(0, false, true, true),
+      ...(reportedCostValid ? { reported_cost_usd: row.dollar_float as number } : {}),
     };
     const key = bucketKey(candidate), previous = buckets.get(key);
     if (previous) {
@@ -56,7 +70,7 @@ export function traeUsageBuckets(rows: unknown[], since: number, until: number):
       previous.output_tokens += candidate.output_tokens;
       previous.cached_input_tokens += candidate.cached_input_tokens;
       previous.total_tokens += candidate.total_tokens;
-      previous.reported_cost_usd! += candidate.reported_cost_usd!;
+      if (candidate.reported_cost_usd !== undefined) previous.reported_cost_usd = (previous.reported_cost_usd ?? 0) + candidate.reported_cost_usd;
     } else buckets.set(key, candidate);
   }
   return [...buckets.values()];
@@ -133,5 +147,5 @@ export async function fetchTraeUsage(
   const until = Math.floor((options.now ?? Date.now()) / 1000);
   if (!Number.isFinite(since) || since > until) throw new Error('TRAE_USAGE_RANGE_INVALID');
   const rows = await fetchTraeUsageAdaptive(account, since, until, options);
-  return traeUsageBuckets(rows, since, until);
+  return traeUsageBuckets(rows, since, until, traeUsageCollector(account));
 }
