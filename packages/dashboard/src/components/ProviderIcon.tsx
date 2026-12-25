@@ -213,11 +213,12 @@ function normalizeProviderKey(provider: string): string {
   }
   if (key.startsWith('teleagent')) return 'teleagent';
   if (key.startsWith('codearts')) return 'codearts-agent';
+  if (key === 'atom-code' || key.startsWith('atomcode')) return 'atomcode';
 
   return PROVIDER_ALIASES[key] ?? key;
 }
 
-const INLINE_SVG_PROVIDER_KEYS = new Set(['droid', 'zed', 'warp', 'dsh']);
+const INLINE_SVG_PROVIDER_KEYS = new Set(['droid', 'zed', 'warp', 'dsh', 'atomcode']);
 
 /** Whether ProviderIcon has a dedicated brand mark for the given provider slug. */
 export function hasProviderIcon(provider: string): boolean {
@@ -360,6 +361,16 @@ export function ProviderIcon({
   if (key === 'dsh') {
     return (
       <DeepSeekHarnessIcon
+        className={className}
+        size={size}
+        style={{ color: svgColor }}
+      />
+    );
+  }
+
+  if (key === 'atomcode') {
+    return (
+      <AtomCodeIcon
         className={className}
         size={size}
         style={{ color: svgColor }}
@@ -520,6 +531,33 @@ function WarpIcon({
       width={size}
     >
       <path d="M4.2 5.5h3.1l2.05 8.2 2.15-8.2h2.9l2.15 8.2 2.05-8.2h3.1L17.3 18.5h-3.05L12 10.2l-2.25 8.3H6.7L4.2 5.5Z" />
+    </svg>
+  );
+}
+
+function AtomCodeIcon({
+  className,
+  size,
+  style,
+}: {
+  className: string;
+  size: number;
+  style?: CSSProperties;
+}): ReactNode {
+  // AtomCode: nucleus dot with two electron orbits, echoing the green mark.
+  return (
+    <svg
+      aria-hidden
+      className={`shrink-0 ${className}`}
+      fill="none"
+      height={size}
+      style={style}
+      viewBox="0 0 24 24"
+      width={size}
+    >
+      <ellipse cx="12" cy="12" rx="9" ry="4" stroke="currentColor" strokeWidth="1.6" transform="rotate(45 12 12)" />
+      <ellipse cx="12" cy="12" rx="9" ry="4" stroke="currentColor" strokeWidth="1.6" transform="rotate(-45 12 12)" />
+      <circle cx="12" cy="12" fill="currentColor" r="2.2" />
     </svg>
   );
 }

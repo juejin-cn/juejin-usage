@@ -45,6 +45,7 @@ export const SOURCE_COLORS: Record<string, string> = {
   'wps-comate': 'var(--source-wps-comate)',
   teleagent: 'var(--source-teleagent)',
   'codearts-agent': 'var(--source-codearts-agent)',
+  atomcode: 'var(--source-atomcode)',
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -90,6 +91,7 @@ const SOURCE_LABELS: Record<string, string> = {
   'wps-comate': 'WPS Comate',
   teleagent: 'TeleAgent',
   'codearts-agent': 'CodeArts Agent',
+  atomcode: 'AtomCode',
 };
 
 /** Local `claude` ↔ Server ingest `claude-code` (and similar aliases). */
@@ -149,6 +151,7 @@ function canonicalSource(source: string): string {
   if (key.startsWith('wps-comate') || key.startsWith('wpscomate')) return 'wps-comate';
   if (key.startsWith('teleagent')) return 'teleagent';
   if (key.startsWith('codearts')) return 'codearts-agent';
+  if (key === 'atom-code' || key.startsWith('atomcode')) return 'atomcode';
   return key;
 }
 
