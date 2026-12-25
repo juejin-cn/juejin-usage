@@ -48,6 +48,7 @@ export const SOURCE_COLORS: Record<string, string> = {
   cindy: 'var(--source-cindy)',
   devin: 'var(--source-devin)',
   capy: 'var(--source-capy)',
+  atomcode: 'var(--source-atomcode)',
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -96,6 +97,7 @@ const SOURCE_LABELS: Record<string, string> = {
   cindy: 'Cindy',
   devin: 'Devin',
   capy: 'Capy',
+  atomcode: 'AtomCode',
 };
 
 /** Local `claude` ↔ Server ingest `claude-code` (and similar aliases). */
@@ -158,6 +160,7 @@ function canonicalSource(source: string): string {
   if (key.startsWith('cindy')) return 'cindy';
   if (key.startsWith('devin')) return 'devin';
   if (key.startsWith('capy')) return 'capy';
+  if (key === 'atom-code' || key.startsWith('atomcode')) return 'atomcode';
   return key;
 }
 

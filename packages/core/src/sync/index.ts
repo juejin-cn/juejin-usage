@@ -60,6 +60,7 @@ import { parseCodeartsAgentIncremental } from '../parsers/codearts-agent.js';
 import { parseCindyIncremental } from '../parsers/cindy.js';
 import { parseDevinIncremental } from '../parsers/devin.js';
 import { capyApiKey, fetchCapyUsageBuckets } from '../parsers/capy.js';
+import { parseAtomCodeIncremental } from '../parsers/atomcode.js';
 import { parseGooseIncremental } from '../parsers/goose.js';
 import { parseZedIncremental } from '../parsers/zed.js';
 import { parseWarpIncremental } from '../parsers/warp.js';
@@ -796,6 +797,10 @@ export async function syncCapy(dataDir: string, config: TudConfig, _opts?: SyncS
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+export async function syncAtomcode(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
+  return syncSourceBuckets(dataDir, config, 'atomcode', parseAtomCodeIncremental, { sharedCursors: opts?.sharedCursors });
 }
 
 export async function syncCopilot(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
@@ -1760,6 +1765,7 @@ export const SYNC_SOURCE_IDS = [
   'cindy',
   'devin',
   'capy',
+  'atomcode',
 ] as const;
 
 export type SyncSourceId = (typeof SYNC_SOURCE_IDS)[number];
@@ -1777,6 +1783,7 @@ const SYNC_SOURCE_ALIASES: Record<string, SyncSourceId> = {
   'kilo-code': 'kilocode',
   minimax: 'minimax-code',
   mcode: 'minimax-code',
+  'atom-code': 'atomcode',
 };
 
 /**
@@ -1906,6 +1913,9 @@ async function syncOneSource(
       return syncDevin(dataDir, config, opts);
     case 'capy':
       return syncCapy(dataDir, config, opts);
+    case 'atomcode':
+    case 'atom-code':
+      return syncAtomcode(dataDir, config, opts);
     default:
       return {
         source,
@@ -2276,4 +2286,7 @@ export function countDevinRows(rows: QueueBucket[]): number {
 }
 export function countCapyRows(rows: QueueBucket[]): number {
   return rows.filter((r) => r.source === 'capy').length;
+}
+export function countAtomcodeRows(rows: QueueBucket[]): number {
+  return rows.filter((r) => r.source === 'atomcode').length;
 }
