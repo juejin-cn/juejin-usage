@@ -56,6 +56,7 @@ import { parseOmpIncremental, ompAgentDirCollidesWithPi } from '../parsers/omp.j
 import { parseKiloCliIncremental } from '../parsers/kilo-cli.js';
 import { parseKilocodeIncremental } from '../parsers/kilocode.js';
 import { parseCodeartsAgentIncremental } from '../parsers/codearts-agent.js';
+import { parseAtomCodeIncremental } from '../parsers/atomcode.js';
 import { parseGooseIncremental } from '../parsers/goose.js';
 import { parseZedIncremental } from '../parsers/zed.js';
 import { parseWarpIncremental } from '../parsers/warp.js';
@@ -603,6 +604,10 @@ export async function syncOpencode(dataDir: string, config: TudConfig, opts?: Sy
 
 export async function syncCodeartsAgent(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
   return syncSourceBuckets(dataDir, config, 'codearts-agent', parseCodeartsAgentIncremental, { sharedCursors: opts?.sharedCursors });
+}
+
+export async function syncAtomcode(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
+  return syncSourceBuckets(dataDir, config, 'atomcode', parseAtomCodeIncremental, { sharedCursors: opts?.sharedCursors });
 }
 
 export async function syncCopilot(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
@@ -1439,6 +1444,7 @@ export const SYNC_SOURCE_IDS = [
   'wps-comate',
   'teleagent',
   'codearts-agent',
+  'atomcode',
 ] as const;
 
 export type SyncSourceId = (typeof SYNC_SOURCE_IDS)[number];
@@ -1456,6 +1462,7 @@ const SYNC_SOURCE_ALIASES: Record<string, SyncSourceId> = {
   'kilo-code': 'kilocode',
   minimax: 'minimax-code',
   mcode: 'minimax-code',
+  'atom-code': 'atomcode',
 };
 
 /**
@@ -1579,6 +1586,9 @@ async function syncOneSource(
       return syncTeleagent(dataDir, config, opts);
     case 'codearts-agent':
       return syncCodeartsAgent(dataDir, config, opts);
+    case 'atomcode':
+    case 'atom-code':
+      return syncAtomcode(dataDir, config, opts);
     default:
       return {
         source,
@@ -1939,4 +1949,8 @@ export function countTeleagentRows(rows: QueueBucket[]): number {
 }
 export function countCodeartsAgentRows(rows: QueueBucket[]): number {
   return rows.filter((r) => r.source === 'codearts-agent').length;
+}
+
+export function countAtomcodeRows(rows: QueueBucket[]): number {
+  return rows.filter((r) => r.source === 'atomcode').length;
 }

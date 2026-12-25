@@ -37,6 +37,7 @@ import { zedDbPath } from '../parsers/zed.js';
 import { warpDbPaths } from '../parsers/warp.js';
 import { miniMaxCodeDataPaths } from '../parsers/minimax-code.js';
 import { wpsComateSessionsDir } from '../parsers/wps-comate.js';
+import { atomCodeSessionsDir } from '../parsers/atomcode.js';
 import { teleagentLogRoots } from '../parsers/teleagent.js';
 import {
   codexHomeCandidates,
@@ -226,6 +227,8 @@ export function isSyncSourcePresent(source: string): boolean {
       return anyExists(warpDbPaths());
     case 'wps-comate':
       return anyExists([wpsComateSessionsDir()]);
+    case 'atomcode':
+      return anyExists([atomCodeSessionsDir()]);
     case 'teleagent':
       return anyExists(teleagentLogRoots());
     case 'codearts-agent':

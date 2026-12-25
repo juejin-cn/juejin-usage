@@ -54,6 +54,7 @@ export * from './parsers/zed.js';
 export * from './parsers/warp.js';
 export * from './parsers/kinetaios.js';
 export * from './parsers/wps-comate.js';
+export * from './parsers/atomcode.js';
 export * from './sync/index.js';
 export * from './sync/progress.js';
 export * from './sync/poll-backoff.js';
