@@ -35,6 +35,7 @@ import {
   HEARTBEAT_INTERVAL_MS,
   getRunningOwner,
   isRuntimeOwner,
+  isTallyLocalOnly,
   type AggregateCache,
   type SyncResult,
   type TudConfig,
@@ -236,7 +237,7 @@ export async function boot(options: BootOptions = {}): Promise<void> {
   if (options.pricing !== false) await startPricingOverlayRefresh(dir, refreshed);
 
   const bucketStore = new BucketStore();
-  await bucketStore.reload(dir, resolveLocalCollectSince(refreshed));
+  await bucketStore.reload(dir, resolveLocalCollectSince(refreshed), refreshed.deviceId);
   const aggregateCache = await createAggregateCache(dir, bucketStore.getRows());
 
   runtime = { dir, config: refreshed, bucketStore, aggregateCache };
@@ -306,6 +307,10 @@ export async function boot(options: BootOptions = {}): Promise<void> {
     runSyncViaRunner: (reason, source) => runSyncFn!(reason, source),
     getHookStatus: () => getHookStatus(dir),
     getSyncProgress: () => syncProgress.snapshot(),
+    onSync: async () => {
+      readPublisher?.publish();
+      notifySynced(false);
+    },
     onConfigChange: (next) => {
       if (runtime) runtime.config = next;
       readPublisher?.publish();
@@ -316,7 +321,9 @@ export async function boot(options: BootOptions = {}): Promise<void> {
   const port = resolveDesktopHostPort();
   const httpServer = createHttpServer({ honoApp: app, staticDir: resolveDashboardDir(), host, port });
 
-  const login = createDesktopLoginHandler({
+  const login = isTallyLocalOnly()
+    ? async () => false
+    : createDesktopLoginHandler({
     hostKey: options.hostKey ?? process.env.TUD_HOST_KEY ?? '',
     apply: async (payload) => {
       const response = await app.request('/functions/tud-config', {
@@ -408,6 +415,7 @@ async function refreshFromDisk(): Promise<void> {
     await runtime.bucketStore.refresh(
       runtime.dir,
       resolveLocalCollectSince(config),
+      config.deviceId,
     );
     await runtime.aggregateCache.rebuildFromRows(runtime.bucketStore.getRows());
   });

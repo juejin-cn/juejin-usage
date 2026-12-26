@@ -1,3 +1,4 @@
+export * from './tally-mode.js';
 export * from './types.js';
 export * from './leaderboard.js';
 export * from './tool-catalog.js';
@@ -68,6 +69,7 @@ export * from './server/local-api.js';
 export * from './server/static.js';
 export * from './server/http-server.js';
 export * from './upload/index.js';
+export * from './webdav-sync/index.js';
 export * from './doctor.js';
 export * from './local-metrics.js';
 export * from './pet-sync-feedback.js';

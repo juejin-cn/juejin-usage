@@ -21,6 +21,7 @@ import { useInstallGuideUi } from '@/hooks/InstallGuideUiContext';
 import { fetchConfig, isCliBackend, triggerSync } from '@/lib/api';
 import { hasAgentRouter } from '@/lib/agent-router';
 import { GITHUB_REPO_URL } from '@/lib/downloads';
+import { TALLY_LOCAL_ONLY } from '@/lib/tally-mode';
 import { openJuejinLogin } from '@/lib/juejin-client-link';
 import {
   DATA_SYNCED_EVENT,
@@ -164,7 +165,7 @@ export function FilterChromeActions() {
   return (
     <div className="flex items-center gap-1">
       {cliBackend ? <TauriUpdateAction className={linkJuejinBtn} /> : null}
-      {cliBackend && !readOnly && linked === false ? (
+      {!TALLY_LOCAL_ONLY && cliBackend && !readOnly && linked === false ? (
         <button
           className={linkJuejinBtn}
           onClick={() => setConsentOpen(true)}

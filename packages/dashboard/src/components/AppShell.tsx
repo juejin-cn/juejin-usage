@@ -37,6 +37,7 @@ import {
   isCliBackend,
   type InstallGuideResponse,
 } from '@/lib/api';
+import { TALLY_LOCAL_ONLY } from '@/lib/tally-mode';
 import {
   openJuejinLogin,
   resolveClientLinkSearch,
@@ -214,6 +215,7 @@ export function AppShell() {
   // Preserve the existing client association flow: on a fresh CLI launch,
   // prompt once when no linked Juejin account exists.
   useEffect(() => {
+    if (TALLY_LOCAL_ONLY) return;
     if (!cliBackend) return;
     if (resolveClientLinkSearch().userId) return;
     void (async () => {

@@ -1,3 +1,4 @@
+import { isTallyLocalOnly } from '../tally-mode.js';
 import { randomUUID } from 'node:crypto';
 
 import { aggregateForIngest } from '../aggregate.js';
@@ -794,6 +795,7 @@ export function kickBackfillDrain(
   dataDir: string,
   getConfig: () => TudConfig,
 ): void {
+  if (isTallyLocalOnly()) return;
   if (drainHandle && drainHandle.dataDir === dataDir && drainHandle.loop) {
     return;
   }
@@ -847,6 +849,7 @@ export async function maybeUploadAfterSync(
   recentBuckets?: QueueBucket[],
   getConfig: () => TudConfig = () => config,
 ): Promise<CloudUploadOutcome> {
+  if (isTallyLocalOnly()) return { status: 'skipped' };
   try {
     const target = uploadTarget(config);
     let fullScan = false;
