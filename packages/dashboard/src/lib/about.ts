@@ -3,7 +3,7 @@
  * Multi-surface tools list variants in parentheses: `Claude (CLI、Desktop)`.
  */
 
-export const APP_DISPLAY_NAME = 'Juejin Usage';
+export const APP_DISPLAY_NAME = 'Tally';
 
 export type SupportedToolLine = {
   name: string;

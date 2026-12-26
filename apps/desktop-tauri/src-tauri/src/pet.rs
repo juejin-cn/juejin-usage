@@ -140,7 +140,7 @@ pub fn sync_window(app: &tauri::AppHandle) -> Result<(), String> {
     } else {
         let navigation_app = app.clone();
         let mut builder = WebviewWindowBuilder::new(app, "pet", WebviewUrl::App("pet.html".into()))
-            .title("Juejin Usage Pet")
+            .title("Tally Pet")
             .theme(Some(tauri::Theme::Light))
             .inner_size(width, height)
             .decorations(false)

@@ -1,5 +1,4 @@
 import { Link } from '@heroui/react';
-import { JUEJIN_PRIVACY_POLICY_URL } from '@/components/JuejinLoginConsentModal';
 import { SupportedToolsGrid } from '@/components/SupportedToolsGrid';
 import { APP_DISPLAY_NAME, appVersion } from '@/lib/about';
 
@@ -20,16 +19,10 @@ export function AboutContent() {
       </section>
 
       <section className="space-y-1.5">
-        <h3 className="text-sm font-medium text-foreground">隐私与协议</h3>
-        <Link
-          className="w-fit text-sm font-normal text-accent no-underline hover:no-underline"
-          href={JUEJIN_PRIVACY_POLICY_URL}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          查看用户隐私协议
-          <Link.Icon />
-        </Link>
+        <h3 className="text-sm font-medium text-foreground">数据与隐私</h3>
+        <p className="text-xs leading-5 text-foreground/65">
+          Tally 是基于 juejin-usage（MIT）构建的本地优先分支：不关联第三方账号，所有用量数据默认仅保留在本机，或按设备分片同步至你自己的 WebDAV 服务器。
+        </p>
       </section>
 
       <section className="space-y-1.5">

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Juejin Usage",
+  "productName": "Tally",
   "version": "1.4.0",
-  "identifier": "com.juejin.tud.desktop",
+  "identifier": "dev.solise.tally",
   "build": {
     "beforeDevCommand": {
       "script": "pnpm prepare:app",

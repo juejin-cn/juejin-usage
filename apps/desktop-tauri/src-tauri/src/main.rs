@@ -199,7 +199,7 @@ fn main() {
     // existing login item instead of leaving a second autostart registration.
     let autostart = tauri_plugin_autostart::Builder::new()
         .args(["--autostart"])
-        .app_name("Juejin Usage Tauri");
+        .app_name("Tally");
     #[cfg(target_os = "macos")]
     let autostart = autostart.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
     let app = tauri::Builder::default()
@@ -364,7 +364,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("Failed to start Juejin Usage");
+        .expect("Failed to start Tally");
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested {
             code: None, api, ..
