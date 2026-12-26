@@ -18,7 +18,7 @@ export function UsageReceiptModal() {
       <Modal.Backdrop variant="opaque">
         <Modal.Container className="max-w-[740px]" scroll="inside">
           <Modal.Dialog
-            aria-label="掘金用量小票"
+            aria-label="Tally 用量小票"
             className="flex min-h-0 w-[min(740px,calc(100vw-2rem))] max-w-none flex-col overflow-hidden p-0 font-sans"
             style={{
               maxHeight: 'calc(100dvh - 4rem)',

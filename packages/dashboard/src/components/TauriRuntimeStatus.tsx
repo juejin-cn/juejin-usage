@@ -30,7 +30,7 @@ export function TauriRuntimeStatus() {
       void bridge.getRuntimeNotice().then(notice => {
         if (disposed || notice === null || lastNoticeId.current === notice.id) return;
         lastNoticeId.current = notice.id;
-        queue.add({ title: '本地配置已修复', description: notice.tokenSalvaged ? '账号凭据已保留，请检查同步设置。' : '请重新关联掘金账号。', variant: 'warning' });
+        queue.add({ title: '本地配置已修复', description: '请检查本地与 WebDAV 同步设置。', variant: 'warning' });
         void bridge.acknowledgeRuntimeNotice(notice.id).catch(() => {});
       }).catch(() => {});
     };

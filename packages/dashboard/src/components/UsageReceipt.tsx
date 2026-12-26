@@ -7,6 +7,8 @@ import { StyledShareQrCode } from '@/components/ShareCardCarousel';
 import { formatTokens } from '@/lib/format';
 import { displayCostAmount, formatDisplayCost } from '@/lib/currency';
 import { useCurrency } from '@/hooks/useCurrency';
+import { TALLY_LOCAL_ONLY } from '@/lib/tally-mode';
+import { fetchWebDavConfig } from '@/lib/webdav-api';
 import { blobToDataUrl, copyShareCardPng, downloadShareCardPng } from '@/lib/share-card-image';
 import ioskeleyRegularUrl from '../assets/fonts/IoskeleyMono-Regular.woff2?url&inline';
 import ioskeleyMediumUrl from '../assets/fonts/IoskeleyMono-Medium.woff2?url&inline';
@@ -96,7 +98,22 @@ export function UsageReceipt({
   useCurrency();
   const { snapshot } = useShareSnapshot();
   const { userName, avatarLarge } = useJuejinAuth();
-  const name = userName?.trim() || '掘金用户';
+  const [tallyDeviceName, setTallyDeviceName] = useState<string>('');
+  useEffect(() => {
+    if (!TALLY_LOCAL_ONLY) return;
+    let alive = true;
+    void fetchWebDavConfig()
+      .then((cfg) => {
+        if (alive && cfg.deviceName?.trim()) setTallyDeviceName(cfg.deviceName.trim());
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const name = TALLY_LOCAL_ONLY
+    ? (tallyDeviceName || 'Tally')
+    : (userName?.trim() || '掘金用户');
   const svg = useRef<SVGSVGElement>(null);
   const printerSvg = useRef<SVGSVGElement>(null);
   const id = useId();
@@ -593,30 +610,74 @@ export function UsageReceipt({
               )}
 
               <g fill={theme.inkPrimary} fontSize="13">
-                {/* Top-left Juejin brand mark + SignPainter handwritten vector signature */}
-                <g role="img" aria-label="Juejin Usage">
-                  <title>Juejin Usage</title>
-                  <svg
-                    aria-hidden="true"
-                    x={48}
-                    y={signatureTop - 4}
-                    width={30}
-                    height={30}
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke={theme.inkAccent}
-                    strokeWidth={1.75}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M2 12l10 7.422l10 -7.422" />
-                    <path d="M7 9l5 4l5 -4" />
-                    <path d="M11 6l1 .8l1 -.8l-1 -.8l-1 .8" />
-                  </svg>
-                  <g transform={`translate(85 ${signatureTop}) scale(0.95)`}>
-                    <path d={SIGNPAINTER_SIGNATURE_PATH} fill={theme.inkAccent} />
+                {/* Top-left brand mark + signature */}
+                {TALLY_LOCAL_ONLY ? (
+                  <g role="img" aria-label="Tally">
+                    <title>Tally</title>
+                    <svg
+                      aria-hidden="true"
+                      x={48}
+                      y={signatureTop - 4}
+                      width={30}
+                      height={30}
+                      viewBox="0 0 24 24"
+                      fill={theme.inkAccent}
+                    >
+                      <g transform="translate(1.5 1.5) scale(.88)">
+                        <path d="M3.5 9.2c0-1.15.93-2.08 2.08-2.08h1.82c.56 0 1.07-.32 1.32-.82.34-.68 1.04-1.1 1.8-1.1h2.45c.56 0 1.08-.32 1.34-.82.34-.68 1.03-1.1 1.79-1.1h.32c1.15 0 2.08.93 2.08 2.08v3.84c0 1.15-.93 2.08-2.08 2.08H5.58A2.08 2.08 0 0 1 3.5 9.2Z" />
+                        <rect x="9.6" y="12.7" width="4.4" height="8.6" rx="2.2" />
+                        <path d="M20.3 1.4 21 3.4l2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2Z" />
+                      </g>
+                    </svg>
+                    <text
+                      x={86}
+                      y={signatureTop + 19}
+                      fill={theme.inkAccent}
+                      fontFamily={SERIF_FONT}
+                      fontSize="26"
+                      fontStyle="italic"
+                      fontWeight="700"
+                      letterSpacing="0.02em"
+                    >
+                      Tally
+                    </text>
+                    <text
+                      x={350}
+                      y={signatureTop + 16}
+                      textAnchor="end"
+                      fill={theme.inkMuted}
+                      fontSize="10"
+                      fontWeight="600"
+                      letterSpacing="0.14em"
+                    >
+                      USAGE RECEIPT
+                    </text>
                   </g>
-                </g>
+                ) : (
+                  <g role="img" aria-label="Juejin Usage">
+                    <title>Juejin Usage</title>
+                    <svg
+                      aria-hidden="true"
+                      x={48}
+                      y={signatureTop - 4}
+                      width={30}
+                      height={30}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke={theme.inkAccent}
+                      strokeWidth={1.75}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M2 12l10 7.422l10 -7.422" />
+                      <path d="M7 9l5 4l5 -4" />
+                      <path d="M11 6l1 .8l1 -.8l-1 -.8l-1 .8" />
+                    </svg>
+                    <g transform={`translate(85 ${signatureTop}) scale(0.95)`}>
+                      <path d={SIGNPAINTER_SIGNATURE_PATH} fill={theme.inkAccent} />
+                    </g>
+                  </g>
+                )}
 
                 {/* Receipt Metadata Key-Value Block */}
                 <g fontSize="12">
@@ -707,42 +768,100 @@ export function UsageReceipt({
                   <path d="M50 0h300" stroke={theme.inkDivider} strokeDasharray="3 3.5" />
 
                   <circle cx="71" cy="42" r="19" fill={theme.avatarBg} />
-                  <text x="71" y="47" textAnchor="middle" fontSize="14" fontWeight="700" fill={theme.inkPrimary}>
-                    {Array.from(name)[0]}
-                  </text>
-                  {avatarLarge && (
-                    <image
-                      data-avatar=""
-                      href={avatarLarge}
-                      x="52"
-                      y="23"
-                      width="38"
-                      height="38"
-                      preserveAspectRatio="xMidYMid slice"
-                      clipPath={`url(#${id}-avatar)`}
-                    />
+                  {TALLY_LOCAL_ONLY ? (
+                    <svg
+                      aria-hidden="true"
+                      x="60"
+                      y="31"
+                      width="22"
+                      height="22"
+                      viewBox="0 0 24 24"
+                      fill={theme.inkAccent}
+                    >
+                      <g transform="translate(1.5 1.5) scale(.88)">
+                        <path d="M3.5 9.2c0-1.15.93-2.08 2.08-2.08h1.82c.56 0 1.07-.32 1.32-.82.34-.68 1.04-1.1 1.8-1.1h2.45c.56 0 1.08-.32 1.34-.82.34-.68 1.03-1.1 1.79-1.1h.32c1.15 0 2.08.93 2.08 2.08v3.84c0 1.15-.93 2.08-2.08 2.08H5.58A2.08 2.08 0 0 1 3.5 9.2Z" />
+                        <rect x="9.6" y="12.7" width="4.4" height="8.6" rx="2.2" />
+                        <path d="M20.3 1.4 21 3.4l2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2Z" />
+                      </g>
+                    </svg>
+                  ) : (
+                    <>
+                      <text x="71" y="47" textAnchor="middle" fontSize="14" fontWeight="700" fill={theme.inkPrimary}>
+                        {Array.from(name)[0]}
+                      </text>
+                      {avatarLarge && (
+                        <image
+                          data-avatar=""
+                          href={avatarLarge}
+                          x="52"
+                          y="23"
+                          width="38"
+                          height="38"
+                          preserveAspectRatio="xMidYMid slice"
+                          clipPath={`url(#${id}-avatar)`}
+                        />
+                      )}
+                    </>
                   )}
                   <circle cx="71" cy="42" r="19" fill="none" stroke={theme.avatarStroke} strokeWidth="1" />
 
                   <g clipPath={`url(#${id}-user-info)`}>
-                    <title>{`@${name} · ${metaText}`}</title>
+                    <title>{`${TALLY_LOCAL_ONLY ? name : `@${name}`} · ${metaText}`}</title>
                     <text x="102" y="38" fontSize="13.5" fontWeight="700" fill={theme.inkPrimary}>
-                      @{truncateText(name, 16)}
+                      {TALLY_LOCAL_ONLY ? truncateText(name, 16) : `@${truncateText(name, 16)}`}
                     </text>
                     <text x="102" y="55" fontSize="11.5" fill={theme.inkTertiary}>
                       {truncateText(metaText, 24)}
                     </text>
                   </g>
 
-                  <g transform="translate(284 10)">
-                    <StyledShareQrCode
-                      ink={theme.inkPrimary}
-                      accent={theme.inkAccent}
-                      frameInk={theme.inkSecondary}
-                      size={66}
-                      style="pixel"
-                    />
-                  </g>
+                  {TALLY_LOCAL_ONLY ? (
+                    <g transform="translate(274 18)" aria-label="Tally Local Receipt">
+                      <g fill={theme.inkPrimary} opacity="0.88">
+                        <rect x="0" y="0" width="2" height="36" />
+                        <rect x="4" y="0" width="1" height="36" />
+                        <rect x="7" y="0" width="3" height="36" />
+                        <rect x="12" y="0" width="1.5" height="36" />
+                        <rect x="16" y="0" width="2.5" height="36" />
+                        <rect x="20.5" y="0" width="1" height="36" />
+                        <rect x="23" y="0" width="3.5" height="36" />
+                        <rect x="29" y="0" width="1.5" height="36" />
+                        <rect x="32.5" y="0" width="2" height="36" />
+                        <rect x="36.5" y="0" width="1" height="36" />
+                        <rect x="39.5" y="0" width="3" height="36" />
+                        <rect x="44.5" y="0" width="1.5" height="36" />
+                        <rect x="48" y="0" width="2.5" height="36" />
+                        <rect x="52.5" y="0" width="1" height="36" />
+                        <rect x="55.5" y="0" width="3" height="36" />
+                        <rect x="60.5" y="0" width="1.5" height="36" />
+                        <rect x="64" y="0" width="2" height="36" />
+                        <rect x="68" y="0" width="1" height="36" />
+                        <rect x="71" y="0" width="2.5" height="36" />
+                        <rect x="75" y="0" width="1" height="36" />
+                      </g>
+                      <text
+                        x="38"
+                        y="49"
+                        textAnchor="middle"
+                        fontSize="8.5"
+                        fontWeight="600"
+                        letterSpacing="0.16em"
+                        fill={theme.inkTertiary}
+                      >
+                        TALLY
+                      </text>
+                    </g>
+                  ) : (
+                    <g transform="translate(284 10)">
+                      <StyledShareQrCode
+                        ink={theme.inkPrimary}
+                        accent={theme.inkAccent}
+                        frameInk={theme.inkSecondary}
+                        size={66}
+                        style="pixel"
+                      />
+                    </g>
+                  )}
                 </g>
               </g>
           </g>

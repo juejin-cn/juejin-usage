@@ -145,7 +145,7 @@ export const RECEIPT_THEMES: readonly ReceiptTheme[] = [
   },
   {
     id: 'juejin',
-    label: '掘金蓝',
+    label: '极光蓝',
     chassisTop: '#e8f2ff',
     chassisBottom: '#d6e7ff',
     chassisStroke: '#c2dafc',

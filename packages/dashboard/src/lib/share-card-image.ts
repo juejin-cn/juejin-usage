@@ -93,7 +93,7 @@ export async function renderSharePosterPng(
 
 export function downloadShareCardPng(
   blob: Blob,
-  filename = `juejin-ai-usage-${new Date().toISOString().slice(0, 10)}.png`,
+  filename = `tally-usage-${new Date().toISOString().slice(0, 10)}.png`,
 ): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
