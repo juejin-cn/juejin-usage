@@ -29,6 +29,7 @@ import type {
 import { normalizeSyncSource } from '../sync/index.js';
 import { IDLE_SYNC_PROGRESS } from '../sync/progress.js';
 import { normalizeApiUrl, stopBackfillDrain, uploadToServer } from '../upload/index.js';
+import { mountWebDavRoutes } from '../webdav-sync/api.js';
 import {
   applyCalibrateSelectedDates,
   buildCalibratePreview,
@@ -787,6 +788,8 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
       return c.json({ success: false, message, data: null }, 502);
     }
   });
+
+  mountWebDavRoutes(app, deps);
 
   return app;
 }

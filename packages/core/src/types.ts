@@ -1,3 +1,4 @@
+import type { WebDavConfig } from './webdav-sync/types.js';
 import type {
   LocalMetricEvidence,
   LocalUsageMetrics,
@@ -658,6 +659,8 @@ export interface TudConfig {
     url?: string | null;
     ttlMs?: number | null;
   };
+  /** Optional Tally device-sharded WebDAV sync settings. */
+  webdav?: WebDavConfig;
   serverPort?: number;
   serverHost?: string;
   lastSyncAt?: string | null;

@@ -30,6 +30,8 @@ import {
   setApiBearer,
   type TudConfigView,
 } from '@/lib/api';
+import { TALLY_LOCAL_ONLY } from '@/lib/tally-mode';
+import { WebDavSyncSettings } from '@/components/WebDavSyncSettings';
 import { openJuejinLogin } from '@/lib/juejin-client-link';
 import { AboutContent } from '@/components/AboutContent';
 import { CurrencySettings } from '@/components/CurrencySettings';
@@ -56,7 +58,13 @@ const TAB_ITEMS: {
   label: string;
   description: string;
 }[] = [
-  { id: 'sync', label: '云端同步', description: '管理掘金账号关联、云端上报与本地数据校准' },
+  {
+    id: 'sync',
+    label: TALLY_LOCAL_ONLY ? 'WebDAV 同步' : '云端同步',
+    description: TALLY_LOCAL_ONLY
+      ? '通过私有 WebDAV 服务器按设备分片同步多机用量'
+      : '管理掘金账号关联、云端上报与本地数据校准',
+  },
   { id: 'subscription', label: '订阅卡片', description: '选择概览页中展示的订阅额度渠道' },
   { id: 'pet', label: '桌面宠物', description: '自定义桌面宠物形象、移动频率与同步反馈' },
   { id: 'widgets', label: '桌面卡片', description: '在桌面常驻展示 Token 用量、趋势与热力图小组件' },
@@ -124,16 +132,29 @@ export function SettingsPanel({
     switch (resolvedTab) {
       case 'sync':
         return cliMode ? (
-          <CliSyncSettings
-            onNotify={(toast) => toastQueue.add(toast)}
-            onSaved={() =>
-              toastQueue.add({
-                description: '写入本机 CLI 配置',
-                title: '已保存',
-                variant: 'success',
-              })
-            }
-          />
+          TALLY_LOCAL_ONLY ? (
+            <WebDavSyncSettings
+              onNotify={(toast) => toastQueue.add(toast)}
+              onSaved={() =>
+                toastQueue.add({
+                  description: '已保存至本机配置文件',
+                  title: 'WebDAV 配置已保存',
+                  variant: 'success',
+                })
+              }
+            />
+          ) : (
+            <CliSyncSettings
+              onNotify={(toast) => toastQueue.add(toast)}
+              onSaved={() =>
+                toastQueue.add({
+                  description: '写入本机 CLI 配置',
+                  title: '已保存',
+                  variant: 'success',
+                })
+              }
+            />
+          )
         ) : (
           <ServerAuthSettingsPanel
             onLoggedOut={() =>

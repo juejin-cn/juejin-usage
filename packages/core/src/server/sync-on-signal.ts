@@ -13,6 +13,7 @@ import {
 import type { SyncProgressTracker } from '../sync/progress.js';
 import type { TudConfig } from '../types.js';
 import { maybeUploadAfterSync } from '../upload/client.js';
+import { maybeWebDavSyncAfterLocalSync } from '../webdav-sync/sync.js';
 import { watchSyncSignals } from './sync-watcher.js';
 
 export type SyncSignalName = 'notify.signal' | 'sync.done';
@@ -89,6 +90,8 @@ export function createSyncRunner(deps: {
   ) => void | Promise<void>;
   /** Fired once after a staggered round so UI can refresh without 30 notifies. */
   onRoundComplete?: (wroteAny: boolean) => void | Promise<void>;
+  /** Fired when background WebDAV sync pulled updated remote device shards. */
+  onRemoteChanged?: () => void | Promise<void>;
   syncAllFn?: SyncAllFn;
   /** Updated for the duration of each round (startup / poll / manual / notify). */
   progressTracker?: SyncProgressTracker;
@@ -184,6 +187,14 @@ export function createSyncRunner(deps: {
             deps.getConfig,
           ),
         );
+        const webdavSync = await maybeWebDavSyncAfterLocalSync(
+          deps.dataDir,
+          cfg,
+          { onConfigUpdated: deps.setConfig },
+        ).catch(() => null);
+        if (webdavSync?.remoteChanged && deps.onRemoteChanged) {
+          await deps.onRemoteChanged();
+        }
         await writeSyncDone(deps.dataDir);
         const { config: nextCfg } = await deps.loadConfig(deps.dataDir);
         deps.setConfig?.(nextCfg);
@@ -253,6 +264,9 @@ export function watchRuntimeSignals(
         // Staggered poll already applied quietly; notify UI only when queue changed.
         if (!wroteAny) return;
         await deps.refreshFromDisk([], { forceNotify: true });
+      },
+      onRemoteChanged: async () => {
+        await deps.refreshFromDisk();
       },
       syncAllFn: deps.syncAllFn,
       progressTracker: deps.progressTracker,

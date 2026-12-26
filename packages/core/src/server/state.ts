@@ -63,31 +63,45 @@ import {
   type SyncResult,
 } from '../sync/index.js';
 import { maybeUploadAfterSync, type CloudUploadOutcome } from '../upload/client.js';
+import {
+  loadRemoteDeviceBuckets,
+  mergeLocalAndRemoteBuckets,
+} from '../webdav-sync/merge.js';
 
 export class BucketStore {
   /**
    * Queue files are append-only. Keep the latest row per bucket in memory so
    * hook-driven syncs can apply their small delta without rescanning history.
+   * Remote WebDAV device shards are tracked separately and summed on read so
+   * multi-device activity in the same half-hour never overwrites local rows.
    */
-  private rows = new Map<string, QueueBucket>();
+  private localRows = new Map<string, QueueBucket>();
+  private remoteRows = new Map<string, QueueBucket>();
+  private mergedCache: QueueBucket[] | null = null;
 
-  async reload(dataDir: string, statsSince: string): Promise<void> {
+  async reload(dataDir: string, statsSince: string, ownDeviceId?: string): Promise<void> {
     const rows = await loadRecentBuckets(dataDir, statsSince);
-    this.rows = new Map(rows.map((row) => [bucketKey(row), row]));
+    this.localRows = new Map(rows.map((row) => [bucketKey(row), row]));
+    this.remoteRows = await loadRemoteDeviceBuckets(dataDir, statsSince, ownDeviceId);
+    this.mergedCache = null;
   }
 
   getRows(): QueueBucket[] {
-    return Array.from(this.rows.values());
+    if (!this.mergedCache) {
+      this.mergedCache = mergeLocalAndRemoteBuckets(this.localRows, this.remoteRows);
+    }
+    return this.mergedCache;
   }
 
-  async refresh(dataDir: string, statsSince: string): Promise<void> {
-    await this.reload(dataDir, statsSince);
+  async refresh(dataDir: string, statsSince: string, ownDeviceId?: string): Promise<void> {
+    await this.reload(dataDir, statsSince, ownDeviceId);
   }
 
   apply(buckets: QueueBucket[]): void {
     for (const bucket of buckets) {
-      this.rows.set(bucketKey(bucket), bucket);
+      this.localRows.set(bucketKey(bucket), bucket);
     }
+    this.mergedCache = null;
   }
 }
 
