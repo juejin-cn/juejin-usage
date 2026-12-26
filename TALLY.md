@@ -18,7 +18,7 @@
 在 GitHub 创建空仓库（或 Fork `juejin-cn/juejin-usage` 并重命名为 `tally-usage`）后执行：
 
 ```bash
-git remote add origin https://github.com/<你的用户名>/tally-usage.git
+git remote add origin https://github.com/Solise127/tally-usage.git
 git push -u origin main
 git push -u origin tally
 ```

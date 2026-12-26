@@ -39,10 +39,10 @@ export const GITEE_RELEASES_URL = `${GITEE_REPO_URL}/releases`;
 export const GITEE_RELEASES_API =
   'https://gitee.com/api/v5/repos/juejin-cn/juejin-usage/releases?per_page=20&direction=desc';
 
-export const GITHUB_REPO_URL = 'https://github.com/juejin-cn/juejin-usage';
+export const GITHUB_REPO_URL = 'https://github.com/Solise127/tally-usage';
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
 export const GITHUB_RELEASES_API =
-  'https://api.github.com/repos/juejin-cn/juejin-usage/releases?per_page=20';
+  'https://api.github.com/repos/Solise127/tally-usage/releases?per_page=20';
 
 export const CLI_INSTALL_COMMAND = 'npm i -g @juejin-opensource/jusage';
 export const CLI_INSTALL_HINT = `$ ${CLI_INSTALL_COMMAND}`;

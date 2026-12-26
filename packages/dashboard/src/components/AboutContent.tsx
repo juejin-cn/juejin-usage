@@ -2,7 +2,7 @@ import { Link } from '@heroui/react';
 import { SupportedToolsGrid } from '@/components/SupportedToolsGrid';
 import { APP_DISPLAY_NAME, appVersion } from '@/lib/about';
 
-const FEEDBACK_URL = 'https://github.com/juejin-cn/juejin-usage/issues/new';
+const FEEDBACK_URL = 'https://github.com/Solise127/tally-usage/issues/new';
 
 /** Shared about body — version + supported tools. */
 export function AboutContent() {
