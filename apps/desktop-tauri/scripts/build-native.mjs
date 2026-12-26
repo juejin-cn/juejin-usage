@@ -73,7 +73,7 @@ try{
     runBundle(extraArgs);
   }
   if (isMac) {
-    const appPath = join(bundleRoot, 'macos/Juejin Usage.app');
+    const appPath = join(bundleRoot, 'macos/Tally.app');
     if (!existsSync(appPath)) throw new Error(`Missing macOS app bundle: ${appPath}`);
     verifyEmbeddedWidget(appPath);
     execFileSync('codesign',['--verify','--deep','--strict',appPath],{stdio:'inherit'});
