@@ -127,6 +127,33 @@ test('deepseek-v4.1-flash-1017 and 1214 resolve the official Flash price instead
   }
 });
 
+test('kimi-k3.2-flash resolves its own Flash price instead of being fuzzy-matched to kimi-k3 (#418)', () => {
+  for (const model of ['kimi-k3.2-flash', 'moonshotai/kimi-k3.2-flash']) {
+    const p = getModelPricing(model);
+    assert.equal(p.input, 0.3, model);
+    assert.equal(p.output, 1.2, model);
+    assert.equal(p.cache_read, 0.006, model);
+    assert.equal(p.cache_write, 0.3, model);
+  }
+
+  // WorkBuddy-style bucket (≈96% cache hit): cache reads bill at cache_read,
+  // not at the kimi-k3 flagship rate (3 / 15 / 0.3).
+  const row = makeRow({
+    source: 'workbuddy',
+    model: 'kimi-k3.2-flash',
+    input_tokens: 1_000_000,
+    cached_input_tokens: 24_000_000,
+    output_tokens: 250_000,
+  });
+  const expected = (1_000_000 * 0.3 + 24_000_000 * 0.006 + 250_000 * 1.2) / 1_000_000;
+  assert.ok(Math.abs(computeRowCost(row) - expected) < 1e-9);
+
+  // The flagship kimi-k3 keeps its own price tier.
+  const k3 = getModelPricing('kimi-k3');
+  assert.equal(k3.input, 2.9879);
+  assert.equal(k3.cache_read, 0.2988);
+});
+
 test('qwen3.8-flash resolves current global and China-region prices', () => {
   const global = getModelPricing('alibaba/qwen3.8-flash');
   assert.equal(global.input, 0.113);
