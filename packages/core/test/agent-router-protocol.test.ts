@@ -105,6 +105,19 @@ for (const source of protocols) for (const target of protocols) if (source !== t
 test('same protocol remains byte-preserving and retains advanced fields', () => {
   const input = { previous_response_id: 'x', model: 'p/m' }; assert.equal(convertRequest(input, 'responses', 'responses'), input);
 });
+test('same-protocol chat streams always request upstream usage without mutating or dropping client options', () => {
+  const base: Wire = { model: 'p/m', messages: [{ role: 'user', content: 'hi' }], stream: true };
+  const converted = convertRequest(base, 'chat', 'chat');
+  assert.deepEqual(converted.stream_options, { include_usage: true });
+  assert.equal(base.stream_options, undefined, 'client body is not mutated');
+  const withOptions = convertRequest({ ...base, stream_options: { continuous_usage_stats: true } }, 'chat', 'chat');
+  assert.deepEqual(withOptions.stream_options, { continuous_usage_stats: true, include_usage: true });
+  const already = { ...base, stream_options: { include_usage: true } };
+  assert.equal(convertRequest(already, 'chat', 'chat'), already);
+  const nonStreaming = { ...base, stream: false };
+  assert.equal(convertRequest(nonStreaming, 'chat', 'chat'), nonStreaming);
+  assert.deepEqual(convertRequest({ ...requests.messages, stream: true }, 'messages', 'chat').stream_options, { include_usage: true });
+});
 test('unsupported stateful, built-in tools, encrypted history and nontext tool results fail explicitly', () => {
   for (const extra of [{ previous_response_id: 'secret' }, { conversation: 'c' }, { tools: [{ type: 'web_search' }] }, { input: [{ type: 'reasoning', encrypted_content: 'x' }] }]) assert.throws(() => convertRequest({ ...requests.responses, ...extra }, 'responses', 'chat'), /PROTOCOL_CONVERSION_UNSUPPORTED/);
   assert.throws(() => convertRequest({ ...requests.messages, messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'x', content: [{ type: 'image', source: {} }] }] }] }, 'messages', 'chat'), /UNSUPPORTED/);
@@ -152,6 +165,15 @@ test('gateway streams before upstream finishes; client abort closes converted tr
   const response = await fetch(gw.status().baseUrl + '/messages', { method: 'POST', signal: abort.signal, headers: { authorization: `Bearer ${gw.token()}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'p/m', messages: [{ role: 'user', content: 'hi' }], stream: true, max_tokens: 20 }) });
   const reader = response.body!.getReader(); let received = ''; while (!received.includes('first')) received += new TextDecoder().decode((await reader.read()).value);
   abort.abort(); await Promise.race([closed, new Promise((_, reject) => setTimeout(() => reject(new Error('not cancelled')), 2000).unref())]); assert.equal(calls, 1);
+});
+test('gateway requests usage on same-protocol chat streams that omit stream_options (#422)', async t => {
+  let seen: Wire | undefined;
+  const upstream = await server((req, res) => { void (async () => { let raw = ''; for await (const c of req) raw += c; seen = JSON.parse(raw); res.setHeader('content-type', 'text/event-stream'); res.end('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}\n\ndata: [DONE]\n\n'); })(); }); t.after(upstream.close);
+  const gw = new AgentGateway(new RouterCredentials({ KEY: 'upstream' })); await gw.start({ version: 1, port: 0, providers: [{ id: 'p', name: 'p', protocol: 'chat', enabled: true, baseUrl: upstream.url, models: ['m'], auth: { kind: 'env', variable: 'KEY' } }], groups: [] }); t.after(() => gw.stop());
+  const response = await fetch(gw.status().baseUrl + '/chat/completions', { method: 'POST', headers: { authorization: `Bearer ${gw.token()}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'p/m', stream: true, messages: [{ role: 'user', content: 'hi' }] }) });
+  assert.equal(response.status, 200); const raw = await response.text();
+  assert.deepEqual(seen!.stream_options, { include_usage: true });
+  assert.match(raw, /"usage"/); assert.match(raw, /\[DONE\]/);
 });
 
 test('fragmented tool names are assembled before publishing their start event', () => {
