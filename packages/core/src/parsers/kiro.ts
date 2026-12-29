@@ -25,7 +25,11 @@ import {
   type BucketAccumulator,
 } from './shared.js';
 import { estimateAntigravityTokens } from './antigravity.js';
-import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
+import {
+  queryDbJson,
+  readSqliteWithSnapshot,
+  sqliteFileFingerprint,
+} from './sqlite.js';
 
 export const KIRO_COLLECTOR_CLI = 'kiro-cli';
 
@@ -42,6 +46,8 @@ const NON_TEXT_KEYS = new Set([
 type KiroExtCursors = CursorsFile & {
   kiro?: {
     seenHashes?: string[];
+    sqliteSeenHashes?: string[];
+    dbFingerprint?: string;
     files?: Record<string, { inode: number; size: number; mtimeMs: number }>;
   };
 };
@@ -268,8 +274,8 @@ function parseKiroSqlite(
   sinceMs: number,
   seenHashes: Set<string>,
   bucketState: BucketAccumulator,
-): { eventsParsed: number; filesProcessed: number } {
-  if (!existsSync(dbPath)) return { eventsParsed: 0, filesProcessed: 0 };
+): { eventsParsed: number; filesProcessed: number; liveRequestIds: Set<string> | null } {
+  if (!existsSync(dbPath)) return { eventsParsed: 0, filesProcessed: 0, liveRequestIds: null };
 
   const sqlV2 = `
     SELECT
@@ -286,12 +292,13 @@ function parseKiroSqlite(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/ENOENT|sqlite3 CLI not found|no such table/i.test(msg)) {
-      return { eventsParsed: 0, filesProcessed: 0 };
+      return { eventsParsed: 0, filesProcessed: 0, liveRequestIds: null };
     }
     throw err;
   }
 
   let eventsParsed = 0;
+  const liveRequestIds = new Set<string>();
   for (const row of rows) {
     let requests: Array<Record<string, unknown>>;
     try {
@@ -305,7 +312,9 @@ function parseKiroSqlite(
 
     for (const r of requests) {
       const requestId = typeof r.request_id === 'string' ? r.request_id : null;
-      if (!requestId || seenHashes.has(requestId)) continue;
+      if (!requestId) continue;
+      liveRequestIds.add(requestId);
+      if (seenHashes.has(requestId)) continue;
 
       const inputRaw = Number(r.input_token_count);
       const outputRaw = Number(r.output_token_count);
@@ -350,7 +359,7 @@ function parseKiroSqlite(
     }
   }
 
-  return { eventsParsed, filesProcessed: rows.length > 0 ? 1 : 0 };
+  return { eventsParsed, filesProcessed: rows.length > 0 ? 1 : 0, liveRequestIds };
 }
 
 export interface ParseKiroResult {
@@ -397,23 +406,41 @@ export async function parseKiroIncremental(
     }
   }
 
-  try {
-    const sqlite = parseKiroSqlite(kiroCliDbPath(), sinceMs, seenHashes, bucketState);
-    eventsParsed += sqlite.eventsParsed;
-    filesProcessed += sqlite.filesProcessed;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/sqlite3 CLI not found/i.test(msg)) {
-      return {
-        result: {
-          buckets: bucketsFromState(bucketState, 'kiro'),
-          eventsParsed,
-          filesProcessed,
-          skipped: filesProcessed === 0 && eventsParsed === 0,
-          error: msg,
-        },
-        cursors,
-      };
+  const dbPath = kiroCliDbPath();
+  const dbFp = sqliteFileFingerprint(dbPath);
+  if (dbFp && ext.kiro.dbFingerprint !== dbFp) {
+    const hasMigratedSqliteSeen = Array.isArray(ext.kiro.sqliteSeenHashes);
+    const sqliteSeen = new Set(
+      hasMigratedSqliteSeen ? ext.kiro.sqliteSeenHashes : (ext.kiro.seenHashes ?? []),
+    );
+    try {
+      const sqlite = parseKiroSqlite(dbPath, sinceMs, sqliteSeen, bucketState);
+      eventsParsed += sqlite.eventsParsed;
+      filesProcessed += sqlite.filesProcessed;
+      if (sqlite.liveRequestIds !== null) {
+        if (sqlite.liveRequestIds.size > 0) {
+          ext.kiro.sqliteSeenHashes = Array.from(sqliteSeen).filter((id) =>
+            sqlite.liveRequestIds!.has(id),
+          );
+        } else if (hasMigratedSqliteSeen) {
+          ext.kiro.sqliteSeenHashes = Array.from(sqliteSeen);
+        }
+        ext.kiro.dbFingerprint = dbFp;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/sqlite3 CLI not found/i.test(msg)) {
+        return {
+          result: {
+            buckets: bucketsFromState(bucketState, 'kiro'),
+            eventsParsed,
+            filesProcessed,
+            skipped: filesProcessed === 0 && eventsParsed === 0,
+            error: msg,
+          },
+          cursors,
+        };
+      }
     }
   }
 

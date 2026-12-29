@@ -25,7 +25,7 @@ import {
   shouldCommitBackfillBatch,
   splitLiveAndBackfill,
 } from './backfill.js';
-import { bucketToIngestEvent } from './events.js';
+import { CLIENT_VERSION, bucketToIngestEvent } from './events.js';
 import {
   clearUploadSlot,
   commitBucketHashes,
@@ -40,8 +40,6 @@ import {
   type UploadStateFileV2,
 } from './state.js';
 import { maxIso } from './window.js';
-
-const CLIENT_VERSION = 'jusage-1.0.0';
 
 export interface UploadResult {
   uploaded: number;

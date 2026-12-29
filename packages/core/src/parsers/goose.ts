@@ -3,7 +3,7 @@
  *
  * SQLite sessions table with cumulative accumulated_* token columns.
  */
-import { existsSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,13 +13,16 @@ import {
   accumulateBucket,
   bucketsFromState,
   computeTotalTokens,
+  pruneUnseenCursorMessages,
   type BucketAccumulator,
 } from './shared.js';
-import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
+import {
+  queryDbJson,
+  readSqliteWithSnapshot,
+  sqliteFileFingerprint,
+} from './sqlite.js';
 
 export const GOOSE_COLLECTOR = 'goose';
-
-const MAX_SESSION_TOTALS = 10_000;
 
 type GooseSessionTotals = {
   input: number;
@@ -125,26 +128,18 @@ function readGooseSessionsFromSqlite(dbPath: string): Record<string, unknown>[] 
   return queryDbJson(dbPath, sql, { maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
 }
 
-function capSessionTotals(sessionTotals: Record<string, GooseSessionTotals>): void {
-  const entries = Object.entries(sessionTotals);
-  if (entries.length <= MAX_SESSION_TOTALS) return;
-  entries.sort((a, b) => b[1].total - a[1].total);
-  for (const k of Object.keys(sessionTotals)) delete sessionTotals[k];
-  for (const [id, totals] of entries.slice(0, MAX_SESSION_TOTALS)) {
-    sessionTotals[id] = totals;
-  }
-}
-
 function parseGooseRows(
   rows: Record<string, unknown>[],
   sinceMs: number,
   sessionTotals: Record<string, GooseSessionTotals>,
   bucketState: BucketAccumulator,
+  liveSessionIds: Set<string>,
 ): number {
   let eventsParsed = 0;
 
   for (const row of rows) {
     if (!row || typeof row.id !== 'string') continue;
+    liveSessionIds.add(row.id);
 
     const model = parseGooseModelName(row.model_config_json);
     if (!model) continue;
@@ -230,21 +225,13 @@ export async function parseGooseIncremental(
     return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
   }
 
-  const cursorDbMtime = Number.isFinite(cursors.goose.lastDbMtimeMs)
-    ? cursors.goose.lastDbMtimeMs!
-    : 0;
-  let currentMtime = 0;
-  try {
-    currentMtime = statSync(resolvedDb).mtimeMs;
-  } catch (err) {
-    if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT') {
-      cursors.goose.updatedAt = new Date().toISOString();
-      return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
-    }
-    throw err;
+  const fp = sqliteFileFingerprint(resolvedDb);
+  if (!fp) {
+    cursors.goose.updatedAt = new Date().toISOString();
+    return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
   }
 
-  if (currentMtime > 0 && currentMtime === cursorDbMtime) {
+  if (cursors.goose.dbFingerprint === fp) {
     cursors.goose.updatedAt = new Date().toISOString();
     return {
       result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true },
@@ -253,13 +240,14 @@ export async function parseGooseIncremental(
   }
 
   const bucketState: BucketAccumulator = new Map();
+  const liveSessionIds = new Set<string>();
   let eventsParsed = 0;
   let filesProcessed = 0;
 
   try {
     const rows = readSqliteWithSnapshot(resolvedDb, (snap) => readGooseSessionsFromSqlite(snap));
     filesProcessed = rows.length > 0 ? 1 : 0;
-    eventsParsed = parseGooseRows(rows, sinceMs, sessionTotals, bucketState);
+    eventsParsed = parseGooseRows(rows, sinceMs, sessionTotals, bucketState, liveSessionIds);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/ENOENT|sqlite3 CLI not found/i.test(msg)) {
@@ -277,8 +265,9 @@ export async function parseGooseIncremental(
     throw err;
   }
 
-  capSessionTotals(sessionTotals);
-  cursors.goose.lastDbMtimeMs = currentMtime;
+  pruneUnseenCursorMessages(sessionTotals, liveSessionIds);
+  cursors.goose.dbFingerprint = fp;
+  delete cursors.goose.lastDbMtimeMs;
   cursors.goose.updatedAt = new Date().toISOString();
 
   return {

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import type { IngestBucket } from '../src/types.js';
+import { CLIENT_VERSION } from '../src/upload/events.js';
 import {
   clearUploadSlot,
   diffUploadBuckets,
@@ -36,6 +37,11 @@ function bucket(hour: string, tokens = 10): IngestBucket {
     conversation_count: 1,
   };
 }
+
+test('CLIENT_VERSION reflects package version rather than hardcoded 1.0.0', () => {
+  assert.match(CLIENT_VERSION, /^jusage-\d+\.\d+\.\d+/);
+  assert.notEqual(CLIENT_VERSION, 'jusage-1.0.0');
+});
 
 test('normalizeApiUrl strips trailing slash', () => {
   assert.equal(normalizeApiUrl('https://a.example/'), 'https://a.example');

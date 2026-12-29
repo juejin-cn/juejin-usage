@@ -1,7 +1,25 @@
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 
 import type { IngestBucket } from '../types.js';
 import { ingestBucketKey } from '../queue/keys.js';
+
+function resolveClientVersion(): string {
+  const req = createRequire(import.meta.url);
+  for (const rel of ['../../package.json', '../../../package.json']) {
+    try {
+      const pkg = req(rel) as { name?: string; version?: string };
+      if (pkg.name === '@juejin-opensource/jusage-core' && typeof pkg.version === 'string' && pkg.version.trim()) {
+        return `jusage-${pkg.version.trim()}`;
+      }
+    } catch {
+      // Try next relative path (dist/ vs dist-test/src/).
+    }
+  }
+  return 'jusage-1.0.0';
+}
+
+export const CLIENT_VERSION = resolveClientVersion();
 
 const SOURCE_TO_INTEGRATION: Record<string, string> = {
   claude: 'claude-code',

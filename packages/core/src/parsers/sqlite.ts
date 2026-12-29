@@ -67,19 +67,24 @@ function queryViaCli(
   return JSON.parse(trimmed) as Record<string, unknown>[];
 }
 
-function dbFileStamp(dbPath: string): string {
+/**
+ * Fingerprint a SQLite database including its `-wal` sidecar (if present).
+ * In WAL mode new writes hit `-wal` without bumping the main DB's mtime until
+ * checkpoint, so callers must check both files before short-circuiting a scan.
+ */
+export function sqliteFileFingerprint(dbPath: string): string | null {
   try {
     const st = statSync(dbPath);
     let wal = '0';
     try {
       const w = statSync(`${dbPath}-wal`);
-      wal = `${w.mtimeMs}:${w.size}`;
+      wal = `${w.ino}:${w.mtimeMs}:${w.size}`;
     } catch {
       // no WAL
     }
-    return `${st.mtimeMs}:${st.size}:${wal}`;
+    return `${st.ino}:${st.mtimeMs}:${st.size}:${wal}`;
   } catch {
-    return 'missing';
+    return null;
   }
 }
 
@@ -95,10 +100,10 @@ export function queryDbJson(
   sql: string,
   opts?: { timeout?: number; maxBuffer?: number; readOnly?: boolean },
 ): Record<string, unknown>[] {
-  const stamp = dbFileStamp(dbPath);
+  const stamp = sqliteFileFingerprint(dbPath);
   const key = `${dbPath}\n${sql}`;
   const hit = sqliteQueryCache.get(key);
-  if (hit && hit.stamp === stamp && stamp !== 'missing') {
+  if (stamp && hit && hit.stamp === stamp) {
     return hit.rows;
   }
 
@@ -113,7 +118,7 @@ export function queryDbJson(
   } else {
     rows = queryViaCli(dbPath, sql, opts);
   }
-  if (stamp !== 'missing') {
+  if (stamp) {
     sqliteQueryCache.set(key, { stamp, rows });
   }
   return rows;

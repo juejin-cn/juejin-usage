@@ -15,7 +15,11 @@ import {
   computeTotalTokens,
   type BucketAccumulator,
 } from './shared.js';
-import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
+import {
+  queryDbJson,
+  readSqliteWithSnapshot,
+  sqliteFileFingerprint,
+} from './sqlite.js';
 import {
   decryptTraeDatabaseToTemp,
   loadTraeSqlcipherKeyFile,
@@ -90,9 +94,9 @@ function parseTurnsFromPlainDb(
   dbPath: string,
   collector: string,
   sinceMs: number,
-  seenHashes: Set<string>,
   bucketState: BucketAccumulator,
 ): number {
+  const seenHashes = new Set<string>();
   // Keep SELECT to columns that exist across Trae builds; optional fields
   // are best-effort via follow-up queries if needed.
   const sqlVariants = [
@@ -172,6 +176,7 @@ export interface ParseTraeResult {
   eventsParsed: number;
   filesProcessed: number;
   traeCnIssue?: 'missing-key' | 'read-failed';
+  snapshot?: boolean;
   skipped?: boolean;
   error?: string;
 }
@@ -191,14 +196,15 @@ export async function parseTraeIncremental(
   const dataDir = options?.dataDir ?? DEFAULT_DATA_DIR;
 
   if (!cursors.trae) {
-    cursors.trae = { seenHashes: [], lastError: null };
+    cursors.trae = { dbFingerprints: {}, lastError: null };
   }
   const trae = cursors.trae;
-  const seenHashes = new Set(trae.seenHashes ?? []);
+  if (!trae.dbFingerprints) trae.dbFingerprints = {};
   const bucketState: BucketAccumulator = new Map();
 
   let eventsParsed = 0;
   let filesProcessed = 0;
+  let anyUnchanged = false;
   let traeCnIssue: ParseTraeResult['traeCnIssue'];
   const missingKeys: string[] = [];
   const errors: string[] = [];
@@ -206,13 +212,20 @@ export async function parseTraeIncremental(
   for (const entry of traeAgentDbEntries()) {
     if (options?.skipGlobal && entry.collector === TRAE_COLLECTOR_IDE) continue;
     const envPath = envDecryptedDbPath(entry.collector);
-    const encryptedExists = existsSync(entry.dbPath);
+    const hasEnvPlain = Boolean(envPath && existsSync(envPath));
+    const sourcePath = hasEnvPlain ? envPath! : entry.dbPath;
+    if (!hasEnvPlain && !existsSync(entry.dbPath)) continue;
+
+    const fp = sqliteFileFingerprint(sourcePath);
+    if (fp && trae.dbFingerprints[sourcePath] === fp) {
+      anyUnchanged = true;
+      continue;
+    }
 
     let decryptedPath: string | null = null;
     try {
-      let plainPath = envPath;
-      if (!plainPath || !existsSync(plainPath)) {
-        if (!encryptedExists) continue;
+      let plainPath = sourcePath;
+      if (!hasEnvPlain) {
         const key = loadTraeSqlcipherKeyFile(traeSqlcipherKeyPath(dataDir, entry.collector));
         if (!key) {
           missingKeys.push(entry.collector);
@@ -226,8 +239,12 @@ export async function parseTraeIncremental(
         plainPath = decryptedPath;
       }
       eventsParsed += parseTurnsFromPlainDb(
-        plainPath, entry.collector, sinceMs, seenHashes, bucketState,
+        plainPath,
+        entry.collector,
+        sinceMs,
+        bucketState,
       );
+      if (fp) trae.dbFingerprints[sourcePath] = fp;
       filesProcessed += 1;
     } catch (err) {
       if (entry.collector === TRAE_COLLECTOR_CN_IDE) traeCnIssue = 'read-failed';
@@ -237,22 +254,28 @@ export async function parseTraeIncremental(
     }
   }
 
-  trae.seenHashes = Array.from(seenHashes).slice(-50_000);
+  if (errors.length === 0 && missingKeys.length === 0) {
+    delete trae.seenHashes;
+  }
 
   const diagnostics = [
-    ...missingKeys.map(c =>
-      `${c}: place SQLCipher key at ${traeSqlcipherKeyPath(dataDir, c)} (see trae-db-recovery)`),
+    ...missingKeys.map(
+      (c) =>
+        `${c}: place SQLCipher key at ${traeSqlcipherKeyPath(dataDir, c)} (see trae-db-recovery)`,
+    ),
     ...errors,
   ];
   trae.lastError = diagnostics.length ? diagnostics.join('; ') : null;
+
   return {
     result: {
       buckets: bucketsFromState(bucketState, 'trae'),
       eventsParsed,
       filesProcessed,
+      ...(filesProcessed > 0 ? { snapshot: true } : {}),
       ...(traeCnIssue ? { traeCnIssue } : {}),
       ...(trae.lastError ? { error: trae.lastError } : {}),
-      ...(trae.lastError && !filesProcessed ? { skipped: true } : {}),
+      ...(trae.lastError && !filesProcessed && !anyUnchanged ? { skipped: true } : {}),
     },
     cursors,
   };

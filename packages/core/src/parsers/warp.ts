@@ -5,7 +5,7 @@
  * in `agent_conversations.conversation_data`. There is no input/output/cache
  * split; warp_tokens + byok_tokens are recorded as input_tokens.
  */
-import { existsSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,11 +18,14 @@ import {
   computeTotalTokens,
   type BucketAccumulator,
 } from './shared.js';
-import { queryDbJson, readSqliteWithSnapshot, sqliteTableExists } from './sqlite.js';
+import {
+  queryDbJson,
+  readSqliteWithSnapshot,
+  sqliteFileFingerprint,
+  sqliteTableExists,
+} from './sqlite.js';
 
 export const WARP_COLLECTOR = 'warp';
-
-const MAX_CONVERSATION_TOTALS = 10_000;
 
 type WarpConversationTotals = { tokens: number };
 
@@ -123,16 +126,6 @@ function toCount(value: unknown): number {
 
 function conversationKey(conversationId: string, model: string): string {
   return `${conversationId}|${model}`;
-}
-
-function capConversationTotals(totals: Record<string, WarpConversationTotals>): void {
-  const entries = Object.entries(totals);
-  if (entries.length <= MAX_CONVERSATION_TOTALS) return;
-  entries.sort((a, b) => b[1].tokens - a[1].tokens);
-  for (const k of Object.keys(totals)) delete totals[k];
-  for (const [id, value] of entries.slice(0, MAX_CONVERSATION_TOTALS)) {
-    totals[id] = value;
-  }
 }
 
 function readWarpRows(dbPath: string): Record<string, unknown>[] {
@@ -240,9 +233,9 @@ export async function parseWarpIncremental(
   const sinceMs = new Date(statsSince).getTime();
   if (!cursors.warp) cursors.warp = {};
   if (!cursors.warp.conversationTotals) cursors.warp.conversationTotals = {};
-  if (!cursors.warp.dbMtimes) cursors.warp.dbMtimes = {};
+  if (!cursors.warp.dbFingerprints) cursors.warp.dbFingerprints = {};
   const conversationTotals = cursors.warp.conversationTotals;
-  const dbMtimes = cursors.warp.dbMtimes;
+  const dbFingerprints = cursors.warp.dbFingerprints;
 
   const dbs = existingWarpDbPaths();
   if (dbs.length === 0) {
@@ -257,22 +250,15 @@ export async function parseWarpIncremental(
 
   try {
     for (const dbPath of dbs) {
-      let currentMtime = 0;
-      try {
-        currentMtime = statSync(dbPath).mtimeMs;
-      } catch (err) {
-        if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT') {
-          continue;
-        }
-        throw err;
-      }
-      if (currentMtime > 0 && currentMtime === dbMtimes[dbPath]) continue;
+      const fp = sqliteFileFingerprint(dbPath);
+      if (!fp) continue;
+      if (dbFingerprints[dbPath] === fp) continue;
 
       const rows = readSqliteWithSnapshot(dbPath, (snap) => readWarpRows(snap));
       anyRead = true;
       filesProcessed += 1;
       eventsParsed += parseWarpRows(rows, sinceMs, conversationTotals, bucketState);
-      dbMtimes[dbPath] = currentMtime;
+      dbFingerprints[dbPath] = fp;
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -299,7 +285,7 @@ export async function parseWarpIncremental(
     };
   }
 
-  capConversationTotals(conversationTotals);
+  delete cursors.warp.dbMtimes;
   cursors.warp.updatedAt = new Date().toISOString();
 
   return {

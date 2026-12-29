@@ -233,6 +233,7 @@ async function syncSourceBuckets(
       buckets: QueueBucket[];
       eventsParsed: number;
       filesProcessed: number;
+      snapshot?: boolean;
       skipped?: boolean;
       error?: string;
     };
@@ -286,19 +287,47 @@ async function syncSourceBuckets(
   );
   const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
 
-  // Widening the local range (7D → 90D) clears cursors so parsers backfill.
-  // Their output then repeats rows the queue already has, so adding it on top
-  // would count every already ingested event twice. Snapshot rows replace.
-  const snapshot = parsedFullRescan(statefulBefore, cursors);
+  // Full-DB snapshot parsers (and full rescans after clearing cursors) emit
+  // complete bucket totals for their window, so snapshot rows replace existing
+  // buckets instead of adding on top of them.
+  const snapshot = Boolean(result.snapshot) || parsedFullRescan(statefulBefore, cursors);
 
   const toAppend: QueueBucket[] = [];
   const working = new Map(existingMap);
+  const freshKeys = new Set<string>();
   for (const delta of result.buckets) {
     const key = bucketKey(delta);
+    freshKeys.add(key);
     const prev = working.get(key);
     working.set(key, snapshot ? delta : prev ? mergeBuckets(prev, delta) : delta);
   }
   const touched = new Set(result.buckets.map((bucket) => unknownAlignGroupKey(bucket)));
+  if (snapshot) {
+    // A snapshot already includes the full truth for its touched groups; retract
+    // any stale `unknown` row that disappeared so `alignUnknownIntoDominant`
+    // does not add its old tokens on top of the replacement bucket.
+    for (const [key, row] of working) {
+      if (
+        row.source === source &&
+        row.model === UNKNOWN_MODEL &&
+        !freshKeys.has(key) &&
+        touched.has(unknownAlignGroupKey(row)) &&
+        (row.total_tokens > 0 || row.conversation_count > 0)
+      ) {
+        working.set(key, {
+          ...row,
+          input_tokens: 0,
+          output_tokens: 0,
+          cached_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+          reasoning_output_tokens: 0,
+          total_tokens: 0,
+          conversation_count: 0,
+          ...(row.reported_cost_usd != null ? { reported_cost_usd: 0 } : {}),
+        });
+      }
+    }
+  }
   const everyCodeUnknownGroups = new Set<string>();
   if (source === 'codex') {
     for (const row of working.values()) {
