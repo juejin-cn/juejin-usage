@@ -58,6 +58,8 @@ import { parseKiloCliIncremental } from '../parsers/kilo-cli.js';
 import { parseKilocodeIncremental } from '../parsers/kilocode.js';
 import { parseCodeartsAgentIncremental } from '../parsers/codearts-agent.js';
 import { parseCindyIncremental } from '../parsers/cindy.js';
+import { parseDevinIncremental } from '../parsers/devin.js';
+import { capyApiKey, fetchCapyUsageBuckets } from '../parsers/capy.js';
 import { parseGooseIncremental } from '../parsers/goose.js';
 import { parseZedIncremental } from '../parsers/zed.js';
 import { parseWarpIncremental } from '../parsers/warp.js';
@@ -693,6 +695,107 @@ export async function syncCodeartsAgent(dataDir: string, config: TudConfig, opts
 
 export async function syncCindy(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
   return syncSourceBuckets(dataDir, config, 'cindy', parseCindyIncremental, { sharedCursors: opts?.sharedCursors });
+}
+
+export async function syncDevin(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
+  return syncSourceBuckets(dataDir, config, 'devin', parseDevinIncremental, { sharedCursors: opts?.sharedCursors });
+}
+
+const CAPY_SYNC_MIN_INTERVAL_MS = 5 * 60_000;
+
+function replaceSourceSnapshot(
+  existing: QueueBucket[],
+  fresh: QueueBucket[],
+  source: string,
+  since: string,
+): QueueBucket[] {
+  const replacement = new Map(fresh.map((row) => [bucketKey(row), row]));
+  const changed: QueueBucket[] = [];
+  for (const previous of existing) {
+    if (previous.source !== source || previous.hour_start < since) continue;
+    const next = replacement.get(bucketKey(previous)) ?? {
+      ...previous,
+      input_tokens: 0,
+      output_tokens: 0,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 0,
+      conversation_count: 0,
+      ...(previous.reported_cost_usd != null ? { reported_cost_usd: 0 } : {}),
+    };
+    replacement.delete(bucketKey(previous));
+    if (bucketChanged(previous, next)) changed.push(next);
+  }
+  return [...changed, ...replacement.values()];
+}
+
+export async function syncCapy(dataDir: string, config: TudConfig, _opts?: SyncSourceOptions): Promise<SyncResult> {
+  const apiKey = capyApiKey();
+  if (!apiKey) {
+    return {
+      source: 'capy',
+      eventsParsed: 0,
+      filesProcessed: 0,
+      bucketsWritten: 0,
+      writtenBuckets: [],
+      skipped: true,
+      error: 'CAPY_API_KEY 未配置',
+    };
+  }
+  const collectSince = resolveLocalCollectSince(config);
+  const statePath = join(dataDir, 'capy-usage-state.json');
+  let previous: { lastFetchAt?: number; since?: string } | undefined;
+  try {
+    previous = JSON.parse(await readFile(statePath, 'utf8')) as { lastFetchAt?: number; since?: string };
+  } catch {
+    // first sync
+  }
+  if (
+    !process.env.CAPY_SYNC_FORCE &&
+    previous?.since === collectSince &&
+    typeof previous.lastFetchAt === 'number' &&
+    Date.now() - previous.lastFetchAt < CAPY_SYNC_MIN_INTERVAL_MS
+  ) {
+    return {
+      source: 'capy',
+      eventsParsed: 0,
+      filesProcessed: 0,
+      bucketsWritten: 0,
+      writtenBuckets: [],
+      skipped: true,
+    };
+  }
+  try {
+    const { buckets: fresh, itemsParsed } = await fetchCapyUsageBuckets({
+      apiKey,
+      sinceIso: collectSince,
+    });
+    const existing = await loadBucketsForRange(dataDir, collectSince);
+    const changes = replaceSourceSnapshot(existing, fresh, 'capy', collectSince);
+    if (changes.length > 0) await appendBuckets(dataDir, changes);
+    await mkdir(dataDir, { recursive: true });
+    const temporary = `${statePath}.${process.pid}.tmp`;
+    await writeFile(temporary, JSON.stringify({ lastFetchAt: Date.now(), since: collectSince }), { mode: 0o600 });
+    await rename(temporary, statePath);
+    await setLastSyncAt(dataDir, config);
+    return {
+      source: 'capy',
+      eventsParsed: itemsParsed,
+      filesProcessed: 1,
+      bucketsWritten: changes.length,
+      writtenBuckets: changes,
+    };
+  } catch (err) {
+    return {
+      source: 'capy',
+      eventsParsed: 0,
+      filesProcessed: 0,
+      bucketsWritten: 0,
+      writtenBuckets: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 export async function syncCopilot(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
@@ -1655,6 +1758,8 @@ export const SYNC_SOURCE_IDS = [
   'teleagent',
   'codearts-agent',
   'cindy',
+  'devin',
+  'capy',
 ] as const;
 
 export type SyncSourceId = (typeof SYNC_SOURCE_IDS)[number];
@@ -1797,6 +1902,10 @@ async function syncOneSource(
       return syncCodeartsAgent(dataDir, config, opts);
     case 'cindy':
       return syncCindy(dataDir, config, opts);
+    case 'devin':
+      return syncDevin(dataDir, config, opts);
+    case 'capy':
+      return syncCapy(dataDir, config, opts);
     default:
       return {
         source,
@@ -2161,4 +2270,10 @@ export function countCodeartsAgentRows(rows: QueueBucket[]): number {
 
 export function countCindyRows(rows: QueueBucket[]): number {
   return rows.filter((r) => r.source === 'cindy').length;
+}
+export function countDevinRows(rows: QueueBucket[]): number {
+  return rows.filter((r) => r.source === 'devin').length;
+}
+export function countCapyRows(rows: QueueBucket[]): number {
+  return rows.filter((r) => r.source === 'capy').length;
 }

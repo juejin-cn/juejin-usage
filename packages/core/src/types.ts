@@ -489,6 +489,12 @@ export interface CursorsFile {
       }
     >;
   };
+  devin?: {
+    /** Highest message_nodes.row_id already scanned. */
+    lastRowId?: number;
+    /** Bounded recent request keys used to ignore duplicate tree nodes. */
+    seenRequests?: string[];
+  };
   kimi?: {
     seenIds?: string[];
     fileOffsets?: Record<string, { size: number; inode?: number; ino?: number; mtimeMs?: number; offset?: number; model?: string }>;

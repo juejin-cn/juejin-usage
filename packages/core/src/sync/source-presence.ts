@@ -32,6 +32,8 @@ import { resolveWorkbuddyHome } from '../parsers/workbuddy.js';
 import { zcodeDbPath } from '../parsers/zcode.js';
 import { codeartsAgentDbPath } from '../parsers/codearts-agent.js';
 import { cindyDbPaths } from '../parsers/cindy.js';
+import { devinCliDbCandidates } from '../parsers/devin.js';
+import { hasCapyApiKey } from '../parsers/capy.js';
 import { dshHomes } from '../parsers/dsh.js';
 import { kinetaiosDbPath } from '../parsers/kinetaios.js';
 import { zedDbPath } from '../parsers/zed.js';
@@ -233,6 +235,10 @@ export function isSyncSourcePresent(source: string): boolean {
       return anyExists([codeartsAgentDbPath()]);
     case 'cindy':
       return cindyDbPaths().length > 0;
+    case 'devin':
+      return anyExists(devinCliDbCandidates());
+    case 'capy':
+      return hasCapyApiKey();
     default:
       return true;
   }

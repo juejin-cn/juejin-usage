@@ -8,9 +8,14 @@ const require = createRequire(import.meta.url);
 
 let nodeSqlite: { DatabaseSync?: new (path: string, opts?: { readOnly?: boolean }) => SqliteDb } | null | undefined;
 
-interface SqliteDb {
-  prepare(sql: string): { all(): Record<string, unknown>[] };
+export interface SqliteDb {
+  prepare(sql: string): { all(...params: unknown[]): Record<string, unknown>[] };
   close(): void;
+}
+
+/** Open a read-only node:sqlite handle, or null when node:sqlite is unavailable. */
+export function openSqliteReadOnly(dbPath: string): SqliteDb | null {
+  return openNodeSqlite(dbPath);
 }
 
 function getNodeSqlite() {

@@ -46,6 +46,8 @@ export const SOURCE_COLORS: Record<string, string> = {
   teleagent: 'var(--source-teleagent)',
   'codearts-agent': 'var(--source-codearts-agent)',
   cindy: 'var(--source-cindy)',
+  devin: 'var(--source-devin)',
+  capy: 'var(--source-capy)',
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -92,6 +94,8 @@ const SOURCE_LABELS: Record<string, string> = {
   teleagent: 'TeleAgent',
   'codearts-agent': 'CodeArts Agent',
   cindy: 'Cindy',
+  devin: 'Devin',
+  capy: 'Capy',
 };
 
 /** Local `claude` ↔ Server ingest `claude-code` (and similar aliases). */
@@ -152,6 +156,8 @@ function canonicalSource(source: string): string {
   if (key.startsWith('teleagent')) return 'teleagent';
   if (key.startsWith('codearts')) return 'codearts-agent';
   if (key.startsWith('cindy')) return 'cindy';
+  if (key.startsWith('devin')) return 'devin';
+  if (key.startsWith('capy')) return 'capy';
   return key;
 }
 
