@@ -29,6 +29,7 @@ import {
   accumulateBucket,
   bucketsFromState,
   computeTotalTokens,
+  pruneUnseenCursorMessages,
   splitRootsEnv,
   type BucketAccumulator,
 } from './shared.js';
@@ -491,26 +492,6 @@ function loadCodebuddyAppSessionCwds(dbPath: string): Map<string, string> {
   return map;
 }
 
-/** Hard cap on tracked extension message files; the oldest-modified are dropped first. */
-const EXT_FILE_MTIMES_CAP = 20_000;
-
-/**
- * The mtime map lives in the shared cursors file (one entry per assistant
- * message file), so it must not grow forever. Evicting an entry is safe: the
- * worst case is the file being re-read on a later run, where `extSeenIds`
- * dedups it — and messages older than the stats window are re-marked seen
- * without being counted again.
- */
-function capExtFileMtimes(map: Record<string, number>): Record<string, number> {
-  const keys = Object.keys(map);
-  if (keys.length <= EXT_FILE_MTIMES_CAP) return map;
-  const dropped = keys
-    .sort((a, b) => map[a]! - map[b]!)
-    .slice(0, keys.length - EXT_FILE_MTIMES_CAP);
-  for (const key of dropped) delete map[key];
-  return map;
-}
-
 function normalizeModel(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
@@ -753,9 +734,9 @@ export async function parseCodebuddyIncremental(
     filesProcessed += 1;
   }
 
-  // Step-level billing put ~8x more records in these files than one-per-turn
-  // did, so the dedup window matches the other parsers instead of 10k.
-  ext.codebuddy.seenIds = Array.from(seenIds).slice(-50_000);
+  // Keep every seen id. Dropping the oldest ones would recount history that
+  // the queue already holds.
+  ext.codebuddy.seenIds = Array.from(seenIds);
 
   // Channel 2 — App / editor extension history. Where the desktop app and the
   // VSCode / Cursor plugin actually record usage.
@@ -801,10 +782,12 @@ export async function parseCodebuddyIncremental(
 
   let extEventsParsed = 0;
   let extFilesProcessed = 0;
+  const presentExtFiles = new Set<string>();
 
   for (const entry of extensionFiles) {
     const st = await stat(entry.file).catch(() => null);
     if (!st?.isFile()) continue;
+    presentExtFiles.add(entry.file);
 
     // One file per message, so mtime is enough to skip untouched history.
     const prevMtime = extFileMtimes[entry.file];
@@ -853,8 +836,13 @@ export async function parseCodebuddyIncremental(
     extEventsParsed += 1;
   }
 
-  ext.codebuddy.extSeenIds = Array.from(extSeenIds).slice(-50_000);
-  ext.codebuddy.extFileMtimes = capExtFileMtimes(extFileMtimes);
+  // Prune mtime entries only for files that disappeared from disk; never evict
+  // live files with a fixed cap, or untouched history gets re-read and recounted.
+  if (!opts?.extensionFiles && !opts?.projectFiles && presentExtFiles.size > 0) {
+    pruneUnseenCursorMessages(extFileMtimes, presentExtFiles);
+  }
+  ext.codebuddy.extSeenIds = Array.from(extSeenIds);
+  ext.codebuddy.extFileMtimes = extFileMtimes;
 
   return {
     result: {

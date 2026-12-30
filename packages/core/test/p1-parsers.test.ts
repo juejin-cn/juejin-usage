@@ -489,7 +489,7 @@ test('parseZcodeIncremental reads model_usage table and dedupes', async () => {
   }
 });
 
-test('parseZcodeIncremental caps retained message snapshots', async () => {
+test('parseZcodeIncremental drops legacy 50k message snapshots in favor of dbFingerprint', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-zcode-message-cap-'));
   const previousZcodeHome = process.env.ZCODE_HOME;
   process.env.ZCODE_HOME = home;
@@ -518,14 +518,14 @@ test('parseZcodeIncremental caps retained message snapshots', async () => {
         { lastTotals },
       ]),
     );
-    const cursors = { zcode: { messages } };
+    const cursors: { zcode?: { dbFingerprint?: string; messages?: typeof messages } } = {
+      zcode: { messages },
+    };
 
-    await parseZcodeIncremental(cursors, SINCE);
-
-    const retainedMessageKeys = Object.keys(cursors.zcode.messages);
-    assert.equal(retainedMessageKeys.length, 50_000);
-    assert.equal(retainedMessageKeys[0], 'session|message-1');
-    assert.equal(retainedMessageKeys.at(-1), 'session|message-50000');
+    const first = await parseZcodeIncremental(cursors, SINCE);
+    assert.equal(first.result.snapshot, true);
+    assert.equal(typeof cursors.zcode?.dbFingerprint, 'string');
+    assert.equal(cursors.zcode?.messages, undefined);
   } finally {
     if (previousZcodeHome === undefined) delete process.env.ZCODE_HOME;
     else process.env.ZCODE_HOME = previousZcodeHome;

@@ -3,7 +3,6 @@
  *
  * Reads cumulative token usage from threads.db BLOB payloads (json or zstd).
  */
-import { statSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 import * as zlib from 'node:zlib';
@@ -16,11 +15,14 @@ import {
   computeTotalTokens,
   type BucketAccumulator,
 } from './shared.js';
-import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
+import {
+  queryDbJson,
+  readSqliteWithSnapshot,
+  sqliteFileFingerprint,
+} from './sqlite.js';
 
 export const ZED_COLLECTOR = 'zed';
 
-const MAX_THREAD_TOTALS = 10_000;
 const MAX_ZED_THREAD_JSON_BYTES = 32 * 1024 * 1024;
 
 type ZedThreadTotals = {
@@ -160,20 +162,6 @@ function readZedThreadRowsFromSqlite(
   return queryDbJson(dbPath, query, { maxBuffer: 256 * 1024 * 1024, timeout: 60_000 });
 }
 
-function capThreadTotals(threadTotals: Record<string, ZedThreadTotals>): void {
-  const entries = Object.entries(threadTotals);
-  if (entries.length <= MAX_THREAD_TOTALS) return;
-  entries.sort((a, b) => {
-    const ta = a[1].input + a[1].output + a[1].cache_read + a[1].cache_write;
-    const tb = b[1].input + b[1].output + b[1].cache_read + b[1].cache_write;
-    return tb - ta;
-  });
-  for (const k of Object.keys(threadTotals)) delete threadTotals[k];
-  for (const [id, totals] of entries.slice(0, MAX_THREAD_TOTALS)) {
-    threadTotals[id] = totals;
-  }
-}
-
 function parseZedRows(
   rows: Record<string, unknown>[],
   sinceMs: number,
@@ -272,6 +260,8 @@ export interface ParseZedResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
+  snapshot?: boolean;
+  snapshotCollectors?: string[];
   skipped?: boolean;
   error?: string;
 }
@@ -283,9 +273,17 @@ export async function parseZedIncremental(
   const sinceMs = new Date(statsSince).getTime();
   if (!cursors.zed) cursors.zed = {};
   if (!cursors.zed.threadTotals) cursors.zed.threadTotals = {};
-  const threadTotals = cursors.zed.threadTotals as Record<string, ZedThreadTotals>;
-  const cursorUpdatedAt =
-    typeof cursors.zed.lastUpdatedAt === 'string' ? cursors.zed.lastUpdatedAt : null;
+  // Old 10k caps dropped thread totals while the updated_at watermark stayed.
+  // Heal by scanning every thread once and replacing the queue with that snapshot.
+  const heal = cursors.zed.cursorCapHealed !== true;
+  const threadTotals = (
+    heal ? {} : cursors.zed.threadTotals
+  ) as Record<string, ZedThreadTotals>;
+  const cursorUpdatedAt = heal
+    ? null
+    : typeof cursors.zed.lastUpdatedAt === 'string'
+      ? cursors.zed.lastUpdatedAt
+      : null;
 
   const resolvedDb = zedDbPath();
   if (!resolvedDb) {
@@ -293,21 +291,13 @@ export async function parseZedIncremental(
     return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
   }
 
-  const cursorDbMtime = Number.isFinite(cursors.zed.lastDbMtimeMs)
-    ? cursors.zed.lastDbMtimeMs!
-    : 0;
-  let currentMtime = 0;
-  try {
-    currentMtime = statSync(resolvedDb).mtimeMs;
-  } catch (err) {
-    if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT') {
-      cursors.zed.updatedAt = new Date().toISOString();
-      return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
-    }
-    throw err;
+  const fp = sqliteFileFingerprint(resolvedDb);
+  if (!fp) {
+    cursors.zed.updatedAt = new Date().toISOString();
+    return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
   }
 
-  if (currentMtime > 0 && currentMtime === cursorDbMtime) {
+  if (!heal && cursors.zed.dbFingerprint === fp) {
     cursors.zed.updatedAt = new Date().toISOString();
     return {
       result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true },
@@ -358,9 +348,11 @@ export async function parseZedIncremental(
     throw err;
   }
 
-  capThreadTotals(threadTotals);
+  if (heal) cursors.zed.threadTotals = threadTotals;
   cursors.zed.lastUpdatedAt = nextCursor;
-  cursors.zed.lastDbMtimeMs = currentMtime;
+  cursors.zed.dbFingerprint = fp;
+  cursors.zed.cursorCapHealed = true;
+  delete cursors.zed.lastDbMtimeMs;
   cursors.zed.updatedAt = new Date().toISOString();
 
   return {
@@ -368,6 +360,7 @@ export async function parseZedIncremental(
       buckets: bucketsFromState(bucketState, 'zed'),
       eventsParsed,
       filesProcessed,
+      ...(heal ? { snapshot: true, snapshotCollectors: [ZED_COLLECTOR] } : {}),
     },
     cursors,
   };

@@ -9,7 +9,7 @@ import {
   localDateAndHour,
 } from '../timezone.js';
 import type { TudConfig } from '../types.js';
-import { bucketToIngestEvent, type IngestEventPayload } from './events.js';
+import { CLIENT_VERSION, bucketToIngestEvent, type IngestEventPayload } from './events.js';
 import {
   commitBucketHashes,
   getUploadSlot,
@@ -25,7 +25,6 @@ export function calibrateWindowSinceIso(nowMs = Date.now()): string {
   return productWindowSinceIso(nowMs);
 }
 
-const CLIENT_VERSION = 'jusage-1.0.0';
 const MAX_EVENTS_PER_RECONCILE = 500;
 const SHANGHAI_OFFSET = '+08:00';
 

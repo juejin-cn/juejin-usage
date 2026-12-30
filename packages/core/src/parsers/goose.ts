@@ -3,7 +3,7 @@
  *
  * SQLite sessions table with cumulative accumulated_* token columns.
  */
-import { existsSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,17 +15,13 @@ import {
   computeTotalTokens,
   type BucketAccumulator,
 } from './shared.js';
-import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
+import {
+  queryDbJson,
+  readSqliteWithSnapshot,
+  sqliteFileFingerprint,
+} from './sqlite.js';
 
 export const GOOSE_COLLECTOR = 'goose';
-
-const MAX_SESSION_TOTALS = 10_000;
-
-type GooseSessionTotals = {
-  input: number;
-  output: number;
-  total: number;
-};
 
 function expandHome(p: string): string {
   return p.startsWith('~') ? join(homedir(), p.slice(1)) : p;
@@ -125,20 +121,9 @@ function readGooseSessionsFromSqlite(dbPath: string): Record<string, unknown>[] 
   return queryDbJson(dbPath, sql, { maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
 }
 
-function capSessionTotals(sessionTotals: Record<string, GooseSessionTotals>): void {
-  const entries = Object.entries(sessionTotals);
-  if (entries.length <= MAX_SESSION_TOTALS) return;
-  entries.sort((a, b) => b[1].total - a[1].total);
-  for (const k of Object.keys(sessionTotals)) delete sessionTotals[k];
-  for (const [id, totals] of entries.slice(0, MAX_SESSION_TOTALS)) {
-    sessionTotals[id] = totals;
-  }
-}
-
 function parseGooseRows(
   rows: Record<string, unknown>[],
   sinceMs: number,
-  sessionTotals: Record<string, GooseSessionTotals>,
   bucketState: BucketAccumulator,
 ): number {
   let eventsParsed = 0;
@@ -163,44 +148,26 @@ function parseGooseRows(
     );
     if (totalNow === 0 && inputNow === 0 && outputNow === 0) continue;
 
-    const prev = sessionTotals[row.id] ?? { input: 0, output: 0, total: 0 };
-    const isReset = totalNow > 0 && totalNow < prev.total;
-    const dInput = isReset ? inputNow : Math.max(0, inputNow - prev.input);
-    const dOutput = isReset ? outputNow : Math.max(0, outputNow - prev.output);
-    const dTotal = isReset ? totalNow : Math.max(0, totalNow - prev.total);
-
-    if (dInput === 0 && dOutput === 0 && dTotal === 0) {
-      if (prev.input !== inputNow || prev.output !== outputNow || prev.total !== totalNow) {
-        sessionTotals[row.id] = { input: inputNow, output: outputNow, total: totalNow };
-      }
-      continue;
-    }
-
-    const accountedDelta = dInput + dOutput;
-    const reasoningDelta = Math.max(0, dTotal - accountedDelta);
-
     const tsIso = parseGooseCreatedAt(row.created_at) || new Date().toISOString();
     const hourStart = toUtcHalfHourStart(tsIso);
-    if (!hourStart || new Date(hourStart).getTime() < sinceMs) {
-      sessionTotals[row.id] = { input: inputNow, output: outputNow, total: totalNow };
-      continue;
-    }
+    if (!hourStart || new Date(hourStart).getTime() < sinceMs) continue;
 
-    const deltaBody = {
-      input_tokens: dInput,
+    // Session created_at is stable, so the full cumulative total belongs in
+    // that half-hour. Snapshot replace then heals any previously inflated row.
+    const body = {
+      input_tokens: inputNow,
       cached_input_tokens: 0,
       cache_creation_input_tokens: 0,
-      output_tokens: dOutput,
-      reasoning_output_tokens: reasoningDelta,
+      output_tokens: outputNow,
+      reasoning_output_tokens: Math.max(0, totalNow - inputNow - outputNow),
     };
-    const delta: TokenTotals = {
-      ...deltaBody,
-      total_tokens: computeTotalTokens(deltaBody),
+    const totals: TokenTotals = {
+      ...body,
+      total_tokens: computeTotalTokens(body),
       conversation_count: 1,
     };
 
-    accumulateBucket(bucketState, 'goose', model, 'unknown', hourStart, delta, GOOSE_COLLECTOR);
-    sessionTotals[row.id] = { input: inputNow, output: outputNow, total: totalNow };
+    accumulateBucket(bucketState, 'goose', model, 'unknown', hourStart, totals, GOOSE_COLLECTOR);
     eventsParsed += 1;
   }
 
@@ -211,6 +178,8 @@ export interface ParseGooseResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
+  snapshot?: boolean;
+  snapshotCollectors?: string[];
   skipped?: boolean;
   error?: string;
 }
@@ -221,8 +190,6 @@ export async function parseGooseIncremental(
 ): Promise<{ result: ParseGooseResult; cursors: CursorsFile }> {
   const sinceMs = new Date(statsSince).getTime();
   if (!cursors.goose) cursors.goose = {};
-  if (!cursors.goose.sessionTotals) cursors.goose.sessionTotals = {};
-  const sessionTotals = cursors.goose.sessionTotals as Record<string, GooseSessionTotals>;
 
   const resolvedDb = gooseDbPath();
   if (!resolvedDb) {
@@ -230,21 +197,13 @@ export async function parseGooseIncremental(
     return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
   }
 
-  const cursorDbMtime = Number.isFinite(cursors.goose.lastDbMtimeMs)
-    ? cursors.goose.lastDbMtimeMs!
-    : 0;
-  let currentMtime = 0;
-  try {
-    currentMtime = statSync(resolvedDb).mtimeMs;
-  } catch (err) {
-    if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT') {
-      cursors.goose.updatedAt = new Date().toISOString();
-      return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
-    }
-    throw err;
+  const fp = sqliteFileFingerprint(resolvedDb);
+  if (!fp) {
+    cursors.goose.updatedAt = new Date().toISOString();
+    return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
   }
 
-  if (currentMtime > 0 && currentMtime === cursorDbMtime) {
+  if (cursors.goose.cursorCapHealed === true && cursors.goose.dbFingerprint === fp) {
     cursors.goose.updatedAt = new Date().toISOString();
     return {
       result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true },
@@ -259,7 +218,7 @@ export async function parseGooseIncremental(
   try {
     const rows = readSqliteWithSnapshot(resolvedDb, (snap) => readGooseSessionsFromSqlite(snap));
     filesProcessed = rows.length > 0 ? 1 : 0;
-    eventsParsed = parseGooseRows(rows, sinceMs, sessionTotals, bucketState);
+    eventsParsed = parseGooseRows(rows, sinceMs, bucketState);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/ENOENT|sqlite3 CLI not found/i.test(msg)) {
@@ -277,8 +236,10 @@ export async function parseGooseIncremental(
     throw err;
   }
 
-  capSessionTotals(sessionTotals);
-  cursors.goose.lastDbMtimeMs = currentMtime;
+  cursors.goose.dbFingerprint = fp;
+  cursors.goose.cursorCapHealed = true;
+  delete cursors.goose.sessionTotals;
+  delete cursors.goose.lastDbMtimeMs;
   cursors.goose.updatedAt = new Date().toISOString();
 
   return {
@@ -286,6 +247,8 @@ export async function parseGooseIncremental(
       buckets: bucketsFromState(bucketState, 'goose'),
       eventsParsed,
       filesProcessed,
+      snapshot: true,
+      snapshotCollectors: [GOOSE_COLLECTOR],
     },
     cursors,
   };
