@@ -734,9 +734,9 @@ export async function parseCodebuddyIncremental(
     filesProcessed += 1;
   }
 
-  // Step-level billing put ~8x more records in these files than one-per-turn
-  // did, so the dedup window matches the other parsers instead of 10k.
-  ext.codebuddy.seenIds = Array.from(seenIds).slice(-50_000);
+  // Keep every seen id. Dropping the oldest ones would recount history that
+  // the queue already holds.
+  ext.codebuddy.seenIds = Array.from(seenIds);
 
   // Channel 2 — App / editor extension history. Where the desktop app and the
   // VSCode / Cursor plugin actually record usage.

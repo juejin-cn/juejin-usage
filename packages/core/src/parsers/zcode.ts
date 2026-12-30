@@ -289,6 +289,7 @@ export interface ParseZcodeResult {
   eventsParsed: number;
   filesProcessed: number;
   snapshot?: boolean;
+  snapshotCollectors?: string[];
   skipped?: boolean;
   error?: string;
 }
@@ -336,6 +337,7 @@ export async function parseZcodeIncremental(
         eventsParsed: parsed.eventsParsed,
         filesProcessed: parsed.filesProcessed,
         snapshot: true,
+        snapshotCollectors: [ZCODE_COLLECTOR],
       },
       cursors,
     };

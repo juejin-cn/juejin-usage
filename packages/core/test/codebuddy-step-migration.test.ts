@@ -128,6 +128,9 @@ async function writeConsumedCursors(dataDir: string, filePath: string): Promise<
         fileOffsets: {
           [filePath]: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino },
         },
+        // Cap heal is a separate one-shot. These cases cover the step-usage
+        // migration after that heal has already run.
+        cursorCapHealed: true,
       },
     } as CursorsFile)}\n`,
   );

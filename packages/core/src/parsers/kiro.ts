@@ -48,6 +48,8 @@ type KiroExtCursors = CursorsFile & {
     seenHashes?: string[];
     sqliteSeenHashes?: string[];
     dbFingerprint?: string;
+    /** Set after the one-shot snapshot that rebuilds cursors dropped by the old caps. */
+    cursorCapHealed?: boolean;
     files?: Record<string, { inode: number; size: number; mtimeMs: number }>;
   };
 };
@@ -214,13 +216,20 @@ async function parseKiroJsonlFile(opts: {
   seenHashes: Set<string>;
   fileCursors: Record<string, { inode: number; size: number; mtimeMs: number }>;
   bucketState: BucketAccumulator;
+  ignoreFileCursor?: boolean;
 }): Promise<{ eventsParsed: number; filesProcessed: number }> {
   const { filePath, sinceMs, seenHashes, fileCursors, bucketState } = opts;
   const st = await stat(filePath).catch(() => null);
   if (!st?.isFile()) return { eventsParsed: 0, filesProcessed: 0 };
 
   const prev = fileCursors[filePath];
-  if (prev && prev.inode === st.ino && prev.size === st.size && prev.mtimeMs === st.mtimeMs) {
+  if (
+    !opts.ignoreFileCursor &&
+    prev &&
+    prev.inode === st.ino &&
+    prev.size === st.size &&
+    prev.mtimeMs === st.mtimeMs
+  ) {
     return { eventsParsed: 0, filesProcessed: 0 };
   }
 
@@ -366,6 +375,8 @@ export interface ParseKiroResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
+  snapshot?: boolean;
+  snapshotCollectors?: string[];
   skipped?: boolean;
   error?: string;
 }
@@ -378,6 +389,20 @@ export async function parseKiroIncremental(
   const ext = cursors as KiroExtCursors;
   if (!ext.kiro) ext.kiro = { seenHashes: [], files: {} };
   if (!ext.kiro.files) ext.kiro.files = {};
+  const heal = ext.kiro.cursorCapHealed !== true;
+  const sessionsDir = kiroCliSessionsDir();
+  const dbPathForHeal = kiroCliDbPath();
+  const sourcePresent = existsSync(sessionsDir) || existsSync(dbPathForHeal);
+  const healing = heal && sourcePresent;
+  const beforeHeal = healing ? structuredClone(ext.kiro) : null;
+  if (healing) {
+    // Rebuild both channels from scratch. A truncated seen set would otherwise
+    // treat already-counted requests as new and add them on top of the queue.
+    ext.kiro.seenHashes = [];
+    ext.kiro.files = {};
+    delete ext.kiro.dbFingerprint;
+    delete ext.kiro.sqliteSeenHashes;
+  }
   const seenHashes = new Set(ext.kiro.seenHashes ?? []);
   const fileCursors = ext.kiro.files;
   const bucketState: BucketAccumulator = new Map();
@@ -385,7 +410,6 @@ export async function parseKiroIncremental(
   let eventsParsed = 0;
   let filesProcessed = 0;
 
-  const sessionsDir = kiroCliSessionsDir();
   if (existsSync(sessionsDir)) {
     let names: string[];
     try {
@@ -400,18 +424,23 @@ export async function parseKiroIncremental(
         seenHashes,
         fileCursors,
         bucketState,
+        ignoreFileCursor: healing,
       });
       eventsParsed += parsed.eventsParsed;
       filesProcessed += parsed.filesProcessed;
     }
   }
 
-  const dbPath = kiroCliDbPath();
+  const dbPath = dbPathForHeal;
   const dbFp = sqliteFileFingerprint(dbPath);
-  if (dbFp && ext.kiro.dbFingerprint !== dbFp) {
+  if (dbFp && (healing || ext.kiro.dbFingerprint !== dbFp)) {
     const hasMigratedSqliteSeen = Array.isArray(ext.kiro.sqliteSeenHashes);
     const sqliteSeen = new Set(
-      hasMigratedSqliteSeen ? ext.kiro.sqliteSeenHashes : (ext.kiro.seenHashes ?? []),
+      healing
+        ? []
+        : hasMigratedSqliteSeen
+          ? ext.kiro.sqliteSeenHashes
+          : (ext.kiro.seenHashes ?? []),
     );
     try {
       const sqlite = parseKiroSqlite(dbPath, sinceMs, sqliteSeen, bucketState);
@@ -422,13 +451,40 @@ export async function parseKiroIncremental(
           ext.kiro.sqliteSeenHashes = Array.from(sqliteSeen).filter((id) =>
             sqlite.liveRequestIds!.has(id),
           );
-        } else if (hasMigratedSqliteSeen) {
+        } else if (healing || hasMigratedSqliteSeen) {
           ext.kiro.sqliteSeenHashes = Array.from(sqliteSeen);
         }
         ext.kiro.dbFingerprint = dbFp;
+      } else if (healing && beforeHeal) {
+        // The DB is present but this scan could not read it. Snapshotting now
+        // would replace the queue with JSONL-only totals and mark the heal done.
+        ext.kiro = beforeHeal;
+        return {
+          result: {
+            buckets: [],
+            eventsParsed: 0,
+            filesProcessed: 0,
+            skipped: true,
+            error: 'kiro sqlite unreadable',
+          },
+          cursors,
+        };
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (healing && beforeHeal) {
+        ext.kiro = beforeHeal;
+        return {
+          result: {
+            buckets: [],
+            eventsParsed: 0,
+            filesProcessed: 0,
+            skipped: true,
+            error: msg,
+          },
+          cursors,
+        };
+      }
       if (/sqlite3 CLI not found/i.test(msg)) {
         return {
           result: {
@@ -444,13 +500,15 @@ export async function parseKiroIncremental(
     }
   }
 
-  ext.kiro.seenHashes = Array.from(seenHashes).slice(-50_000);
+  ext.kiro.seenHashes = Array.from(seenHashes);
+  if (healing) ext.kiro.cursorCapHealed = true;
 
   return {
     result: {
       buckets: bucketsFromState(bucketState, 'kiro'),
       eventsParsed,
       filesProcessed,
+      ...(healing ? { snapshot: true, snapshotCollectors: [KIRO_COLLECTOR_CLI] } : {}),
     },
     cursors,
   };

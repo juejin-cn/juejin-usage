@@ -177,6 +177,7 @@ export interface ParseTraeResult {
   filesProcessed: number;
   traeCnIssue?: 'missing-key' | 'read-failed';
   snapshot?: boolean;
+  snapshotCollectors?: string[];
   skipped?: boolean;
   error?: string;
 }
@@ -204,6 +205,7 @@ export async function parseTraeIncremental(
 
   let eventsParsed = 0;
   let filesProcessed = 0;
+  const snapshotCollectors: string[] = [];
   let anyUnchanged = false;
   let traeCnIssue: ParseTraeResult['traeCnIssue'];
   const missingKeys: string[] = [];
@@ -246,6 +248,7 @@ export async function parseTraeIncremental(
       );
       if (fp) trae.dbFingerprints[sourcePath] = fp;
       filesProcessed += 1;
+      snapshotCollectors.push(entry.collector);
     } catch (err) {
       if (entry.collector === TRAE_COLLECTOR_CN_IDE) traeCnIssue = 'read-failed';
       errors.push(`${entry.collector}: ${err instanceof Error ? err.message : String(err)}`);
@@ -272,7 +275,7 @@ export async function parseTraeIncremental(
       buckets: bucketsFromState(bucketState, 'trae'),
       eventsParsed,
       filesProcessed,
-      ...(filesProcessed > 0 ? { snapshot: true } : {}),
+      ...(filesProcessed > 0 ? { snapshot: true, snapshotCollectors } : {}),
       ...(traeCnIssue ? { traeCnIssue } : {}),
       ...(trae.lastError ? { error: trae.lastError } : {}),
       ...(trae.lastError && !filesProcessed && !anyUnchanged ? { skipped: true } : {}),

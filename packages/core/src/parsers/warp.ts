@@ -222,6 +222,8 @@ export interface ParseWarpResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
+  snapshot?: boolean;
+  snapshotCollectors?: string[];
   skipped?: boolean;
   error?: string;
 }
@@ -234,8 +236,12 @@ export async function parseWarpIncremental(
   if (!cursors.warp) cursors.warp = {};
   if (!cursors.warp.conversationTotals) cursors.warp.conversationTotals = {};
   if (!cursors.warp.dbFingerprints) cursors.warp.dbFingerprints = {};
-  const conversationTotals = cursors.warp.conversationTotals;
   const dbFingerprints = cursors.warp.dbFingerprints;
+  // A cursor written before the cap was removed may have dropped conversations
+  // that the queue already counted. The first scan after upgrade rebuilds every
+  // total from the DB and replaces the queue instead of adding the gap again.
+  const heal = cursors.warp.cursorCapHealed !== true;
+  const conversationTotals = heal ? {} : cursors.warp.conversationTotals;
 
   const dbs = existingWarpDbPaths();
   if (dbs.length === 0) {
@@ -252,7 +258,7 @@ export async function parseWarpIncremental(
     for (const dbPath of dbs) {
       const fp = sqliteFileFingerprint(dbPath);
       if (!fp) continue;
-      if (dbFingerprints[dbPath] === fp) continue;
+      if (!heal && dbFingerprints[dbPath] === fp) continue;
 
       const rows = readSqliteWithSnapshot(dbPath, (snap) => readWarpRows(snap));
       anyRead = true;
@@ -285,6 +291,10 @@ export async function parseWarpIncremental(
     };
   }
 
+  if (heal) {
+    cursors.warp.conversationTotals = conversationTotals;
+    cursors.warp.cursorCapHealed = true;
+  }
   delete cursors.warp.dbMtimes;
   cursors.warp.updatedAt = new Date().toISOString();
 
@@ -293,6 +303,7 @@ export async function parseWarpIncremental(
       buckets: bucketsFromState(bucketState, 'warp'),
       eventsParsed,
       filesProcessed,
+      ...(heal ? { snapshot: true, snapshotCollectors: [WARP_COLLECTOR] } : {}),
     },
     cursors,
   };

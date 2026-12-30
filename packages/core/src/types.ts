@@ -513,6 +513,8 @@ export interface CursorsFile {
     sqliteSeenHashes?: string[];
     /** `sqliteFileFingerprint` (main + WAL) of Kiro CLI SQLite DB. */
     dbFingerprint?: string;
+    /** Set after the one-shot snapshot that rebuilds cursors dropped by the old caps. */
+    cursorCapHealed?: boolean;
     dbWatermark?: number;
   };
   mimo?: {
@@ -547,6 +549,8 @@ export interface CursorsFile {
     extFileMtimes?: Record<string, number>;
     /** One-shot marker: per-step CLI billing has been applied (and history rescanned). */
     stepUsage?: boolean;
+    /** Set after the one-shot snapshot that rebuilds cursors dropped by the old caps. */
+    cursorCapHealed?: boolean;
   };
   workbuddy?: {
     seenIds?: string[];
@@ -588,6 +592,8 @@ export interface CursorsFile {
       }
     >;
     dbFingerprint?: string;
+    /** Set after the snapshot scan that replaces queue rows inflated by the old session cap. */
+    cursorCapHealed?: boolean;
     lastDbMtimeMs?: number;
     updatedAt?: string;
   };
@@ -605,6 +611,8 @@ export interface CursorsFile {
     /** ISO updated_at watermark for incremental SQL filter. */
     lastUpdatedAt?: string | null;
     dbFingerprint?: string;
+    /** Set after the one-shot snapshot that rebuilds thread totals dropped by the old cap. */
+    cursorCapHealed?: boolean;
     lastDbMtimeMs?: number;
     updatedAt?: string;
   };
@@ -612,6 +620,8 @@ export interface CursorsFile {
     /** Per conversation|model: last-seen cumulative warp+byok tokens. */
     conversationTotals?: Record<string, { tokens: number }>;
     dbFingerprints?: Record<string, string>;
+    /** Set after the one-shot snapshot that rebuilds conversation totals dropped by the old cap. */
+    cursorCapHealed?: boolean;
     dbMtimes?: Record<string, number>;
     updatedAt?: string;
   };

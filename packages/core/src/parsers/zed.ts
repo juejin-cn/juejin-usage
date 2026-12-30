@@ -260,6 +260,8 @@ export interface ParseZedResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
+  snapshot?: boolean;
+  snapshotCollectors?: string[];
   skipped?: boolean;
   error?: string;
 }
@@ -271,9 +273,17 @@ export async function parseZedIncremental(
   const sinceMs = new Date(statsSince).getTime();
   if (!cursors.zed) cursors.zed = {};
   if (!cursors.zed.threadTotals) cursors.zed.threadTotals = {};
-  const threadTotals = cursors.zed.threadTotals as Record<string, ZedThreadTotals>;
-  const cursorUpdatedAt =
-    typeof cursors.zed.lastUpdatedAt === 'string' ? cursors.zed.lastUpdatedAt : null;
+  // Old 10k caps dropped thread totals while the updated_at watermark stayed.
+  // Heal by scanning every thread once and replacing the queue with that snapshot.
+  const heal = cursors.zed.cursorCapHealed !== true;
+  const threadTotals = (
+    heal ? {} : cursors.zed.threadTotals
+  ) as Record<string, ZedThreadTotals>;
+  const cursorUpdatedAt = heal
+    ? null
+    : typeof cursors.zed.lastUpdatedAt === 'string'
+      ? cursors.zed.lastUpdatedAt
+      : null;
 
   const resolvedDb = zedDbPath();
   if (!resolvedDb) {
@@ -287,7 +297,7 @@ export async function parseZedIncremental(
     return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
   }
 
-  if (cursors.zed.dbFingerprint === fp) {
+  if (!heal && cursors.zed.dbFingerprint === fp) {
     cursors.zed.updatedAt = new Date().toISOString();
     return {
       result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true },
@@ -338,8 +348,10 @@ export async function parseZedIncremental(
     throw err;
   }
 
+  if (heal) cursors.zed.threadTotals = threadTotals;
   cursors.zed.lastUpdatedAt = nextCursor;
   cursors.zed.dbFingerprint = fp;
+  cursors.zed.cursorCapHealed = true;
   delete cursors.zed.lastDbMtimeMs;
   cursors.zed.updatedAt = new Date().toISOString();
 
@@ -348,6 +360,7 @@ export async function parseZedIncremental(
       buckets: bucketsFromState(bucketState, 'zed'),
       eventsParsed,
       filesProcessed,
+      ...(heal ? { snapshot: true, snapshotCollectors: [ZED_COLLECTOR] } : {}),
     },
     cursors,
   };

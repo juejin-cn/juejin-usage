@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { parseKiroIncremental } from '../src/parsers/kiro.js';
 import { parseTraeIncremental } from '../src/parsers/trae.js';
 import { sqliteFileFingerprint } from '../src/parsers/sqlite.js';
-import { syncTrae, syncZcode } from '../src/sync/index.js';
+import { syncCodebuddy, syncGoose, syncKiro, syncTrae, syncWarp, syncZcode, syncZed } from '../src/sync/index.js';
 import { appendBuckets, loadBucketsForRange, saveCursors } from '../src/queue/index.js';
 import type { CursorsFile, TudConfig } from '../src/types.js';
 
@@ -293,24 +293,298 @@ test('parseKiroIncremental does not cache dbFingerprint on missing table and doe
       kiro: { seenHashes: ['jsonl-hash-1', 'jsonl-hash-2'] },
     };
 
-    // Missing `conversations_v2` table -> liveRequestIds is null -> must NOT cache dbFingerprint.
+    // Missing `conversations_v2` table -> liveRequestIds is null. A cap heal
+    // must not snapshot a partial read, so the JSONL cursor stays put.
     await parseKiroIncremental(cursors, SINCE);
     assert.equal(cursors.kiro?.dbFingerprint, undefined);
     assert.equal(cursors.kiro?.sqliteSeenHashes, undefined);
+    assert.equal(cursors.kiro?.cursorCapHealed, undefined);
+    assert.deepEqual(cursors.kiro?.seenHashes, ['jsonl-hash-1', 'jsonl-hash-2']);
 
     // Create empty `conversations_v2` table -> must cache dbFingerprint, but must NOT copy JSONL hashes.
     const db2 = new DatabaseSync(dbPath);
     db2.exec('CREATE TABLE conversations_v2 (conversation_id TEXT PRIMARY KEY, value TEXT)');
     db2.close();
 
+    // The first successful scan is the cap-heal snapshot, so the empty table
+    // records an empty sqlite seen set rather than copying JSONL hashes.
     await parseKiroIncremental(cursors, SINCE);
     assert.equal(typeof cursors.kiro?.dbFingerprint, 'string');
-    assert.equal(cursors.kiro?.sqliteSeenHashes, undefined);
+    assert.equal(cursors.kiro?.cursorCapHealed, true);
+    assert.deepEqual(cursors.kiro?.sqliteSeenHashes ?? [], []);
   } finally {
     if (prevDb === undefined) delete process.env.KIRO_CLI_DB_PATH;
     else process.env.KIRO_CLI_DB_PATH = prevDb;
     if (prevSessions === undefined) delete process.env.KIRO_CLI_SESSIONS_DIR;
     else process.env.KIRO_CLI_SESSIONS_DIR = prevSessions;
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+function testConfig(dataDir: string): TudConfig {
+  return {
+    deviceId: '00000000-0000-4000-8000-000000000099',
+    statsSince: SINCE,
+    localCollectSince: SINCE,
+    hostname: 'test',
+    dataDir,
+    juejin: { enabled: false, apiUrl: '', authMode: 'tbd' },
+    serverPort: 0,
+  } as TudConfig;
+}
+
+function sourceTotal(rows: Array<{ source: string; total_tokens: number }>, source: string): number {
+  return rows.filter((row) => row.source === source).reduce((sum, row) => sum + row.total_tokens, 0);
+}
+
+test('syncGoose snapshot heals a truncated session cursor without recounting', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'tud-goose-heal-'));
+  const dataDir = join(tmp, 'data');
+  const dbPath = join(tmp, 'sessions.db');
+  const prev = process.env.AI_USAGE_GOOSE_DB;
+  process.env.AI_USAGE_GOOSE_DB = dbPath;
+  try {
+    await mkdir(dataDir, { recursive: true });
+    const db = new DatabaseSync(dbPath);
+    db.exec(`CREATE TABLE sessions (
+      id TEXT PRIMARY KEY, model_config_json TEXT, created_at TEXT,
+      accumulated_total_tokens INTEGER, accumulated_input_tokens INTEGER, accumulated_output_tokens INTEGER
+    )`);
+    const insert = db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)');
+    insert.run('s1', JSON.stringify({ model_name: 'gpt-4' }), '2026-12-29T10:00:00Z', 150, 100, 50);
+    insert.run('s2', JSON.stringify({ model_name: 'gpt-4' }), '2026-12-29T10:00:00Z', 150, 100, 50);
+    db.close();
+
+    await saveCursors(dataDir, {
+      goose: {
+        sessionTotals: { s2: { input: 100, output: 50, total: 150 } },
+        dbFingerprint: 'stale',
+      },
+    } as CursorsFile);
+    await appendBuckets(dataDir, [{
+      source: 'goose', collector: 'goose', model: 'gpt-4', project: 'unknown',
+      hour_start: '2026-12-29T10:00:00.000Z',
+      input_tokens: 400, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+      output_tokens: 200, reasoning_output_tokens: 0, total_tokens: 600, conversation_count: 4,
+    }]);
+
+    await syncGoose(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'goose'), 300);
+    await syncGoose(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'goose'), 300);
+  } finally {
+    if (prev === undefined) delete process.env.AI_USAGE_GOOSE_DB;
+    else process.env.AI_USAGE_GOOSE_DB = prev;
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('syncWarp heals a truncated conversation cursor once, then stays incremental', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'tud-warp-heal-'));
+  const dataDir = join(tmp, 'data');
+  const dbPath = join(tmp, 'warp.sqlite');
+  const prev = process.env.AI_USAGE_WARP_DB;
+  process.env.AI_USAGE_WARP_DB = dbPath;
+  const data = (tokens: number) => JSON.stringify({
+    conversation_usage_metadata: { token_usage: [{ model_id: 'claude', warp_tokens: tokens, byok_tokens: 0 }] },
+  });
+  try {
+    await mkdir(dataDir, { recursive: true });
+    const db = new DatabaseSync(dbPath);
+    db.exec(`CREATE TABLE agent_conversations (conversation_id TEXT, conversation_data TEXT, last_modified_at TEXT);
+             CREATE TABLE ai_queries (conversation_id TEXT, start_ts TEXT, working_directory TEXT);`);
+    db.prepare('INSERT INTO agent_conversations VALUES (?, ?, ?)').run('c1', data(100), '2026-12-29 10:00:00');
+    db.prepare('INSERT INTO agent_conversations VALUES (?, ?, ?)').run('c2', data(100), '2026-12-29 10:00:00');
+    db.prepare('INSERT INTO ai_queries VALUES (?, ?, ?)').run('c1', '2026-12-29 10:00:00', '/tmp/p');
+    db.prepare('INSERT INTO ai_queries VALUES (?, ?, ?)').run('c2', '2026-12-29 10:00:00', '/tmp/p');
+    db.close();
+
+    await saveCursors(dataDir, {
+      warp: { conversationTotals: { 'c2|claude': { tokens: 100 } } },
+    } as CursorsFile);
+    await appendBuckets(dataDir, [{
+      source: 'warp', collector: 'warp', model: 'claude', project: 'p',
+      hour_start: '2026-12-29T10:00:00.000Z',
+      input_tokens: 400, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+      output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 400, conversation_count: 4,
+    }]);
+
+    await syncWarp(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'warp'), 200);
+
+    const db2 = new DatabaseSync(dbPath);
+    db2.prepare('UPDATE agent_conversations SET conversation_data = ?, last_modified_at = ? WHERE conversation_id = ?')
+      .run(data(140), '2026-12-29 11:00:00', 'c1');
+    db2.close();
+    await syncWarp(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'warp'), 240);
+  } finally {
+    if (prev === undefined) delete process.env.AI_USAGE_WARP_DB;
+    else process.env.AI_USAGE_WARP_DB = prev;
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('syncZed heals a dropped thread total and does not recount the later delta', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'tud-zed-heal-'));
+  const dataDir = join(tmp, 'data');
+  const dbPath = join(tmp, 'threads.db');
+  const prev = process.env.AI_USAGE_ZED_DB;
+  process.env.AI_USAGE_ZED_DB = dbPath;
+  const blob = (input: number, updated: string) => Buffer.from(JSON.stringify({
+    model: { model: 'claude-sonnet-4' },
+    cumulative_token_usage: {
+      input_tokens: input, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+    },
+    updated_at: updated,
+  }));
+  try {
+    await mkdir(dataDir, { recursive: true });
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, updated_at TEXT, created_at TEXT, data_type TEXT, data BLOB)');
+    db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?)').run(
+      't1', '2026-12-29T10:00:00.000Z', '2026-12-29T10:00:00.000Z', 'json', blob(100, '2026-12-29T10:00:00.000Z'),
+    );
+    db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?)').run(
+      't2', '2026-12-29T11:00:00.000Z', '2026-12-29T11:00:00.000Z', 'json', blob(100, '2026-12-29T11:00:00.000Z'),
+    );
+    db.close();
+
+    await saveCursors(dataDir, {
+      zed: {
+        threadTotals: { t2: { input: 100, output: 0, cache_read: 0, cache_write: 0 } },
+        lastUpdatedAt: '2026-12-29T11:00:00.000Z',
+        dbFingerprint: 'stale',
+      },
+    } as CursorsFile);
+    await appendBuckets(dataDir, [
+      {
+        source: 'zed', collector: 'zed', model: 'claude-sonnet-4', project: 'unknown',
+        hour_start: '2026-12-29T10:00:00.000Z',
+        input_tokens: 100, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+        output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 100, conversation_count: 1,
+      },
+      {
+        source: 'zed', collector: 'zed', model: 'claude-sonnet-4', project: 'unknown',
+        hour_start: '2026-12-29T11:00:00.000Z',
+        input_tokens: 100, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+        output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 100, conversation_count: 1,
+      },
+    ]);
+
+    await syncZed(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'zed'), 200);
+
+    const db2 = new DatabaseSync(dbPath);
+    db2.prepare('UPDATE threads SET updated_at = ?, data = ? WHERE id = ?')
+      .run('2026-12-29T12:00:00.000Z', blob(130, '2026-12-29T12:00:00.000Z'), 't1');
+    db2.close();
+    await syncZed(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'zed'), 230);
+  } finally {
+    if (prev === undefined) delete process.env.AI_USAGE_ZED_DB;
+    else process.env.AI_USAGE_ZED_DB = prev;
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('syncKiro heals a truncated sqlite seen set without recounting', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'tud-kiro-heal-'));
+  const dataDir = join(tmp, 'data');
+  const dbPath = join(tmp, 'kiro.sqlite');
+  const prevDb = process.env.KIRO_CLI_DB_PATH;
+  const prevSessions = process.env.KIRO_CLI_SESSIONS_DIR;
+  process.env.KIRO_CLI_DB_PATH = dbPath;
+  process.env.KIRO_CLI_SESSIONS_DIR = join(tmp, 'no-sessions');
+  try {
+    await mkdir(dataDir, { recursive: true });
+    const value = JSON.stringify({
+      model_info: { model_id: 'claude' },
+      user_turn_metadata: {
+        requests: ['r1', 'r2'].map((id) => ({
+          request_id: id,
+          input_token_count: 10,
+          output_token_count: 5,
+          request_start_timestamp_ms: Date.parse('2026-12-29T10:00:00Z'),
+        })),
+      },
+    });
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE conversations_v2 (conversation_id TEXT PRIMARY KEY, value TEXT)');
+    db.prepare('INSERT INTO conversations_v2 VALUES (?, ?)').run('conv', value);
+    db.close();
+
+    await saveCursors(dataDir, {
+      kiro: { seenHashes: [], sqliteSeenHashes: ['r2'], dbFingerprint: 'stale' },
+    } as CursorsFile);
+    await appendBuckets(dataDir, [{
+      source: 'kiro', collector: 'kiro-cli', model: 'claude', project: 'conv',
+      hour_start: '2026-12-29T10:00:00.000Z',
+      input_tokens: 20, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+      output_tokens: 10, reasoning_output_tokens: 0, total_tokens: 30, conversation_count: 2,
+    }]);
+
+    await syncKiro(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'kiro'), 30);
+    await syncKiro(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'kiro'), 30);
+  } finally {
+    if (prevDb === undefined) delete process.env.KIRO_CLI_DB_PATH;
+    else process.env.KIRO_CLI_DB_PATH = prevDb;
+    if (prevSessions === undefined) delete process.env.KIRO_CLI_SESSIONS_DIR;
+    else process.env.KIRO_CLI_SESSIONS_DIR = prevSessions;
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('syncCodebuddy heals truncated extension cursors without recounting', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'tud-cb-heal-'));
+  const dataDir = join(tmp, 'data');
+  const root = join(tmp, 'ext');
+  const msgDir = join(root, 'user1', 'CodeBuddy', 'user1', 'history', 'ws1', 'sess1', 'messages');
+  const prevExt = process.env.CODEBUDDY_EXTENSION_ROOTS;
+  const prevCli = process.env.CODEBUDDY_PROJECT_ROOTS;
+  process.env.CODEBUDDY_EXTENSION_ROOTS = root;
+  process.env.CODEBUDDY_PROJECT_ROOTS = join(tmp, 'no-cli');
+  try {
+    await mkdir(dataDir, { recursive: true });
+    await mkdir(msgDir, { recursive: true });
+    const writeMsg = async (id: string, tokens: number) => {
+      await writeFile(join(msgDir, `${id}.json`), JSON.stringify({
+        id, role: 'assistant', createdAt: '2026-12-29T10:00:00.000Z',
+        extra: { modelId: 'gpt', statsSnapshot: { inputTokens: tokens, outputTokens: 0 } },
+      }));
+    };
+    await writeMsg('m1', 11);
+    await writeMsg('m2', 22);
+
+    await saveCursors(dataDir, {
+      codebuddy: { seenIds: [], fileOffsets: {}, stepUsage: true, extSeenIds: ['m2'], extFileMtimes: {} },
+    } as CursorsFile);
+    await appendBuckets(dataDir, [
+      {
+        source: 'codebuddy', collector: 'codebuddy', model: 'gpt', project: 'unknown',
+        hour_start: '2026-12-29T10:00:00.000Z',
+        input_tokens: 33, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+        output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 33, conversation_count: 2,
+      },
+      {
+        source: 'codebuddy', collector: 'codebuddy', model: 'gpt', project: 'unknown',
+        hour_start: '2026-11-02T10:00:00.000Z',
+        input_tokens: 40, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+        output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 40, conversation_count: 1,
+      },
+    ]);
+
+    await syncCodebuddy(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'codebuddy'), 33);
+    await syncCodebuddy(dataDir, testConfig(dataDir));
+    assert.equal(sourceTotal(await loadBucketsForRange(dataDir, SINCE), 'codebuddy'), 33);
+  } finally {
+    if (prevExt === undefined) delete process.env.CODEBUDDY_EXTENSION_ROOTS;
+    else process.env.CODEBUDDY_EXTENSION_ROOTS = prevExt;
+    if (prevCli === undefined) delete process.env.CODEBUDDY_PROJECT_ROOTS;
+    else process.env.CODEBUDDY_PROJECT_ROOTS = prevCli;
+    await rm(tmp, { recursive: true, force: true });
   }
 });

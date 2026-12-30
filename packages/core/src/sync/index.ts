@@ -234,6 +234,8 @@ async function syncSourceBuckets(
       eventsParsed: number;
       filesProcessed: number;
       snapshot?: boolean;
+      /** Collectors whose current buckets are fully represented by this snapshot. */
+      snapshotCollectors?: string[];
       skipped?: boolean;
       error?: string;
     };
@@ -261,8 +263,27 @@ async function syncSourceBuckets(
     };
   }
 
+  // Full-DB snapshot parsers (and full rescans after clearing cursors) emit
+  // complete bucket totals for their window, so snapshot rows replace existing
+  // buckets instead of adding on top of them.
+  const snapshot = Boolean(result.snapshot) || parsedFullRescan(statefulBefore, cursors);
+  // Only a parser that declares its scan complete may retract keys it no longer
+  // emits. A cursor clear also re-reads from the start, but logs that have
+  // since disappeared must keep the history already in the queue.
+  const retractMissing = Boolean(result.snapshot);
+  const snapshotCollectors = new Set(
+    (result.snapshotCollectors?.length
+      ? result.snapshotCollectors
+      : retractMissing
+        ? result.buckets.map((bucket) => bucket.collector?.trim() || '')
+        : []
+    ).map((collector) => collector.trim()),
+  );
+
   // No new buckets → skip queue merge/IO entirely (source fingerprint unchanged).
-  if (result.buckets.length === 0) {
+  // A snapshot that scanned a collector and found nothing still has to retract
+  // that collector's leftover rows, otherwise a deleted source keeps counting.
+  if (result.buckets.length === 0 && !(retractMissing && snapshotCollectors.size > 0)) {
     if (!shared) await saveCursors(dataDir, cursors);
     await setLastSyncAt(dataDir, config);
     return {
@@ -275,23 +296,18 @@ async function syncSourceBuckets(
     };
   }
 
-  // Only buckets in months touched by this incremental parser can be merged.
-  // Scanning every historical queue file here turns one Codex hook event into
-  // a multi-gigabyte read as the append-only queue grows.
+  // Snapshot replacement has to see every month in the collect window: a
+  // conversation whose timestamp moved, or a previously inflated key the scan
+  // no longer emits, can sit in a month this round's buckets do not touch.
   const touchedMonths = Array.from(
     new Set(result.buckets.map((bucket) => monthFromHourStart(bucket.hour_start))),
   );
   const existing = await loadBucketsForRange(
     dataDir,
     collectSince,
-    touchedMonths,
+    retractMissing ? undefined : touchedMonths,
   );
   const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
-
-  // Full-DB snapshot parsers (and full rescans after clearing cursors) emit
-  // complete bucket totals for their window, so snapshot rows replace existing
-  // buckets instead of adding on top of them.
-  const snapshot = Boolean(result.snapshot) || parsedFullRescan(statefulBefore, cursors);
 
   const toAppend: QueueBucket[] = [];
   const working = new Map(existingMap);
@@ -355,6 +371,36 @@ async function syncSourceBuckets(
     if (!prev || bucketChanged(prev, bucket)) {
       toAppend.push(bucket);
       existingMap.set(key, bucket);
+    }
+  }
+
+  // A snapshot is the full truth for the collectors it rescanned. Keys those
+  // collectors no longer emit (moved timestamps, deleted sessions, leftover
+  // inflation under an old model name) must stop counting. Collectors that
+  // were not rescanned — Trae skipping an unchanged DB — stay untouched.
+  if (retractMissing && snapshotCollectors.size > 0) {
+    for (const row of existing) {
+      if (row.source !== source) continue;
+      const collector = row.collector?.trim() || '';
+      if (!snapshotCollectors.has(collector)) continue;
+      const key = bucketKey(row);
+      if (freshKeys.has(key)) continue;
+      const zeroed: QueueBucket = {
+        ...row,
+        input_tokens: 0,
+        output_tokens: 0,
+        cached_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+        reasoning_output_tokens: 0,
+        total_tokens: 0,
+        conversation_count: 0,
+        ...(row.reported_cost_usd != null ? { reported_cost_usd: 0 } : {}),
+      };
+      const prev = existingMap.get(key);
+      if (!prev || bucketChanged(prev, zeroed)) {
+        toAppend.push(zeroed);
+        existingMap.set(key, zeroed);
+      }
     }
   }
 
@@ -983,6 +1029,10 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
   };
   let cursorMarkerJustSet = false;
   let fullRescan = false;
+  // Caps used to drop CLI ids and extension mtimes/ids. The first sync after
+  // upgrade replays both channels and replaces the queue, so a dropped id
+  // cannot be counted a second time.
+  const needCapHeal = cbExt.codebuddy?.cursorCapHealed !== true;
   if (cbExt.codebuddy?.stepUsage !== true) {
     const existingRows = await loadRecentBuckets(dataDir, collectSince);
     fullRescan = codebuddyRowsNeedStepMigration(existingRows, collectSince);
@@ -992,6 +1042,7 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
       cursorMarkerJustSet = true;
     }
   }
+  if (needCapHeal) fullRescan = true;
 
   const { result, cursors: nextCursors } = await parseCodebuddyIncremental(cursors, collectSince, {
     fullRescan,
@@ -1014,22 +1065,55 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
   if (result.buckets.length === 0) {
     // Nothing to replay: mark the migration done so later rounds stay
     // incremental instead of rescanning the same empty window every time.
-    if (cbExt.codebuddy) cbExt.codebuddy.stepUsage = true;
+    // A cap heal that saw no files must stay unmarked: the parser already
+    // cleared its dedup state, and marking it done would recount when the
+    // files come back.
+    const healSawSource = !needCapHeal || result.filesProcessed > 0;
+    if (cbExt.codebuddy) {
+      cbExt.codebuddy.stepUsage = true;
+      if (needCapHeal && healSawSource) cbExt.codebuddy.cursorCapHealed = true;
+    }
+    const toAppend: QueueBucket[] = [];
+    if (needCapHeal && healSawSource) {
+      const existing = await loadBucketsForRange(dataDir, collectSince);
+      for (const row of existing) {
+        if (row.source !== 'codebuddy') continue;
+        if (row.total_tokens === 0 && row.conversation_count === 0) continue;
+        toAppend.push({
+          ...row,
+          input_tokens: 0,
+          output_tokens: 0,
+          cached_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+          reasoning_output_tokens: 0,
+          total_tokens: 0,
+          conversation_count: 0,
+          ...(row.reported_cost_usd != null ? { reported_cost_usd: 0 } : {}),
+        });
+      }
+      if (toAppend.length > 0) await appendBuckets(dataDir, toAppend);
+    }
     if (!shared) await saveCursors(dataDir, cursors);
     await setLastSyncAt(dataDir, config);
     return {
       source: 'codebuddy',
       eventsParsed: result.eventsParsed,
       filesProcessed: result.filesProcessed,
-      bucketsWritten: 0,
-      writtenBuckets: [],
+      bucketsWritten: toAppend.length,
+      writtenBuckets: toAppend,
     };
   }
 
   const touchedMonths = Array.from(
     new Set(result.buckets.map((bucket) => monthFromHourStart(bucket.hour_start))),
   );
-  const existing = await loadBucketsForRange(dataDir, collectSince, touchedMonths);
+  // A full rescan is the whole collect window, not only the months this round
+  // emitted. A leftover row in another month would otherwise keep counting.
+  const existing = await loadBucketsForRange(
+    dataDir,
+    collectSince,
+    result.fullRescan === true ? undefined : touchedMonths,
+  );
   const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
 
   const snapshot = result.fullRescan === true || parsedFullRescan(statefulBefore, cursors);
@@ -1091,8 +1175,11 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
   // Mark the one-shot migration complete only after the snapshot is on disk,
   // so the marker and the fresh offsets persist together: a crash before the
   // append retries the rescan instead of freezing the old totals.
-  if (cbExt.codebuddy) cbExt.codebuddy.stepUsage = true;
-  if (toAppend.length > 0 || cursorMarkerJustSet || !shared) {
+  if (cbExt.codebuddy) {
+    cbExt.codebuddy.stepUsage = true;
+    if (needCapHeal) cbExt.codebuddy.cursorCapHealed = true;
+  }
+  if (toAppend.length > 0 || cursorMarkerJustSet || needCapHeal || !shared) {
     await saveCursors(dataDir, cursors);
   }
   await setLastSyncAt(dataDir, config);
