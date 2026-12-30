@@ -31,6 +31,7 @@ import { qwenTmpDir } from '../parsers/qwen.js';
 import { resolveWorkbuddyHome } from '../parsers/workbuddy.js';
 import { zcodeDbPath } from '../parsers/zcode.js';
 import { codeartsAgentDbPath } from '../parsers/codearts-agent.js';
+import { cindyDbPaths } from '../parsers/cindy.js';
 import { dshHomes } from '../parsers/dsh.js';
 import { kinetaiosDbPath } from '../parsers/kinetaios.js';
 import { zedDbPath } from '../parsers/zed.js';
@@ -230,6 +231,8 @@ export function isSyncSourcePresent(source: string): boolean {
       return anyExists(teleagentLogRoots());
     case 'codearts-agent':
       return anyExists([codeartsAgentDbPath()]);
+    case 'cindy':
+      return cindyDbPaths().length > 0;
     default:
       return true;
   }

@@ -55,6 +55,13 @@ export async function listQueueMonths(dataDir: string): Promise<string[]> {
     .sort();
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Floor a timestamp down to UTC midnight (used by day-granular sources). */
+function floorUtcDayMs(ms: number): number {
+  return Number.isFinite(ms) ? Math.floor(ms / DAY_MS) * DAY_MS : ms;
+}
+
 export async function loadBucketsForRange(
   dataDir: string,
   statsSince: string,
@@ -68,12 +75,16 @@ export async function loadBucketsForRange(
   const cursorSince = options?.includePartialCursor
     ? Date.parse(toUtcHalfHourStart(statsSince) ?? statsSince)
     : since;
+  // Day-granular sources (cindy) bucket a whole UTC day at its midnight; keep
+  // the day containing statsSince so a mid-day floor does not drop it.
+  const daySince = floorUtcDayMs(since);
   const seen = new Map<string, QueueBucket>();
   for (const month of monthList) {
     await visitJsonlFile(
       join(queueDir(dataDir), `${month}.jsonl`),
       (row) => {
-        if (Date.parse(row.hour_start) < (row.source === 'cursor' ? cursorSince : since)) return;
+        const rowSince = row.source === 'cursor' ? cursorSince : row.source === 'cindy' ? daySince : since;
+        if (Date.parse(row.hour_start) < rowSince) return;
         seen.set(bucketKey(row), row);
       },
     );

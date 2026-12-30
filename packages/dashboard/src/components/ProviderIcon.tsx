@@ -18,6 +18,7 @@ import codeBuddyIcon from '@lobehub/icons-static-svg/icons/codebuddy-color.svg';
 import codeBuddyMonoIcon from '@lobehub/icons-static-svg/icons/codebuddy.svg';
 import commandCodeIcon from '@/assets/brand-logos/command-code.svg';
 import codeartsAgentIcon from '@/assets/brand-logos/codearts-agent.png';
+import cindyIcon from '@/assets/brand-logos/cindy.png';
 import kinetaiosIcon from '@/assets/brand-logos/kinetaios.svg';
 import codexColorIcon from '@lobehub/icons-static-svg/icons/codex-color.svg';
 import codexIcon from '@lobehub/icons-static-svg/icons/codex.svg';
@@ -89,6 +90,7 @@ const PROVIDER_ICON_MAP: Record<string, ProviderIconAsset> = {
   cline: { monochrome: true, src: clineIcon },
   codebuddy: { src: codeBuddyIcon },
   'codearts-agent': { src: codeartsAgentIcon },
+  cindy: { src: cindyIcon },
   codex: { src: codexColorIcon },
   'every-code': { monochrome: true, src: codexIcon },
   copilot: { src: copilotIcon },
