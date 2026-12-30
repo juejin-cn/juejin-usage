@@ -129,8 +129,18 @@ function toChat(body: Wire, source: Protocol): Wire {
   }
   return out;
 }
+function chatStreamOptions(value: unknown): Wire {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Wire : {};
+}
+/** Chat Completions upstreams only send the trailing usage chunk on a stream when
+ * the request opts in. Clients such as Trae CN omit stream_options, so the gateway
+ * always requests usage while keeping any other stream options the client sent. */
+function withChatStreamUsage(body: Wire): Wire {
+  if (body.stream !== true || body.stream_options?.include_usage === true) return body;
+  return { ...body, stream_options: { ...chatStreamOptions(body.stream_options), include_usage: true } };
+}
 export function convertRequest(body: Wire, source: Protocol, target: Protocol, exchange?: NativeExchange): Wire {
-  if (source === target && !exchange) return body;
+  if (source === target && !exchange) return target === 'chat' ? withChatStreamUsage(body) : body;
   if (exchange) body = structuredClone(body);
   if (body.audio || body.modalities?.some((m: string) => m !== 'text')) unsupported('AUDIO');
   if (body.logprobs || body.top_logprobs || body.logit_bias || body.frequency_penalty || body.presence_penalty || body.seed !== undefined) unsupported('SAMPLING_OPTIONS');
@@ -139,7 +149,7 @@ export function convertRequest(body: Wire, source: Protocol, target: Protocol, e
   if (target === 'gemini') return chatToGemini(chat);
   if (target === 'chat') {
     for (const m of list(chat.messages)) delete m.native_reasoning;
-    if (chat.stream) chat.stream_options = { include_usage: true };
+    if (chat.stream) chat.stream_options = { ...chatStreamOptions(chat.stream_options), include_usage: true };
     return chat;
   }
   const out: Wire = { model: chat.model, stream: chat.stream === true };
