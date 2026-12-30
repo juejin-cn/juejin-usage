@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { parseKiroIncremental } from '../src/parsers/kiro.js';
 import { parseTraeIncremental } from '../src/parsers/trae.js';
 import { sqliteFileFingerprint } from '../src/parsers/sqlite.js';
-import { syncZcode } from '../src/sync/index.js';
+import { syncTrae, syncZcode } from '../src/sync/index.js';
 import { appendBuckets, loadBucketsForRange, saveCursors } from '../src/queue/index.js';
 import type { CursorsFile, TudConfig } from '../src/types.js';
 
@@ -196,6 +196,82 @@ test('parseTraeIncremental skips unchanged DB without snapshot flag and preserve
   } finally {
     if (prevEnv === undefined) delete process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE;
     else process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE = prevEnv;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('syncTrae preserves partial error in SyncResult when one DB is unchanged and another misses key', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tud-trae-partial-err-'));
+  const dataDir = join(dir, 'data');
+  const homeDir = join(dir, 'home');
+  const prevEnv = process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE;
+  const prevHome = process.env.HOME;
+  const prevAppData = process.env.APPDATA;
+  const prevXdg = process.env.XDG_CONFIG_HOME;
+
+  try {
+    await mkdir(dataDir, { recursive: true });
+    await mkdir(homeDir, { recursive: true });
+
+    const plainPath = join(dir, 'trae-cn.sqlite');
+    const db = new DatabaseSync(plainPath);
+    db.exec('CREATE TABLE chat_turn (id TEXT PRIMARY KEY, context TEXT, created_at TEXT, project_path TEXT)');
+    db.prepare('INSERT INTO chat_turn VALUES (?, ?, ?, ?)').run(
+      't-1',
+      JSON.stringify({
+        token_usage: { prompt_tokens: 60, completion_tokens: 40 },
+        persist_user_message_context: { model_info: { config_name: 'doubao-1.5' } },
+      }),
+      '2026-12-29T10:00:00.000Z',
+      '/tmp/demo',
+    );
+    db.close();
+
+    // Place a dummy encrypted global Trae DB without a SQLCipher key.
+    const encryptedDir =
+      process.platform === 'darwin'
+        ? join(homeDir, 'Library', 'Application Support', 'Trae', 'ModularData', 'ai-agent')
+        : process.platform === 'win32'
+          ? join(homeDir, 'AppData', 'Roaming', 'Trae', 'ModularData', 'ai-agent')
+          : join(homeDir, '.config', 'Trae', 'ModularData', 'ai-agent');
+    await mkdir(encryptedDir, { recursive: true });
+    await writeFile(join(encryptedDir, 'database.db'), 'not-a-valid-key-db');
+
+    process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE = plainPath;
+    process.env.HOME = homeDir;
+    process.env.APPDATA = join(homeDir, 'AppData', 'Roaming');
+    process.env.XDG_CONFIG_HOME = join(homeDir, '.config');
+
+    const config = {
+      deviceId: '00000000-0000-4000-8000-000000000002',
+      statsSince: SINCE,
+      localCollectSince: SINCE,
+      hostname: 'test',
+      dataDir,
+      juejin: { enabled: false, apiUrl: '', authMode: 'tbd' },
+      serverPort: 0,
+    } as TudConfig;
+
+    // Round 1: trae-cn-ide parses 1 event while trae-ide reports missing key.
+    const r1 = await syncTrae(dataDir, config);
+    assert.equal(r1.eventsParsed, 1);
+    assert.equal(r1.skipped, undefined);
+    assert.match(r1.error ?? '', /trae-ide/);
+
+    // Round 2: trae-cn-ide is unchanged (0 buckets) while trae-ide still misses key.
+    const r2 = await syncTrae(dataDir, config);
+    assert.equal(r2.eventsParsed, 0);
+    assert.equal(r2.bucketsWritten, 0);
+    assert.match(r2.error ?? '', /trae-ide/);
+  } finally {
+    if (prevEnv === undefined) delete process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE;
+    else process.env.TRAE_DECRYPTED_DB_TRAE_CN_IDE = prevEnv;
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevAppData === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = prevAppData;
+    if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = prevXdg;
     await rm(dir, { recursive: true, force: true });
   }
 });

@@ -271,6 +271,7 @@ async function syncSourceBuckets(
       filesProcessed: result.filesProcessed,
       bucketsWritten: 0,
       writtenBuckets: [],
+      ...(result.error ? { error: result.error } : {}),
     };
   }
 
@@ -373,6 +374,7 @@ async function syncSourceBuckets(
     filesProcessed: result.filesProcessed,
     bucketsWritten: toAppend.length,
     writtenBuckets: toAppend,
+    ...(result.error ? { error: result.error } : {}),
   };
 }
 
