@@ -352,9 +352,9 @@ test('December sync models resolve their official bundled prices', () => {
   assert.equal(carbon.cache_read, 0.2);
 
   const pro = getModelPricing('google/gemini-2.5-pro');
-  assert.equal(pro.input, 0.75);
-  assert.equal(pro.output, 3.75);
-  assert.equal(pro.cache_read, 0.075);
+  assert.equal(pro.input, 1.5);
+  assert.equal(pro.output, 7.5);
+  assert.equal(pro.cache_read, 0.15);
 });
 
 test('December 7 sync adds Qwen4 35B A3B global and China-region prices', () => {
@@ -437,6 +437,57 @@ test('December 18 sync adds Mistral 5 and latest model aliases resolve their tie
   const fable = getModelPricing('claude-fable-5-2-thinking', { source: 'cursor' });
   assert.equal(fable.input, 8);
   assert.equal(fable.output, 40);
+});
+
+test('December 30 sync adds new official models and follows Gemini Flash repricing', () => {
+  const added = [
+    { model: 'anthropic/claude-opus-5-6', input: 4, output: 20, cache_read: 0.2, cache_write: 5 },
+    { model: 'anthropic/claude-sonnet-5-6', input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
+    { model: 'moonshotai/kimi-k3.2-flash', input: 0.3, output: 1.2, cache_read: 0.006, cache_write: 0.3 },
+    {
+      model: 'moonshotai-cn/kimi-k3.2-flash',
+      input: 0.2991,
+      output: 1.1966,
+      cache_read: 0.006,
+      cache_write: 0.2991,
+    },
+    { model: 'alibaba/mindlab/macaron-v1.1-venti-max', input: 4, output: 20, cache_read: 0.2, cache_write: 4 },
+    { model: 'alibaba/mindlab/macaron-v1.1-venti-ultra', input: 4, output: 20, cache_read: 0.2, cache_write: 4 },
+    {
+      model: 'volcengine/doubao-seed-character-251128',
+      input: 0.11917,
+      output: 0.29793,
+      cache_read: 0.02383,
+    },
+    { model: 'volcengine/coze-2-2-turbo-261215', input: 0.44689, output: 2.23446, cache_read: 0.02234 },
+    { model: 'google/gemini-helium', input: 1.5, output: 7.5, cache_read: 0.075 },
+  ];
+  for (const entry of added) {
+    const rates = getModelPricing(entry.model);
+    assert.equal(rates.input, entry.input, entry.model);
+    assert.equal(rates.output, entry.output, entry.model);
+    assert.equal(rates.cache_read, entry.cache_read, entry.model);
+    if ('cache_write' in entry) assert.equal(rates.cache_write, entry.cache_write, entry.model);
+  }
+
+  // models.dev repriced the Gemini Flash family and Gemini 2.5 Pro on 2026-12-30.
+  for (const model of [
+    'google/gemini-3.6-flash',
+    'google/gemini-3.7-flash',
+    'google/gemini-3.8-flash',
+    'google/gemini-2.5-pro',
+    'google/gemini-flash-latest',
+  ]) {
+    const rates = getModelPricing(model);
+    assert.equal(rates.input, 1.5, model);
+    assert.equal(rates.output, 7.5, model);
+    assert.equal(rates.cache_read, 0.15, model);
+  }
+
+  const flash = getModelPricing('google/gemini-3.5-flash');
+  assert.equal(flash.input, 1.5);
+  assert.equal(flash.output, 7.5);
+  assert.equal(flash.cache_read, 0.15);
 });
 
 test('free 0.00 entries are the known-free set, and cost computes as zero', () => {

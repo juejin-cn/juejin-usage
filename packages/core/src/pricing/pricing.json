@@ -1,8 +1,8 @@
 {
   "_meta": {
     "units": "usd_per_million_tokens",
-    "generated_at": "2026-12-18T00:00:00.000Z",
-    "note": "Official-channel-only pricing bundle from models.dev. Scoped to anthropic/openai/google/google-vertex(/anthropic)/xai/deepseek/alibaba(/-cn)/moonshotai(/-cn)/minimax(/-cn)/xiaomi/mistral(/-cn)/zai/zhipuai/volcengine. Excludes audio/video/image/embedding/tts/stt/realtime/transcription/moderation models. All third-party / community / AWS ARN / region variants were removed 2026-08-27 — any (source, model) emitted by the parsers resolves to the official price via matcher prefix-strip. Build stats: kept=426. Manually supplemented 118 entries on 2026-08-27 from an external price feed (claude-3.x, claude-mythos-5, opus-4/-4-1/-4-8-fast/-5-fast, sonnet-4, gpt-5, gpt-5.x-codex, gpt-5.5-fast/flex, gpt-5.6-*-batch/fast/flex, o1-mini/preview, gemini-1.5/2.0/3.x, deepseek-coder/r1/v3.x/v4, qwen-coder/qwen3.7-flash/qwen3.8, glm-4.5-airx/x/glm-5-code, kimi-k2/k2.7-code/k3/kimi-for-coding/moonshot-v1, mistral-medium-3-5/ministral/codestral-2508, grok-3/4/4.20/code-fast, cursor, hy3, doubao-seed-2.x, step, ling/ring, longcat, agnes). Incremental models.dev sync on 2026-08-28: kept=416 (added=73, changed=13, removed=54). Gemini-only sync on 2026-09-03: kept=417 (added=google/gemini-3.8-flash, changed=0, removed=0). GPT-6 Astra sync on 2026-09-05: kept=418 (added=openai/gpt-6-astra, changed=0, removed=0). GPT-6 Astra cache rates supplemented on 2026-09-07 from the OpenAI model page: cache_read=1, cache_write=12.5 (changed=1). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-17: kept=423 (added=4, changed=8, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=429 (added=5, changed=2, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=432 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-23: kept=435 (added=3, changed=3, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-29: kept=442 (added=7, changed=9, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-09: kept=446 (added=4, changed=10, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-14: kept=448 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-19: kept=450 (added=2, changed=4, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Manually supplemented deepseek/deepseek-v4.1-flash-1017 on 2026-10-19 using models.dev official deepseek/deepseek-flash rates (input=0.15, output=0.6, cache_read=0.003); kept=451. The versioned ID is not listed in the official provider catalog. Incremental models.dev sync on 2026-10-25: kept=456 (added=5, changed=52, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-02: kept=458 (added=2, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-11: kept=461 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-20: kept=467 (added=6, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-02: kept=497 (added=30, changed=12, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-04: kept=504 (added=4, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-07: kept=506 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-12: kept=510 (added=4, changed=3, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-17: kept=516 (added=6, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-18: kept=518 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Mapped deepseek-v4.1-flash-1214 onto official deepseek/deepseek-v4.1-flash on 2026-12-18 (input=0.15, output=0.6, cache_read=0.003)."
+    "generated_at": "2026-12-30T00:00:00.000Z",
+    "note": "Official-channel-only pricing bundle from models.dev. Scoped to anthropic/openai/google/google-vertex(/anthropic)/xai/deepseek/alibaba(/-cn)/moonshotai(/-cn)/minimax(/-cn)/xiaomi/mistral(/-cn)/zai/zhipuai/volcengine. Excludes audio/video/image/embedding/tts/stt/realtime/transcription/moderation models. All third-party / community / AWS ARN / region variants were removed 2026-08-27 — any (source, model) emitted by the parsers resolves to the official price via matcher prefix-strip. Build stats: kept=426. Manually supplemented 118 entries on 2026-08-27 from an external price feed (claude-3.x, claude-mythos-5, opus-4/-4-1/-4-8-fast/-5-fast, sonnet-4, gpt-5, gpt-5.x-codex, gpt-5.5-fast/flex, gpt-5.6-*-batch/fast/flex, o1-mini/preview, gemini-1.5/2.0/3.x, deepseek-coder/r1/v3.x/v4, qwen-coder/qwen3.7-flash/qwen3.8, glm-4.5-airx/x/glm-5-code, kimi-k2/k2.7-code/k3/kimi-for-coding/moonshot-v1, mistral-medium-3-5/ministral/codestral-2508, grok-3/4/4.20/code-fast, cursor, hy3, doubao-seed-2.x, step, ling/ring, longcat, agnes). Incremental models.dev sync on 2026-08-28: kept=416 (added=73, changed=13, removed=54). Gemini-only sync on 2026-09-03: kept=417 (added=google/gemini-3.8-flash, changed=0, removed=0). GPT-6 Astra sync on 2026-09-05: kept=418 (added=openai/gpt-6-astra, changed=0, removed=0). GPT-6 Astra cache rates supplemented on 2026-09-07 from the OpenAI model page: cache_read=1, cache_write=12.5 (changed=1). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-17: kept=423 (added=4, changed=8, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=429 (added=5, changed=2, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=432 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-23: kept=435 (added=3, changed=3, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-29: kept=442 (added=7, changed=9, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-09: kept=446 (added=4, changed=10, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-14: kept=448 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-19: kept=450 (added=2, changed=4, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Manually supplemented deepseek/deepseek-v4.1-flash-1017 on 2026-10-19 using models.dev official deepseek/deepseek-flash rates (input=0.15, output=0.6, cache_read=0.003); kept=451. The versioned ID is not listed in the official provider catalog. Incremental models.dev sync on 2026-10-25: kept=456 (added=5, changed=52, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-02: kept=458 (added=2, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-11: kept=461 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-20: kept=467 (added=6, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-02: kept=497 (added=30, changed=12, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-04: kept=504 (added=4, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-07: kept=506 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-12: kept=510 (added=4, changed=3, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-17: kept=516 (added=6, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-12-18: kept=518 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Mapped deepseek-v4.1-flash-1214 onto official deepseek/deepseek-v4.1-flash on 2026-12-18 (input=0.15, output=0.6, cache_read=0.003). Incremental models.dev sync on 2026-12-30: kept=527 (added=9, changed=7, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped."
   },
   "exact": {
     "alibaba/qvq-max": {
@@ -302,7 +302,9 @@
     },
     "alibaba-cn/qwen-plus-character": {
       "input": 0.115,
-      "output": 0.287
+      "output": 0.287,
+      "cache_read": 0.023,
+      "cache_write": 0.144
     },
     "alibaba-cn/qwen-plus": {
       "input": 0.115,
@@ -672,14 +674,14 @@
       "cache_read": 0.15
     },
     "google/gemini-3.6-flash": {
-      "input": 0.75,
-      "output": 3.75,
-      "cache_read": 0.075
+      "input": 1.5,
+      "output": 7.5,
+      "cache_read": 0.15
     },
     "google/gemini-3.7-flash": {
-      "input": 0.75,
-      "output": 3.75,
-      "cache_read": 0.075
+      "input": 1.5,
+      "output": 7.5,
+      "cache_read": 0.15
     },
     "google/gemini-3.7-flash-batch": {
       "input": 0.75,
@@ -697,9 +699,9 @@
       "cache_read": 0.075
     },
     "google/gemini-3.8-flash": {
-      "input": 0.75,
-      "output": 3.75,
-      "cache_read": 0.075
+      "input": 1.5,
+      "output": 7.5,
+      "cache_read": 0.15
     },
     "anthropic/claude-opus-4-8": {
       "input": 5,
@@ -772,9 +774,9 @@
       "cache_read": 0.01
     },
     "google/gemini-2.5-pro": {
-      "input": 0.75,
-      "output": 3.75,
-      "cache_read": 0.075
+      "input": 1.5,
+      "output": 7.5,
+      "cache_read": 0.15
     },
     "google/gemini-3-flash-preview": {
       "input": 0.5,
@@ -803,7 +805,7 @@
     },
     "google/gemini-3.5-flash": {
       "input": 1.5,
-      "output": 9,
+      "output": 7.5,
       "cache_read": 0.15
     },
     "google/gemini-3.5-live-translate-preview": {
@@ -811,9 +813,9 @@
       "output": 21
     },
     "google/gemini-flash-latest": {
-      "input": 0.75,
-      "output": 3.75,
-      "cache_read": 0.075
+      "input": 1.5,
+      "output": 7.5,
+      "cache_read": 0.15
     },
     "google/gemini-flash-lite-latest": {
       "input": 0.3,
@@ -2572,6 +2574,57 @@
       "input": 0.21,
       "output": 0.6,
       "cache_read": 0.025
+    },
+    "anthropic/claude-opus-5-6": {
+      "input": 4,
+      "output": 20,
+      "cache_read": 0.2,
+      "cache_write": 5
+    },
+    "anthropic/claude-sonnet-5-6": {
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.1,
+      "cache_write": 2.5
+    },
+    "moonshotai-cn/kimi-k3.2-flash": {
+      "input": 0.2991,
+      "output": 1.1966,
+      "cache_read": 0.006,
+      "cache_write": 0.2991
+    },
+    "alibaba/mindlab/macaron-v1.1-venti-max": {
+      "input": 4,
+      "output": 20,
+      "cache_read": 0.2,
+      "cache_write": 4
+    },
+    "alibaba/mindlab/macaron-v1.1-venti-ultra": {
+      "input": 4,
+      "output": 20,
+      "cache_read": 0.2,
+      "cache_write": 4
+    },
+    "moonshotai/kimi-k3.2-flash": {
+      "input": 0.3,
+      "output": 1.2,
+      "cache_read": 0.006,
+      "cache_write": 0.3
+    },
+    "volcengine/doubao-seed-character-251128": {
+      "input": 0.11917,
+      "output": 0.29793,
+      "cache_read": 0.02383
+    },
+    "volcengine/coze-2-2-turbo-261215": {
+      "input": 0.44689,
+      "output": 2.23446,
+      "cache_read": 0.02234
+    },
+    "google/gemini-helium": {
+      "input": 1.5,
+      "output": 7.5,
+      "cache_read": 0.075
     }
   },
   "alias": {
