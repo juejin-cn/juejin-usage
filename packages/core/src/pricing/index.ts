@@ -436,11 +436,12 @@ export function roundCostUsd(n: number): number {
 }
 
 export function computeRowCost(row: QueueBucket): number {
+  const reportedTrae = row.collector === 'trae-global-api' || row.collector === 'trae-cn-api';
   if (
-    (row.source === 'cursor' || row.collector === 'trae-global-api') &&
+    (row.source === 'cursor' || reportedTrae) &&
     row.reported_cost_usd != null &&
     Number.isFinite(row.reported_cost_usd) &&
-    (row.collector === 'trae-global-api' ? row.reported_cost_usd >= 0 : row.reported_cost_usd > 0)
+    (reportedTrae ? row.reported_cost_usd >= 0 : row.reported_cost_usd > 0)
   ) {
     return row.reported_cost_usd;
   }

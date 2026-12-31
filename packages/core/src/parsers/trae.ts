@@ -184,6 +184,8 @@ export interface ParseTraeResult {
 
 export interface ParseTraeOptions {
   skipGlobal?: boolean;
+  /** Skip the mainland database once the Trae CN official usage API owns it. */
+  skipMainland?: boolean;
   /** Override data dir for key cache (defaults to ~/.ai-usage). */
   dataDir?: string;
 }
@@ -213,6 +215,7 @@ export async function parseTraeIncremental(
 
   for (const entry of traeAgentDbEntries()) {
     if (options?.skipGlobal && entry.collector === TRAE_COLLECTOR_IDE) continue;
+    if (options?.skipMainland && entry.collector === TRAE_COLLECTOR_CN_IDE) continue;
     const envPath = envDecryptedDbPath(entry.collector);
     const hasEnvPlain = Boolean(envPath && existsSync(envPath));
     const sourcePath = hasEnvPlain ? envPath! : entry.dbPath;
