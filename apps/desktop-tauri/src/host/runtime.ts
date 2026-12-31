@@ -49,6 +49,7 @@ import { createDesktopLoginHandler } from './login.js';
 import type { RequestListener } from 'node:http';
 import { evictCliAutostart } from './evict-cli-autostart.js';
 import { buildReadSnapshot, ReadSnapshotPublisher } from './read-snapshot.js';
+import { syncRoundFailureMessage } from './sync-outcome.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -100,6 +101,18 @@ function notifySynced(celebrate = true): void {
   const feedback = celebrate && previous && current
     ? buildPetSyncFeedback(previous, current, lastPublishedDay) : null;
   process.stdout.write(`SYNCED=${JSON.stringify(feedback)}\n`);
+}
+/**
+ * Native widget freshness markers. Every sync round reports its outcome so
+ * desktop widgets can badge stale data even when no buckets changed.
+ */
+function notifySyncOk(): void {
+  process.stdout.write('SYNCOK\n');
+}
+function notifySyncFailed(error: unknown): void {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const message = raw.trim().slice(0, 200) || null;
+  process.stdout.write(`SYNCFAILED=${JSON.stringify(message)}\n`);
 }
 
 /**
@@ -294,6 +307,25 @@ export async function boot(options: BootOptions = {}): Promise<void> {
     loadConfig,
     syncAllFn: options.syncAllFn,
     progressTracker: syncProgress,
+    wrapRunSync: (runSyncRound) => async (reason, source) => {
+      try {
+        const results = await runSyncRound(reason, source);
+        const failure = syncRoundFailureMessage(results);
+        if (failure) {
+          notifySyncFailed(failure);
+          const reported = new Error(failure) as Error & { syncRoundReported?: boolean };
+          reported.syncRoundReported = true;
+          throw reported;
+        }
+        notifySyncOk();
+        return results;
+      } catch (error) {
+        if (!(error instanceof Error && (error as Error & { syncRoundReported?: boolean }).syncRoundReported)) {
+          notifySyncFailed(error);
+        }
+        throw error;
+      }
+    },
   });
   syncWatcherStop = stop;
   runSyncFn = runSync;

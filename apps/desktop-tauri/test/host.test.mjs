@@ -26,7 +26,15 @@ if (process.env.TUD_TEST_TRAE_QUOTA) {
 const syncAllFn = process.env.TUD_TEST_SYNC_ROW ? async () => {
   const row=JSON.parse(await readFile(process.env.TUD_TEST_SYNC_ROW,'utf8'));
   return [{source:row.source,eventsParsed:1,filesProcessed:1,bucketsWritten:1,writtenBuckets:[row]}];
-} : undefined;
+} : process.env.TUD_TEST_SYNC_FAIL ? async () => {
+  throw new Error(process.env.TUD_TEST_SYNC_FAIL);
+} : process.env.TUD_TEST_SYNC_ERROR ? async () => ([{
+  source: 'trae', eventsParsed: 0, filesProcessed: 0, bucketsWritten: 0, writtenBuckets: [],
+  error: process.env.TUD_TEST_SYNC_ERROR,
+}]) : process.env.TUD_TEST_SYNC_SKIP ? async () => ([{
+  source: 'cursor', eventsParsed: 0, filesProcessed: 0, bucketsWritten: 0, writtenBuckets: [],
+  skipped: true, error: process.env.TUD_TEST_SYNC_SKIP,
+}]) : undefined;
 const stop = async (code = 0) => { await shutdown(); process.exit(code); };
 process.on('SIGTERM', () => void stop());
 process.stdin.resume(); process.stdin.on('end', () => void stop());
@@ -216,6 +224,61 @@ for (const engine of ['node','rust']) {
   });
 }
 
+
+test('host reports failed sync rounds for widget freshness markers', {timeout:30_000}, async t => {
+  const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-sync-failed-'));
+  const {child,ready}=await start(t,dir,{TUD_TEST_SYNC_FAIL:'磁盘不可用'});
+  const port=await ready;
+  let output='';child.stdout.on('data',data=>{output+=data;});
+  const failed=await fetch(`http://127.0.0.1:${port}/functions/tud-trigger-sync`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source:'codex'})});
+  assert.equal(failed.status,500);
+  await new Promise(resolve=>setTimeout(resolve,20));
+  const lines=output.split('\n');
+  assert.ok(lines.includes('SYNCFAILED="磁盘不可用"'), output);
+  assert.equal(lines.includes('SYNCOK'), false);
+  const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
+});
+
+test('host marks collector errors as failed sync rounds', {timeout:30_000}, async t => {
+  const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-sync-error-'));
+  const {child,ready}=await start(t,dir,{TUD_TEST_SYNC_ERROR:'Trae 国际版登录已过期'});
+  const port=await ready;
+  let output='';child.stdout.on('data',data=>{output+=data;});
+  const failed=await fetch(`http://127.0.0.1:${port}/functions/tud-trigger-sync`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source:'trae'})});
+  assert.equal(failed.status,500);
+  await new Promise(resolve=>setTimeout(resolve,20));
+  const lines=output.split('\n');
+  assert.ok(lines.includes('SYNCFAILED="trae: Trae 国际版登录已过期"'), output);
+  assert.equal(lines.includes('SYNCOK'), false);
+  const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
+});
+
+test('host keeps benign collector skips as successful sync rounds', {timeout:30_000}, async t => {
+  const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-sync-skip-'));
+  const {child,ready}=await start(t,dir,{TUD_TEST_SYNC_SKIP:'Cursor 未安装或未登录'});
+  const port=await ready;
+  let output='';child.stdout.on('data',data=>{output+=data;});
+  const sync=await fetch(`http://127.0.0.1:${port}/functions/tud-trigger-sync`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source:'cursor'})});
+  assert.equal(sync.status,200);
+  await new Promise(resolve=>setTimeout(resolve,20));
+  const lines=output.split('\n');
+  assert.ok(lines.includes('SYNCOK'), output);
+  assert.equal(lines.some(line=>line.startsWith('SYNCFAILED=')), false);
+  const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
+});
+
+test('host reports notify.signal collector failures for widget freshness markers', {timeout:30_000}, async t => {
+  const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-sync-notify-'));
+  const {child,ready}=await start(t,dir,{TUD_TEST_SYNC_ERROR:'Trae 国际版登录已过期'});
+  await ready;
+  let output='';child.stdout.on('data',data=>{output+=data;});
+  await writeFile(join(dir,'notify.signal'), JSON.stringify({source:'trae'}));
+  const deadline=Date.now()+5000;
+  while(!output.includes('SYNCFAILED=') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,40));
+  assert.ok(output.split('\n').includes('SYNCFAILED="trae: Trae 国际版登录已过期"'), output);
+  assert.equal(output.split('\n').includes('SYNCOK'), false);
+  const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
+});
 
 test('Tauri sidecar exposes Trae quota and idempotent usage through the shared local API', { timeout: 30_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'jusage-tauri-trae-'));

@@ -282,7 +282,8 @@ fn main() {
             desktop_widgets::widgets_get,
             desktop_widgets::widgets_set,
             desktop_widgets::widget_drag,
-            desktop_widgets::widget_hide
+            desktop_widgets::widget_hide,
+            desktop_widgets::widget_sync_state
         ])
         .on_window_event(|window, event| {
             if window.label() == "pet" {
