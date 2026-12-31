@@ -1,9 +1,9 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useReducer, useState, type ReactNode } from 'react';
 import { differenceInCalendarDays, format } from 'date-fns';
 import { Button, Card, Chip, ProgressBar } from '@heroui/react';
 import { CalendarXmark, ChevronDown, ChevronUp, ArrowRotateRight } from '@gravity-ui/icons';
 import { flattenedSubscriptionDetails, subscriptionPercentageTone, type SubscriptionDetailRow, type SubscriptionDetailSection } from '../lib/subscription-details';
-import { selectProgressMetrics } from '../lib/subscription-progress';
+import { formatSubscriptionResetTime, nextSubscriptionTick, selectProgressMetrics, subscriptionTimestampToDate } from '../lib/subscription-progress';
 import { Image as ImageIcon, Video as VideoIcon } from 'lucide-react';
 import { visibleSubscriptionPlanLabel } from '@juejin-opensource/jusage-core/subscription/shared/subscription-plan';
 
@@ -167,7 +167,7 @@ function SubscriptionUsageCardContent({
           </div>
         </div>
         <div className="mt-2 grid gap-2" id={data.expandMetrics ? metricsId : undefined}>
-          {visibleMetrics.length > 0 ? <SubscriptionProgressBars metrics={displayedMetrics} title={data.title} /> : null}
+          {visibleMetrics.length > 0 ? <SubscriptionProgressBars metrics={displayedMetrics} title={data.title} onRefresh={onRefresh} /> : null}
           {collapsed && expiryDate && expiryDays !== null ? (
             <p className="flex items-center gap-1 text-xs font-normal leading-[18px] text-muted" aria-label="订阅到期时间">
               <CalendarXmark aria-hidden="true" className="size-3.5 shrink-0" />
@@ -238,25 +238,37 @@ function compactQuotaLabel(label: string): string {
 function SubscriptionProgressBars({
   metrics,
   title,
+  onRefresh,
 }: {
+  onRefresh: () => void;
   metrics: readonly (SubscriptionUsageMetric & { remainingPercent: number })[];
   title: string;
 }) {
+  const [, tick] = useReducer((value: number) => value + 1, 0);
+  const now = new Date();
+  const { tickAt, resetAt } = nextSubscriptionTick(metrics, now.getTime());
+  useEffect(() => {
+    if (!Number.isFinite(tickAt)) return;
+    const timer = window.setTimeout(() => {
+      tick();
+      if (Date.now() >= resetAt) onRefresh();
+    }, Math.max(0, tickAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [tickAt, resetAt, onRefresh]);
+
   return (
     <div className="grid content-start gap-3 text-[13px] leading-[18px]">
       {metrics.map((metric) => {
         const daysOnly = metric.resetDisplay === 'days-only';
         const resetDate = subscriptionTimestampToDate(metric.resetsAt);
         const label = compactQuotaLabel(metric.label);
-        const timeOnly = label === '5h' || label === '1d' || label.startsWith('5h ');
-        const rawReset = daysOnly
-          ? formatSubscriptionDaysRemaining(metric.resetsAt)
-          : timeOnly && resetDate ? format(resetDate, 'HH:mm') : formatSubscriptionResetTime(metric.resetsAt);
-        const resetLabel = rawReset?.replace(/^今日\s+/, '') ?? null;
+        const resetLabel = daysOnly
+          ? formatSubscriptionDaysRemaining(metric.resetsAt, now)
+          : formatSubscriptionResetTime(metric.resetsAt, now);
         const resetTitle = daysOnly
           ? formatSubscriptionExpiryDate(metric.resetsAt)
-          : formatSubscriptionResetTime(metric.resetsAt, new Date(), true);
-        const timeKind = daysOnly ? '到期' : '重置时间';
+          : resetDate ? format(resetDate, 'M月d日 HH:mm') : null;
+        const timeKind = daysOnly ? '到期' : '距重置';
         const tone = subscriptionPercentageTone(metric.remainingPercent);
         const remainingColor = metric.hideProgress ? 'text-foreground' : detailToneClass(tone);
         const fillColor = tone === 'success' ? 'bg-success' : tone === 'warning' ? 'bg-warning' : tone === 'danger' ? 'bg-danger' : 'bg-muted';
@@ -352,28 +364,6 @@ function SubscriptionProgressBars({
   );
 }
 
-/** Format only provider-supplied reset timestamps; fetch time is intentionally excluded. */
-export function formatSubscriptionResetTime(
-  resetsAt?: number | null,
-  now = new Date(),
-  absolute = false,
-): string | null {
-  if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt) || resetsAt <= 0) return null;
-  const date = new Date(resetsAt * 1_000);
-  if (!Number.isFinite(date.getTime())) return null;
-  if (absolute) return format(date, 'M月d日 HH:mm');
-
-  const daysUntilReset = differenceInCalendarDays(date, now);
-  const dayLabel = daysUntilReset === 0
-    ? '今日'
-    : daysUntilReset === 1
-      ? '明日'
-      : daysUntilReset > 1
-        ? `${daysUntilReset}d`
-        : format(date, 'M月d日');
-  return `${dayLabel} ${format(date, 'HH:mm')}`;
-}
-
 function formatSubscriptionDaysRemaining(resetsAt?: number | null, now = new Date()): string | null {
   const date = subscriptionTimestampToDate(resetsAt);
   if (!date) return null;
@@ -386,12 +376,6 @@ function formatSubscriptionDaysRemaining(resetsAt?: number | null, now = new Dat
 function formatSubscriptionExpiryDate(resetsAt?: number | null): string | null {
   const date = subscriptionTimestampToDate(resetsAt);
   return date ? format(date, 'M月d日到期') : null;
-}
-
-function subscriptionTimestampToDate(timestamp?: number | null): Date | null {
-  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) return null;
-  const date = new Date(timestamp * 1_000);
-  return Number.isFinite(date.getTime()) ? date : null;
 }
 
 function detailToneClass(tone?: 'success' | 'warning' | 'danger' | 'muted'): string {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { antigravityResetDetails, geminiProgressMetrics, miniMaxResetDetails, miniMaxProgressMetrics, qoderExpiryDetails, qoderProgressMetrics } from './subscription-progress.ts';
+import { antigravityResetDetails, formatSubscriptionResetTime, nextSubscriptionTick, geminiProgressMetrics, miniMaxResetDetails, miniMaxProgressMetrics, qoderExpiryDetails, qoderProgressMetrics } from './subscription-progress.ts';
 import { subscriptionAbsoluteTime } from './subscription-details.ts';
 
 import type { AntigravitySubscriptionSnapshot } from '@juejin-opensource/jusage-core/subscription/shared/antigravity-subscription';
@@ -199,4 +199,39 @@ test('Antigravity CLI quota buckets preview Gemini 5h/7d, expand Claude/GPT, and
     rows.map((row) => row.label),
     ['5h · Gemini 重置', '7d · Gemini 重置', '5h · Claude/GPT 重置'],
   );
+});
+
+test('reset countdown uses elapsed time for short and weekly windows', () => {
+  const now = new Date(2026, 11, 21, 13, 41);
+  const today = new Date(2026, 11, 21, 15, 27).getTime() / 1000;
+  const weekly = new Date(2026, 11, 25, 11, 15).getTime() / 1000;
+  assert.equal(formatSubscriptionResetTime(today, now), '1h 46m');
+  assert.equal(formatSubscriptionResetTime(weekly, now), '3d 21h 34m');
+  assert.equal(formatSubscriptionResetTime(weekly, new Date(now.getTime() + 60_000)), '3d 21h 33m');
+});
+
+test('reset countdown rounds up partial minutes and stops at zero', () => {
+  const now = new Date(fetchedAt * 1000);
+  assert.equal(formatSubscriptionResetTime(fetchedAt + 1, now), '1m');
+  assert.equal(formatSubscriptionResetTime(fetchedAt + 3600, now), '1h 0m');
+  assert.equal(formatSubscriptionResetTime(after(24), now), '1d 0h 0m');
+  assert.equal(formatSubscriptionResetTime(fetchedAt, now), '0m');
+  assert.equal(formatSubscriptionResetTime(fetchedAt - 1, now), '0m');
+  for (const invalid of [undefined, null, 0, -1, NaN, Infinity, Number.MAX_VALUE]) {
+    assert.equal(formatSubscriptionResetTime(invalid, now), null);
+  }
+});
+
+test('one card timer follows minute boundaries and ignores past resets, balances and expiries', () => {
+  const now = fetchedAt * 1000;
+  const metrics = [
+    { resetsAt: fetchedAt - 1 },
+    { resetsAt: fetchedAt + 1, resetDisplay: 'days-only' },
+    { resetsAt: fetchedAt + 2, hideProgress: true },
+    { resetsAt: fetchedAt + 60 },
+    { resetsAt: fetchedAt + 75 },
+  ];
+  assert.deepEqual(nextSubscriptionTick(metrics, now), { tickAt: now + 15_000, resetAt: now + 60_000 });
+  assert.deepEqual(nextSubscriptionTick(metrics, now + 15_000), { tickAt: now + 60_000, resetAt: now + 60_000 });
+  assert.deepEqual(nextSubscriptionTick(metrics, now + 75_000), { tickAt: Infinity, resetAt: Infinity });
 });

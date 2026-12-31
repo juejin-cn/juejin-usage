@@ -114,3 +114,43 @@ export function miniMaxResetDetails(snapshot: MiniMaxSubscriptionSnapshot): Subs
   }
   return rows;
 }
+
+export function subscriptionTimestampToDate(timestamp?: number | null): Date | null {
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) return null;
+  const date = new Date(timestamp * 1_000);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+const MINUTE_MS = 60_000;
+
+/** Provider timestamps are Unix seconds. A partial minute still counts until reset. */
+export function formatSubscriptionResetTime(resetsAt: number | null | undefined, now: Date): string | null {
+  const reset = subscriptionTimestampToDate(resetsAt);
+  if (!reset) return null;
+
+  const minutes = Math.max(0, Math.ceil((reset.getTime() - now.getTime()) / MINUTE_MS));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  const remainingMinutes = `${minutes % 60}m`;
+  if (minutes < 60) return remainingMinutes;
+  const time = `${hours}h ${remainingMinutes}`;
+  return days ? `${days}d ${time}` : time;
+}
+
+/** One timer per card, aligned to the first label change even for off-minute resets. */
+export function nextSubscriptionTick(
+  metrics: readonly { resetsAt?: number | null; resetDisplay?: string; hideProgress?: boolean }[],
+  nowMs: number,
+) {
+  let tickAt = Infinity;
+  let resetAt = Infinity;
+  for (const metric of metrics) {
+    if (metric.hideProgress || metric.resetDisplay === 'days-only') continue;
+    const deadline = subscriptionTimestampToDate(metric.resetsAt)?.getTime();
+    if (deadline === undefined || deadline <= nowMs) continue;
+    const delay = (deadline - nowMs) % MINUTE_MS || MINUTE_MS;
+    tickAt = Math.min(tickAt, nowMs + delay);
+    resetAt = Math.min(resetAt, deadline);
+  }
+  return { tickAt, resetAt };
+}
