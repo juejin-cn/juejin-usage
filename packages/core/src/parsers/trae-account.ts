@@ -6,6 +6,14 @@ import { join, resolve } from 'node:path';
 
 export type TraeAccountRegion = 'global' | 'mainland';
 export const TRAE_CN_API_ORIGIN = 'https://api.trae.cn';
+/** CN commercial host used by the desktop client for per-session token totals. */
+export const TRAE_CN_SESSION_USAGE_URL = 'https://trae-api-cn.mchost.guru/api/v1/commercial/get_session_usage';
+const TRAE_CN_PAY_ENDPOINTS = new Set([
+  'ide_user_ent_usage',
+  'query_user_usage_group_by_session',
+  'query_user_usage_primary',
+  'query_user_usage_detail',
+]);
 
 export const TRAE_USAGE_COLLECTOR = 'trae-global-api';
 export const TRAE_CN_USAGE_COLLECTOR = 'trae-cn-api';
@@ -78,19 +86,7 @@ export async function readTraeAccount(region: TraeAccountRegion = 'global'): Pro
   return null;
 }
 
-/** Never follow a redirect carrying an IDE credential or expose upstream bodies. */
-export async function traeAccountRequest(account: TraeAccount, endpoint: string, body: unknown, fetcher: typeof fetch = fetch): Promise<Record<string, unknown>> {
-  const mainland = account.origin === TRAE_CN_API_ORIGIN;
-  const supported = mainland
-    ? endpoint === 'ide_user_ent_usage' || endpoint === 'query_user_usage_group_by_session'
-    : Object.values(TRAE_API_ORIGINS).includes(account.origin as typeof TRAE_API_ORIGINS.sg);
-  if (!supported) throw new Error('TRAE_REGION_UNSUPPORTED');
-  // Mainland entitlements live under v2; its usage history shares the v1 pay route.
-  const version = mainland && endpoint === 'ide_user_ent_usage' ? 'v2' : 'v1';
-  const response = await fetcher(`${account.origin}/trae/api/${version}/pay/${endpoint}`, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000),
-    headers: { 'Content-Type': 'application/json', Authorization: `Cloud-IDE-JWT ${account.token}` }, body: JSON.stringify(body),
-  });
+async function readTraeResponse(response: Response): Promise<Record<string, unknown>> {
   if (response.status === 401 || response.status === 403) throw new Error('TRAE_AUTH_EXPIRED');
   if (!response.ok) throw new Error('TRAE_REQUEST_FAILED');
   const root = record(await response.json());
@@ -99,4 +95,36 @@ export async function traeAccountRequest(account: TraeAccount, endpoint: string,
   if ([1001, 20101, 401, 403, '1001', '20101', '401', '403', 'InvalidToken', 'TokenExpired', 'Unauthorized'].includes(errorCode as string | number)) throw new Error('TRAE_AUTH_EXPIRED');
   if (metadata.Error || (root.code !== undefined && root.code !== 0 && root.code !== '0')) throw new Error('TRAE_REQUEST_FAILED');
   return record(root.Result ?? root.data ?? root);
+}
+
+/** Never follow a redirect carrying an IDE credential or expose upstream bodies. */
+export async function traeAccountRequest(account: TraeAccount, endpoint: string, body: unknown, fetcher: typeof fetch = fetch): Promise<Record<string, unknown>> {
+  const mainland = account.origin === TRAE_CN_API_ORIGIN;
+  const supported = mainland
+    ? TRAE_CN_PAY_ENDPOINTS.has(endpoint)
+    : Object.values(TRAE_API_ORIGINS).includes(account.origin as typeof TRAE_API_ORIGINS.sg);
+  if (!supported) throw new Error('TRAE_REGION_UNSUPPORTED');
+  // Mainland entitlements live under v2; its usage history shares the v1 pay route.
+  const version = mainland && endpoint === 'ide_user_ent_usage' ? 'v2' : 'v1';
+  const response = await fetcher(`${account.origin}/trae/api/${version}/pay/${endpoint}`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000),
+    headers: { 'Content-Type': 'application/json', Authorization: `Cloud-IDE-JWT ${account.token}` }, body: JSON.stringify(body),
+  });
+  return readTraeResponse(response);
+}
+
+/** Per-session token totals for mainland rows that the newer usage APIs omit. */
+export async function traeCnSessionUsage(account: TraeAccount, sessionId: string, fetcher: typeof fetch = fetch): Promise<Record<string, unknown>> {
+  if (account.origin !== TRAE_CN_API_ORIGIN) throw new Error('TRAE_REGION_UNSUPPORTED');
+  if (!sessionId || sessionId.length > 512) throw new Error('TRAE_USAGE_FORMAT_CHANGED');
+  const response = await fetcher(TRAE_CN_SESSION_USAGE_URL, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000),
+    headers: { 'Content-Type': 'application/json', Authorization: `Cloud-IDE-JWT ${account.token}` },
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+  const payload = await readTraeResponse(response);
+  const session = record(payload.user_usage_group_by_session);
+  if (!Object.keys(session).length) throw new Error('TRAE_USAGE_FORMAT_CHANGED');
+  if (session.session_id !== undefined && session.session_id !== sessionId) throw new Error('TRAE_USAGE_FORMAT_CHANGED');
+  return session;
 }

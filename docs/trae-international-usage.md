@@ -26,9 +26,10 @@ Tauri 桌面端及本地 CLI 面板现在可复用 Trae 国际版、Trae CN（�
 ## Trae 国内版官网用量
 
 - 登录态读取方式与国际版一致，默认查找 `Trae CN`、`TRAE CN`、`TRAECN`、`TRAE CN SOLO` 目录，可通过 `TRAE_CN_HOME` 指定根目录；只接受 `region = cn` 的登录。
-- 用量请求固定发往 `https://api.trae.cn/trae/api/v1/pay/query_user_usage_group_by_session`（与 Trae CN 客户端自身的请求一致），写入独立 collector `trae-cn-api`；国际版仍为 `trae-global-api`，两份同步状态分别保存在 `trae-usage-state.json` / `trae-cn-usage-state.json`。
-- 国内版用量快照只替换 `trae-cn-api` 与旧 `trae-cn-ide` 数据库桶，不影响国际版任何 collector；启用后跳过国内版加密数据库解析，也不再提示缺少数据库密钥。
-- 国内版可能按积分计费而不返回 `dollar_float`：有该字段时沿用官网费用（包括 0），缺失时回退到模型价格表估算；字段非法仍整批失败并保留旧快照。
+- 国内版旧用量接口固定发往 `https://api.trae.cn/trae/api/v1/pay/query_user_usage_group_by_session`，请求体使用 `usage_type: [7]`，并按不超过 30 天的窗口分块；国际版仍发送 `[5, 6]`。写入独立 collector `trae-cn-api`，国际版仍为 `trae-global-api`。两份同步状态分别保存在 `trae-usage-state.json` / `trae-cn-usage-state.json`。
+- 2026-12-11 起的国内版用量还会读取 `query_user_usage_primary` 与 `query_user_usage_detail`，单次窗口不超过 31 天。明细 `secondary_aggregation_id` 与旧接口 `session_id` 相同，重叠会话优先保留带 Token 的旧记录。新接口不返回 Token 时，再向 `https://trae-api-cn.mchost.guru/api/v1/commercial/get_session_usage` 补齐；补不齐则整批失败并保留旧快照。
+- 国内版用量快照只替换 `trae-cn-api` 与旧 `trae-cn-ide` 数据库桶，不影响国际版任何 collector。只有官网快照成功后才跳过国内版加密数据库解析；首次官网失败仍继续读本地库。
+- 国内版按积分计费，抓包中的 `dollar_float` 经常为 0，实际金额在人民币字段。只有正数 `dollar_float` 才当作官网美元费用；0 或缺失时回退到模型价格表，不把 `cost_money_float` 当成美元。字段非法仍整批失败并保留旧快照。国内版缓存写入计入 `cache_creation_input_tokens`，不再因为非零写入整批失败。
 - 与国际版一样属于账号级汇总数据，仅本地展示，不上报云端。
 
 ## 验证状态与接口依据
@@ -39,7 +40,7 @@ Tauri 桌面端及本地 CLI 面板现在可复用 Trae 国际版、Trae CN（�
 
 **Windows/Linux、US 服务、非零缓存写入及原生 GUI 展示仍未实机验证；输入与缓存的口径仍需与官网展示进一步对照。** 本方案使用内部接口，Trae 升级后字段及认证方式可能变化。
 
-国内版用量接口依据：2026-11-11 本机 Trae CN 客户端运行日志（`~/Library/Application Support/Trae CN/logs/*/main.log`）记录了它自身向 `https://api.trae.cn/trae/api/v1/pay/query_user_usage_group_by_session` 发起的请求并返回 200 OK，与客户端额度接口 `ide_user_ent_usage` 使用同一登录态。实现时该登录态已过期（接口返回 `code: 1001`），**国内版官网用量尚未用真实有效账号完成线上验证**，响应字段按国际版同路径处理；若字段不符，解析会整批失败并保留上次数据。上线前建议用有效登录账号复核一次国内版用量返回值。
+国内版用量接口依据：公开的 Trae CN 客户端与同类工具使用 `usage_type: [7]`。2026-12-22 起旧逐条接口不再返回新客户端用量，2026-12-11 起的记录改由 `query_user_usage_primary` / `query_user_usage_detail` 提供，会话 Token 可由 `get_session_usage` 补齐。本机 Trae CN 登录态在复核时已过期（接口返回 `code: 1001`），**国内版官网用量尚未用真实有效账号完成线上验证**；若字段不符，解析会整批失败并保留上次数据。上线前建议用有效登录账号复核一次国内版用量返回值。
 
 - [Issue #226 与账号用量接口实测讨论](https://github.com/juejin-cn/juejin-usage/issues/226)
 - [Trae 官网账户页](https://www.trae.ai/account-setting)：2026-11-05 核对官网公开脚本中的 `query_user_usage_group_by_session`、`user_current_entitlement_list` 请求和套餐/额度字段。

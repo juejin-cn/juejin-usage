@@ -95,7 +95,9 @@ async function syncTraeRegionApi(
       result.error = config.notSignedIn;
       return { owns, result };
     }
-    owns = true;
+    // Mainland official usage takes over the local database only after a snapshot succeeds.
+    // A first failure must keep reading trae-cn-ide; a later failure keeps the last official snapshot.
+    if (region !== 'mainland') owns = true;
     if (previous?.attemptIdentity === account.identity && previous.since === statsSince && Date.now() - previous.attemptedAt < minIntervalMs) return { owns, result: { ...result, skipped: true } };
     // Persist backoff on failures too. Do not persist credentials or raw sessions.
     const state: TraeSyncState = { identity: previous?.identity, attemptIdentity: account.identity, since: statsSince, attemptedAt: Date.now() };
@@ -107,6 +109,7 @@ async function syncTraeRegionApi(
     const changes = replaceTraeSnapshot(existing, fresh, changedAccount ? new Date(0).toISOString() : statsSince, region);
     await appendBuckets(dataDir, changes);
     await saveState({ ...state, identity: account.identity });
+    owns = true;
     result.writtenBuckets = changes; result.bucketsWritten = changes.length; result.eventsParsed = fresh.length; result.filesProcessed = 1;
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
