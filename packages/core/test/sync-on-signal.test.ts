@@ -187,6 +187,36 @@ test('createSyncRunner coalesces overlapping poll and notify', async () => {
   assert.equal(isBusy(), false);
 });
 
+test('watchRuntimeSignals wrapRunSync covers notify.signal and direct runSync', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ai-usage-sync-wrap-'));
+  const config = baseConfig(dir);
+  const reasons: string[] = [];
+  const { stop, runSync } = watchRuntimeSignals({
+    dataDir: dir,
+    getConfig: () => config,
+    loadConfig: async () => ({ dir, config }),
+    refreshFromDisk: async () => {},
+    isOwner: () => true,
+    syncAllFn: async () => [],
+    wrapRunSync: (inner) => async (reason, source) => {
+      reasons.push(reason);
+      return inner(reason, source);
+    },
+  }, 20);
+  try {
+    await runSync('manual');
+    await writeFile(join(dir, 'notify.signal'), JSON.stringify({ source: 'codex' }));
+    const deadline = Date.now() + 2000;
+    while (!reasons.includes('notify.signal') && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(reasons, ['manual', 'notify.signal']);
+  } finally {
+    stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('watchRuntimeSignals runSyncOverride bypasses in-process createSyncRunner', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ai-usage-sync-override-'));
   const config = baseConfig(dir);

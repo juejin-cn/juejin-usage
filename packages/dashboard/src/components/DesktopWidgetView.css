@@ -92,6 +92,16 @@ body:has(.desktop-widget-root),
   min-width: 0;
 }
 
+/* 176px today-pulse cannot fit the title, failure chip, metric, and both actions. */
+.desktop-widget-root[data-widget='today-pulse'][data-collapsed='true'][data-sync-failed='true'] .desktop-widget-collapsed-title,
+.desktop-widget-root[data-widget='today-pulse'][data-collapsed='true'][data-sync-failed='true'] .desktop-widget-collapsed-metric {
+  display: none;
+}
+
+.desktop-widget-root[data-widget='today-pulse'][data-collapsed='true'][data-sync-failed='true'] .desktop-widget-collapsed {
+  gap: 6px;
+}
+
 /* Sync failure keeps the last dataset visible; mark the card as stale. */
 .desktop-widget-root[data-sync-failed='true'] {
   box-shadow:

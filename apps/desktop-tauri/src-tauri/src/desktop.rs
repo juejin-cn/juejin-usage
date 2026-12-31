@@ -484,6 +484,9 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                     }
                     .await;
                     if result.is_err() {
+                        crate::desktop_widgets::mark_native_widget_snapshot_failed(
+                            result.as_ref().err().cloned(),
+                        );
                         crate::pet::notify(
                             &app,
                             "同步失败",

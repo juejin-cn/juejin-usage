@@ -49,6 +49,7 @@ import { createDesktopLoginHandler } from './login.js';
 import type { RequestListener } from 'node:http';
 import { evictCliAutostart } from './evict-cli-autostart.js';
 import { buildReadSnapshot, ReadSnapshotPublisher } from './read-snapshot.js';
+import { syncRoundFailureMessage } from './sync-outcome.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -279,7 +280,7 @@ export async function boot(options: BootOptions = {}): Promise<void> {
 
   // Live round progress for the loading UI (`tud-sync-progress`).
   const syncProgress = new SyncProgressTracker();
-  const { stop, runSync: runSyncRound } = watchRuntimeSignals({
+  const { stop, runSync } = watchRuntimeSignals({
     dataDir: dir,
     getConfig: () => runtime!.config,
     setConfig: (next: TudConfig) => {
@@ -306,17 +307,26 @@ export async function boot(options: BootOptions = {}): Promise<void> {
     loadConfig,
     syncAllFn: options.syncAllFn,
     progressTracker: syncProgress,
+    wrapRunSync: (runSyncRound) => async (reason, source) => {
+      try {
+        const results = await runSyncRound(reason, source);
+        const failure = syncRoundFailureMessage(results);
+        if (failure) {
+          notifySyncFailed(failure);
+          const reported = new Error(failure) as Error & { syncRoundReported?: boolean };
+          reported.syncRoundReported = true;
+          throw reported;
+        }
+        notifySyncOk();
+        return results;
+      } catch (error) {
+        if (!(error instanceof Error && (error as Error & { syncRoundReported?: boolean }).syncRoundReported)) {
+          notifySyncFailed(error);
+        }
+        throw error;
+      }
+    },
   });
-  const runSync = async (reason: string, source?: string) => {
-    try {
-      const results = await runSyncRound(reason, source);
-      notifySyncOk();
-      return results;
-    } catch (error) {
-      notifySyncFailed(error);
-      throw error;
-    }
-  };
   syncWatcherStop = stop;
   runSyncFn = runSync;
 

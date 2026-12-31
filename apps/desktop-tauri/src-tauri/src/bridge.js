@@ -39,6 +39,7 @@
     hideWidget: () => invoke('widget_hide'),
     onSyncFailed: callback => subscribe('tud:sync-failed', callback),
     onSyncOk: callback => subscribe('tud:sync-ok', callback),
+    getWidgetSyncState: () => invoke('widget_sync_state'),
     getStartupSettings: () => invoke('startup_get'),
     setStartupSettings: changes => invoke('startup_set', changes),
     onStartupSettings: callback => subscribe('app:startup-settings', callback),

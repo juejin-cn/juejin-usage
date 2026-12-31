@@ -148,6 +148,9 @@ impl Sidecar {
                             let _ = app.emit("tud:data-synced", ());
                         }
                         if snapshot.phase == "failed" {
+                            crate::desktop_widgets::mark_native_widget_snapshot_failed(
+                                Some("本地服务已停止".into()),
+                            );
                             crate::pet::notify(
                                 &app,
                                 "本地服务已停止",
@@ -166,6 +169,7 @@ impl Sidecar {
                     }
                     Event::SyncOk => {
                         // Clears any stale marker and refreshes the snapshot time.
+                        crate::desktop_widgets::clear_native_widget_sync_failure();
                         crate::desktop_widgets::refresh_native_widget_snapshot(app.clone());
                         let _ = app.emit("tud:sync-ok", ());
                     }

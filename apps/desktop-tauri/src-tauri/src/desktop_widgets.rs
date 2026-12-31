@@ -538,6 +538,65 @@ fn widget_snapshot_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".ai-usage"))
 }
 
+#[derive(Clone, Debug, Default)]
+struct WidgetSyncMark {
+    failed: bool,
+    error: Option<String>,
+    failed_at: Option<String>,
+}
+
+static SYNC_MARK: Mutex<WidgetSyncMark> = Mutex::new(WidgetSyncMark {
+    failed: false,
+    error: None,
+    failed_at: None,
+});
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetSyncStateView {
+    pub failed: bool,
+    pub message: Option<String>,
+    pub failed_at: Option<String>,
+}
+
+fn sync_mark() -> WidgetSyncMark {
+    SYNC_MARK.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn set_sync_mark(next: WidgetSyncMark) {
+    *SYNC_MARK.lock().unwrap_or_else(|e| e.into_inner()) = next;
+}
+
+pub fn widget_sync_state_view() -> WidgetSyncStateView {
+    let mark = sync_mark();
+    WidgetSyncStateView {
+        failed: mark.failed,
+        message: mark.error,
+        failed_at: mark.failed_at,
+    }
+}
+
+#[tauri::command]
+pub fn widget_sync_state() -> WidgetSyncStateView {
+    widget_sync_state_view()
+}
+
+pub fn clear_native_widget_sync_failure() {
+    set_sync_mark(WidgetSyncMark::default());
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn juejin_reload_widget_timelines();
+}
+
+fn reload_macos_widgets() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        juejin_reload_widget_timelines();
+    }
+}
+
 fn write_widget_snapshot(dir: &std::path::Path, value: &serde_json::Value) -> bool {
     if std::fs::create_dir_all(dir).is_err() {
         return false;
@@ -547,10 +606,69 @@ fn write_widget_snapshot(dir: &std::path::Path, value: &serde_json::Value) -> bo
     };
     let target = dir.join("widget-snapshot.json");
     let tmp = dir.join("widget-snapshot.json.tmp");
-    if std::fs::write(&tmp, bytes).is_ok() {
+    let wrote = if std::fs::write(&tmp, bytes).is_ok() {
         std::fs::rename(&tmp, &target).is_ok()
     } else {
         false
+    };
+    if wrote && !cfg!(test) {
+        reload_macos_widgets();
+    }
+    wrote
+}
+
+fn usage_payload_ok(status: u16, json: &serde_json::Value) -> bool {
+    (200..300).contains(&status) && json.get("success") == Some(&serde_json::Value::Bool(true))
+}
+
+fn empty_failed_snapshot(message: Option<&str>, failed_at: &str) -> serde_json::Value {
+    let mut value = serde_json::json!({
+        "updatedAt": failed_at,
+        "currencySymbol": "$",
+        "todayCost": 0,
+        "todayTokens": 0,
+        "yesterdayCost": 0,
+        "yesterdayTokens": 0,
+        "todayHourlyTokens": vec![0; 24],
+        "weekCost": 0,
+        "weekTokens": 0,
+        "cacheHitPct": null,
+        "topSources": [],
+        "streakDays": 0,
+        "heatmapTotalTokens": 0,
+        "heatmapDays": [],
+        "recentDays": [],
+        "syncFailed": true,
+        "syncError": null,
+        "failedAt": failed_at,
+        "isPlaceholder": false,
+    });
+    if let Some(msg) = message.map(str::trim).filter(|m| !m.is_empty()) {
+        value["syncError"] = serde_json::Value::String(msg.to_string());
+    }
+    value
+}
+
+fn overlay_sync_mark(value: &mut serde_json::Value, mark: &WidgetSyncMark) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    obj.insert("syncFailed".into(), serde_json::Value::Bool(mark.failed));
+    match &mark.failed_at {
+        Some(failed_at) if mark.failed => {
+            obj.insert("failedAt".into(), serde_json::Value::String(failed_at.clone()));
+        }
+        _ => {
+            obj.insert("failedAt".into(), serde_json::Value::Null);
+        }
+    }
+    match mark.error.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        Some(msg) if mark.failed => {
+            obj.insert("syncError".into(), serde_json::Value::String(msg.to_string()));
+        }
+        _ => {
+            obj.insert("syncError".into(), serde_json::Value::Null);
+        }
     }
 }
 
@@ -584,16 +702,25 @@ fn apply_snapshot_failure(
 
 /// Flag the native macOS widget snapshot as stale after a failed sync round.
 pub fn mark_native_widget_snapshot_failed(message: Option<String>) {
+    let failed_at = chrono::Local::now().format("%H:%M").to_string();
+    let trimmed = message
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_string);
+    set_sync_mark(WidgetSyncMark {
+        failed: true,
+        error: trimmed.clone(),
+        failed_at: Some(failed_at.clone()),
+    });
     let Some(dir) = widget_snapshot_dir() else {
         return;
     };
     let target = dir.join("widget-snapshot.json");
-    let Ok(raw) = std::fs::read(&target) else {
-        return;
-    };
-    let failed_at = chrono::Local::now().format("%H:%M").to_string();
-    let Some(value) = apply_snapshot_failure(&raw, message.as_deref(), &failed_at) else {
-        return;
+    let value = match std::fs::read(&target) {
+        Ok(raw) => apply_snapshot_failure(&raw, trimmed.as_deref(), &failed_at)
+            .unwrap_or_else(|| empty_failed_snapshot(trimmed.as_deref(), &failed_at)),
+        Err(_) => empty_failed_snapshot(trimmed.as_deref(), &failed_at),
     };
     write_widget_snapshot(&dir, &value);
 }
@@ -636,6 +763,8 @@ pub fn refresh_native_widget_snapshot(app: tauri::AppHandle) {
             mark_native_widget_snapshot_failed(Some("本地数据服务请求失败".into()));
             return;
         };
+        let daily_status = daily_res.status().as_u16();
+        let hourly_status = hourly_res.status().as_u16();
         let Ok(daily_json) = daily_res.json::<serde_json::Value>().await else {
             mark_native_widget_snapshot_failed(Some("本地用量数据解析失败".into()));
             return;
@@ -644,6 +773,10 @@ pub fn refresh_native_widget_snapshot(app: tauri::AppHandle) {
             mark_native_widget_snapshot_failed(Some("本地用量数据解析失败".into()));
             return;
         };
+        if !usage_payload_ok(daily_status, &daily_json) || !usage_payload_ok(hourly_status, &hourly_json) {
+            mark_native_widget_snapshot_failed(Some("本地用量数据请求失败".into()));
+            return;
+        }
         let days = daily_json["data"]["days"]
             .as_array()
             .cloned()
@@ -823,7 +956,8 @@ pub fn refresh_native_widget_snapshot(app: tauri::AppHandle) {
         let Some(dir) = widget_snapshot_dir() else {
             return;
         };
-        if let Ok(value) = serde_json::to_value(&snapshot) {
+        if let Ok(mut value) = serde_json::to_value(&snapshot) {
+            overlay_sync_mark(&mut value, &sync_mark());
             write_widget_snapshot(&dir, &value);
         }
     });
@@ -925,6 +1059,51 @@ mod tests {
         assert_eq!(without_reason["syncFailed"], serde_json::json!(true));
         assert!(without_reason.get("syncError").is_none());
         assert!(apply_snapshot_failure(b"not json", None, "09:13").is_none());
+    }
+
+    #[test]
+    fn missing_snapshot_failure_keeps_a_decodable_marker() {
+        let marked = empty_failed_snapshot(Some("  本地服务未就绪  "), "09:14");
+        assert_eq!(marked["syncFailed"], serde_json::json!(true));
+        assert_eq!(marked["syncError"], serde_json::json!("本地服务未就绪"));
+        assert_eq!(marked["failedAt"], serde_json::json!("09:14"));
+        assert_eq!(marked["todayHourlyTokens"].as_array().unwrap().len(), 24);
+        assert_eq!(marked["recentDays"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn successful_refresh_keeps_the_current_failure_mark() {
+        let mut value = serde_json::json!({
+            "todayCost": 4.82,
+            "syncFailed": false,
+            "syncError": null,
+            "failedAt": null,
+        });
+        overlay_sync_mark(
+            &mut value,
+            &WidgetSyncMark {
+                failed: true,
+                error: Some("Trae 国际版登录已过期".into()),
+                failed_at: Some("09:16".into()),
+            },
+        );
+        assert_eq!(value["todayCost"], serde_json::json!(4.82));
+        assert_eq!(value["syncFailed"], serde_json::json!(true));
+        assert_eq!(value["syncError"], serde_json::json!("Trae 国际版登录已过期"));
+        assert_eq!(value["failedAt"], serde_json::json!("09:16"));
+
+        overlay_sync_mark(&mut value, &WidgetSyncMark::default());
+        assert_eq!(value["syncFailed"], serde_json::json!(false));
+        assert_eq!(value["syncError"], serde_json::Value::Null);
+        assert_eq!(value["todayCost"], serde_json::json!(4.82));
+    }
+
+    #[test]
+    fn usage_errors_are_not_treated_as_empty_success() {
+        assert!(usage_payload_ok(200, &serde_json::json!({"success": true, "data": {"days": []}})));
+        assert!(!usage_payload_ok(500, &serde_json::json!({"success": true})));
+        assert!(!usage_payload_ok(200, &serde_json::json!({"success": false, "data": null})));
+        assert!(!usage_payload_ok(200, &serde_json::json!({"data": {"days": []}})));
     }
 
     #[test]

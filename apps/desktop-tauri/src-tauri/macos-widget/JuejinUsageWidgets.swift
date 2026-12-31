@@ -233,9 +233,10 @@ struct TodayPulseView: View {
                 }
                 SyncFailedBadge(snapshot: snap)
                 Spacer()
-                if let pct = deltaPct {
+                if snap.syncFailed != true, let pct = deltaPct {
                     Text(pct >= 0 ? "+\(pct)%" : "\(pct)%")
                         .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .lineLimit(1)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background((pct >= 0 ? Color.green : Color.blue).opacity(0.16), in: Capsule())

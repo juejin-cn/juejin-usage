@@ -131,7 +131,7 @@ function useWidgetDataset(widgetId: TauriWidgetId) {
   return { ...state, reload };
 }
 
-function WidgetSyncChip({ syncStatus }: { syncStatus: WidgetSyncStatus }) {
+function WidgetSyncChip({ syncStatus, compact = false }: { syncStatus: WidgetSyncStatus; compact?: boolean }) {
   if (!syncStatus.failed) return null;
   return (
     <span
@@ -140,7 +140,7 @@ function WidgetSyncChip({ syncStatus }: { syncStatus: WidgetSyncStatus }) {
       className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/18 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-600 dark:text-amber-400"
     >
       <TriangleExclamation className="size-2.5" />
-      {syncStatus.label}
+      {compact ? null : syncStatus.label}
     </span>
   );
 }
@@ -670,24 +670,34 @@ export function DesktopWidgetView() {
 
   // Sync failure state: keep the last dataset rendered, mark the cards stale.
   useEffect(() => {
+    let epoch = 0;
     const onSyncResult = (event: Event) => {
       const detail = (event as CustomEvent<{ ok: boolean; message?: string | null }>).detail;
-      if (!detail) return;
-      setSyncFailure(
-        detail.ok ? null : { source: 'sync', message: detail.message ?? null, occurredAt: Date.now() },
-      );
+      if (!detail || detail.ok) return;
+      epoch += 1;
+      setSyncFailure({ source: 'sync', message: detail.message ?? null, occurredAt: Date.now() });
     };
     const onSyncFailed = (payload: { message?: string | null } | null) => {
+      epoch += 1;
       setSyncFailure({ source: 'sync', message: payload?.message ?? null, occurredAt: Date.now() });
     };
-    const onSynced = () => setSyncFailure(null);
+    const onSyncOk = () => {
+      epoch += 1;
+      setSyncFailure(null);
+    };
+    const started = epoch;
+    void bridge?.getWidgetSyncState?.()
+      .then((state) => {
+        if (epoch !== started || !state?.failed) return;
+        setSyncFailure({ source: 'sync', message: state.message ?? null, occurredAt: Date.now() });
+      })
+      .catch(() => {});
     window.addEventListener('tud:desktop-sync-result', onSyncResult);
-    window.addEventListener(DATA_SYNCED_EVENT, onSynced);
     const stopSyncFailed = bridge?.onSyncFailed?.(onSyncFailed);
-    const stopSyncOk = bridge?.onSyncOk?.(onSynced);
+    const stopSyncOk = bridge?.onSyncOk?.(onSyncOk);
     return () => {
+      epoch += 1;
       window.removeEventListener('tud:desktop-sync-result', onSyncResult);
-      window.removeEventListener(DATA_SYNCED_EVENT, onSynced);
       stopSyncFailed?.();
       stopSyncOk?.();
     };
@@ -730,6 +740,7 @@ export function DesktopWidgetView() {
   return (
     <div
       className="desktop-widget-root"
+      data-widget={widgetId}
       data-material={material}
       data-collapsed={collapsed ? 'true' : 'false'}
       data-sync-failed={syncStatus.failed ? 'true' : 'false'}
@@ -897,9 +908,9 @@ export function DesktopWidgetView() {
       ) : collapsed ? (
         <div className="desktop-widget-collapsed">
           <span className="widget-live-dot shrink-0" />
-          <span className="truncate text-[11px] font-semibold">{collapsedMetric.title}</span>
-          {syncStatus.failed ? <WidgetSyncChip syncStatus={syncStatus} /> : null}
-          <span className="ml-auto shrink-0 text-[13px] font-bold leading-none tracking-tight">
+          <span className="desktop-widget-collapsed-title truncate text-[11px] font-semibold">{collapsedMetric.title}</span>
+          {syncStatus.failed ? <WidgetSyncChip syncStatus={syncStatus} compact={widgetId === 'today-pulse'} /> : null}
+          <span className="desktop-widget-collapsed-metric ml-auto shrink-0 text-[13px] font-bold leading-none tracking-tight">
             {loading
               ? '—'
               : collapsedMetric.kind === 'cost'

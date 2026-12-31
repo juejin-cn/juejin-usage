@@ -26,6 +26,7 @@ export interface TauriWidgetPreferenceChanges {
   resetPositions?: boolean;
 }
 export interface TauriSyncFailurePayload { message?: string | null }
+export interface TauriWidgetSyncState { failed: boolean; message?: string | null; failedAt?: string | null }
 export interface TauriStartupSettings { supported: boolean; openAtLogin: boolean; launchHidden: boolean; dockMode?: TauriDockMode; }
 export interface TauriUpdateSnapshot {status:'disabled'|'idle'|'checking'|'available'|'downloaded'|'notAvailable'|'downloading'|'installing'|'error';currentVersion:string;downloadedBytes?:number;totalBytes?:number|null;completedVersion?:string|null;availableVersion:string|null;message:string|null;}
 export interface TauriRuntimeSnapshot { phase: 'starting' | 'ready' | 'recovering' | 'failed' | 'stopped'; attempt: number; reason: string | null; }
@@ -44,6 +45,7 @@ export interface TauriDesktopBridge {
   hideWidget?: () => Promise<void>;
   onSyncFailed?: (callback: (payload: TauriSyncFailurePayload) => void) => () => void;
   onSyncOk?: (callback: () => void) => () => void;
+  getWidgetSyncState?: () => Promise<TauriWidgetSyncState>;
   getStartupSettings: () => Promise<TauriStartupSettings>;
   setStartupSettings: (changes: {openAtLogin?: boolean; launchHidden?: boolean; dockMode?: TauriDockMode}) => Promise<TauriStartupSettings>;
   onStartupSettings: (callback: (value: TauriStartupSettings) => void) => () => void;

@@ -43,6 +43,13 @@ export interface SignalSyncDeps {
    * not used in this process; the caller is responsible for applying results.
    */
   runSyncOverride?: (reason: string, source?: string) => Promise<SyncResult[]>;
+  /**
+   * Wrap the shared runner so notify.signal, poll, startup, and manual sync
+   * all observe the same round outcome.
+   */
+  wrapRunSync?: (
+    runSync: (reason: string, source?: string) => Promise<SyncResult[]>,
+  ) => (reason: string, source?: string) => Promise<SyncResult[]>;
   /** Live round progress read by local-api (`tud-sync-progress`). */
   progressTracker?: SyncProgressTracker;
 }
@@ -241,7 +248,7 @@ export function watchRuntimeSignals(
   deps: SignalSyncDeps,
   debounceMs = 400,
 ): { stop: () => void; runSync: (reason: string, source?: string) => Promise<SyncResult[]> } {
-  const runSync =
+  const baseRunSync =
     deps.runSyncOverride ??
     createSyncRunner({
       dataDir: deps.dataDir,
@@ -257,6 +264,7 @@ export function watchRuntimeSignals(
       syncAllFn: deps.syncAllFn,
       progressTracker: deps.progressTracker,
     }).runSync;
+  const runSync = deps.wrapRunSync ? deps.wrapRunSync(baseRunSync) : baseRunSync;
 
   const stop = watchSyncSignals(
     deps.dataDir,
