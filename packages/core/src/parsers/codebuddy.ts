@@ -696,12 +696,28 @@ export async function parseCodebuddyIncremental(
         (typeof entry.id === 'string' && entry.id) ||
         `${sessionId}:${tsMs}`;
       const seenKey = dedupeKey ?? entryKey;
-      const isPendingLegacy = fullRescan || cliStepMigration || legacyCliSeenIds.has(seenKey);
+      const legacyKeys = [seenKey];
+      if (entry.type === 'message') {
+        if (typeof entry.uuid === 'string' && entry.uuid && !legacyKeys.includes(entry.uuid)) {
+          legacyKeys.push(entry.uuid);
+        }
+        if (typeof entry.id === 'string' && entry.id && !legacyKeys.includes(entry.id)) {
+          legacyKeys.push(entry.id);
+        }
+        if (!legacyKeys.includes(entryKey)) {
+          legacyKeys.push(entryKey);
+        }
+      }
+      const matchedLegacyKeys = legacyKeys.filter((key) => legacyCliSeenIds.has(key));
+      const isPendingLegacy = fullRescan || cliStepMigration || matchedLegacyKeys.length > 0;
       if (!isPendingLegacy && seenIds.has(seenKey)) continue;
 
       const hourStart = toUtcHalfHourStart(new Date(tsMs).toISOString());
       if (!hourStart || tsMs < sinceMs) {
         seenIds.add(seenKey);
+        if (entry.type === 'message') {
+          for (const key of legacyKeys) legacyCliSeenIds.delete(key);
+        }
         continue;
       }
 
@@ -718,17 +734,22 @@ export async function parseCodebuddyIncremental(
       }
       const project = sessionProjects.get(sessionId) ?? 'unknown';
       // Only assistant messages existed in the legacy accounting. Their
-      // step can also occur first as a reasoning record with the same id.
+      // step can also occur first as a reasoning record with the same id,
+      // and pre-step cursors recorded `uuid`/`id` rather than the step key.
       const tracksLegacyReplay = hasLegacySeenIds
-        ? legacyCliSeenIds.has(seenKey)
+        ? matchedLegacyKeys.length > 0
         : cliStepMigration;
+      const alreadyReplayed = legacyKeys.some((key) => replayedMessages.has(key));
       if (
         !fullRescan &&
         tracksLegacyReplay &&
         entry.type === 'message' &&
-        !replayedMessages.has(seenKey)
+        !alreadyReplayed
       ) {
-        replayedMessages.add(seenKey);
+        for (const key of legacyKeys) {
+          replayedMessages.add(key);
+          legacyCliSeenIds.delete(key);
+        }
         const key = bucketKey({
           source: 'codebuddy',
           collector: CODEBUDDY_COLLECTOR,

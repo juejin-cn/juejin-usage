@@ -810,3 +810,156 @@ test('CLI step migration keeps extension history without double-counting when bo
     else process.env.CODEBUDDY_EXTENSION_ROOTS = prevExt;
   }
 });
+
+test('step migration deducts legacy unknown coverage for pre-step message-id cursors when both files are present', async () => {
+  const dir = await makeDataDir();
+  await withCodebuddyHome(async (home) => {
+    const fileA = await seedStepSession(home, {
+      sessionId: 'sess-a',
+      requestId: 'req-a',
+      cwd: '/Users/me/cb-a',
+    });
+    const fileB = await seedStepSession(home, {
+      sessionId: 'sess-b',
+      requestId: 'req-b',
+      cwd: '/Users/me/cb-b',
+    });
+    const legacyTwoSessions: QueueBucket = {
+      source: 'codebuddy',
+      collector: 'codebuddy',
+      model: 'cb-model',
+      project: 'unknown',
+      hour_start: HOUR,
+      input_tokens: 600,
+      output_tokens: 20,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 620,
+      conversation_count: 2,
+    };
+    await appendBuckets(dir, [legacyTwoSessions]);
+    const stA = statSync(fileA);
+    const stB = statSync(fileB);
+    await writeFile(
+      join(dir, 'cursors.json'),
+      `${JSON.stringify({
+        codebuddy: {
+          seenIds: ['sess-a-rec-3', 'sess-b-rec-3'],
+          fileOffsets: {
+            [fileA]: { size: stA.size, mtimeMs: stA.mtimeMs, ino: stA.ino },
+            [fileB]: { size: stB.size, mtimeMs: stB.mtimeMs, ino: stB.ino },
+          },
+          cursorCapHealed: true,
+        },
+      } as CursorsFile)}\n`,
+    );
+    resetCursorsCache();
+
+    await syncCodebuddy(dir, baseConfig(dir));
+    const rows = dedupeBuckets(await loadRecentBuckets(dir, SINCE));
+    const unknownRow = rows.find((row) => row.source === 'codebuddy' && row.project === 'unknown');
+    const rowA = rows.find((row) => row.source === 'codebuddy' && row.project === 'cb-a');
+    const rowB = rows.find((row) => row.source === 'codebuddy' && row.project === 'cb-b');
+    assert.equal(unknownRow?.total_tokens, 0);
+    assert.equal(unknownRow?.conversation_count, 0);
+    assert.equal(rowA?.total_tokens, 630);
+    assert.equal(rowA?.conversation_count, 1);
+    assert.equal(rowB?.total_tokens, 630);
+    assert.equal(rowB?.conversation_count, 1);
+    assert.equal(codebuddyTotals(rows), 1260);
+
+    const cursors = await loadCursors(dir);
+    assert.equal(cursors.codebuddy?.stepUsage, true);
+    assert.equal(cursors.codebuddy?.legacyCliSeenIds, undefined);
+
+    const second = await syncCodebuddy(dir, baseConfig(dir));
+    assert.equal(second.bucketsWritten, 0);
+    assert.equal(codebuddyTotals(await loadRecentBuckets(dir, SINCE)), 1260);
+  });
+});
+
+test('step migration with pre-step message-id cursors recovers cleanly when a missing CLI file returns', async () => {
+  const dir = await makeDataDir();
+  await withCodebuddyHome(async (home) => {
+    const fileA = await seedStepSession(home, {
+      sessionId: 'sess-a',
+      requestId: 'req-a',
+      cwd: '/Users/me/cb-a',
+    });
+    const fileB = await seedStepSession(home, {
+      sessionId: 'sess-b',
+      requestId: 'req-b',
+      cwd: '/Users/me/cb-b',
+    });
+    const legacyTwoSessions: QueueBucket = {
+      source: 'codebuddy',
+      collector: 'codebuddy',
+      model: 'cb-model',
+      project: 'unknown',
+      hour_start: HOUR,
+      input_tokens: 600,
+      output_tokens: 20,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 620,
+      conversation_count: 2,
+    };
+    await appendBuckets(dir, [legacyTwoSessions]);
+    const stA = statSync(fileA);
+    const stB = statSync(fileB);
+    await writeFile(
+      join(dir, 'cursors.json'),
+      `${JSON.stringify({
+        codebuddy: {
+          seenIds: ['sess-a-rec-3', 'sess-b-rec-3'],
+          fileOffsets: {
+            [fileA]: { size: stA.size, mtimeMs: stA.mtimeMs, ino: stA.ino },
+            [fileB]: { size: stB.size, mtimeMs: stB.mtimeMs, ino: stB.ino },
+          },
+          cursorCapHealed: true,
+        },
+      } as CursorsFile)}\n`,
+    );
+    resetCursorsCache();
+
+    const backupB = join(home, 'sess-b.jsonl.bak');
+    await rename(fileB, backupB);
+
+    await syncCodebuddy(dir, baseConfig(dir));
+    const afterPartial = dedupeBuckets(await loadRecentBuckets(dir, SINCE));
+    assert.equal(
+      afterPartial.find((row) => row.source === 'codebuddy' && row.project === 'unknown')?.total_tokens,
+      310,
+    );
+    assert.equal(codebuddyTotals(afterPartial), 940);
+
+    const cursorsAfterPartial = await loadCursors(dir);
+    assert.deepEqual(cursorsAfterPartial.codebuddy?.legacyCliSeenIds, ['sess-b-rec-3']);
+
+    await rename(backupB, fileB);
+    await syncCodebuddy(dir, baseConfig(dir));
+
+    const afterRestore = dedupeBuckets(await loadRecentBuckets(dir, SINCE));
+    const unknownRow = afterRestore.find(
+      (row) => row.source === 'codebuddy' && row.project === 'unknown',
+    );
+    const rowA = afterRestore.find((row) => row.source === 'codebuddy' && row.project === 'cb-a');
+    const rowB = afterRestore.find((row) => row.source === 'codebuddy' && row.project === 'cb-b');
+    assert.equal(unknownRow?.total_tokens, 0);
+    assert.equal(unknownRow?.conversation_count, 0);
+    assert.equal(rowA?.total_tokens, 630);
+    assert.equal(rowA?.conversation_count, 1);
+    assert.equal(rowB?.total_tokens, 630);
+    assert.equal(rowB?.conversation_count, 1);
+    assert.equal(codebuddyTotals(afterRestore), 1260);
+
+    const cursorsAfterRestore = await loadCursors(dir);
+    assert.equal(cursorsAfterRestore.codebuddy?.legacyCliSeenIds, undefined);
+
+    const idle = await syncCodebuddy(dir, baseConfig(dir));
+    assert.equal(idle.bucketsWritten, 0);
+    assert.equal(codebuddyTotals(await loadRecentBuckets(dir, SINCE)), 1260);
+  });
+});
