@@ -559,6 +559,12 @@ export interface CursorsFile {
     recentTurns?: string[];
     sessionProjects?: Array<[string, string]>;
     seenIds?: string[];
+    /**
+     * Pre-step-migration CLI message ids whose files were absent during the
+     * initial step-usage pass; matched once if those files later reappear so
+     * their legacy `unknown` bucket coverage is deducted instead of doubled.
+     */
+    legacyCliSeenIds?: string[];
     fileOffsets?: Record<string, { size: number; mtimeMs: number; ino: number }>;
     logModelsByAgent?: Record<string, string>;
     updatedAt?: string;
