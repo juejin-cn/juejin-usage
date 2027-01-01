@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { localEvidence, mergeLocalEvidence } from '../local-metrics.js';
 import { resolveLocalCollectSince, setLastSyncAt } from '../config.js';
-import type { CursorsFile, QueueBucket, TudConfig } from '../types.js';
+import type { CursorsFile, QueueBucket, TokenTotals, TudConfig } from '../types.js';
 import {
   CURSOR_POLL_MIN_FETCH_INTERVAL_MS,
   SYNC_SOURCE_GAP_MS,
@@ -48,6 +48,7 @@ import { parseClineIncremental } from '../parsers/cline.js';
 import { parseAmpIncremental } from '../parsers/amp.js';
 import { parseQwenIncremental } from '../parsers/qwen.js';
 import { parseCodebuddyIncremental } from '../parsers/codebuddy.js';
+import { computeTotalTokens } from '../parsers/shared.js';
 import { parseWorkbuddyIncremental } from '../parsers/workbuddy.js';
 import { parseGrokBuildIncremental } from '../parsers/grok.js';
 import { parseMimoIncremental } from '../parsers/mimo.js';
@@ -1007,6 +1008,40 @@ export async function syncQwen(dataDir: string, config: TudConfig, opts?: SyncSo
   return syncSourceBuckets(dataDir, config, 'qwen', parseQwenIncremental, { sharedCursors: opts?.sharedCursors });
 }
 
+function subtractCodebuddyCoverage(
+  row: QueueBucket,
+  covered: TokenTotals,
+): QueueBucket {
+  if (covered.total_tokens >= row.total_tokens) return zeroBucket(row);
+  const body = {
+    input_tokens: Math.max(0, row.input_tokens - covered.input_tokens),
+    output_tokens: Math.max(0, row.output_tokens - covered.output_tokens),
+    cached_input_tokens: Math.max(
+      0,
+      row.cached_input_tokens - covered.cached_input_tokens,
+    ),
+    cache_creation_input_tokens: Math.max(
+      0,
+      row.cache_creation_input_tokens - covered.cache_creation_input_tokens,
+    ),
+    reasoning_output_tokens: Math.max(
+      0,
+      row.reasoning_output_tokens - covered.reasoning_output_tokens,
+    ),
+  };
+  const total_tokens = computeTotalTokens(body);
+  if (total_tokens === 0) return zeroBucket(row);
+  return {
+    ...row,
+    ...body,
+    total_tokens,
+    conversation_count: Math.max(
+      0,
+      row.conversation_count - covered.conversation_count,
+    ),
+  };
+}
+
 function codebuddyRowsNeedStepMigration(rows: QueueBucket[], collectSince: string): boolean {
   const sinceMs = new Date(collectSince).getTime();
   return rows.some(
@@ -1028,8 +1063,7 @@ function codebuddyRowsNeedStepMigration(rows: QueueBucket[], collectSince: strin
  * offsets would keep the history under-counted forever. On the first round
  * after upgrading, legacy CLI rows (`unknown` project) in the collect window
  * trigger a full rescan: both channels replay from byte 0, the queue is
- * replaced by that snapshot, and stale rows are zeroed so nothing is counted
- * twice.
+ * updated for replayed keys, and only covered legacy rows are retracted.
  */
 export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
   const collectSince = resolveLocalCollectSince(config);
@@ -1040,24 +1074,24 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
     codebuddy?: { stepUsage?: boolean };
   };
   let cursorMarkerJustSet = false;
-  let fullRescan = false;
+  let cliStepMigration = false;
   // Caps used to drop CLI ids and extension mtimes/ids. The first sync after
   // upgrade replays both channels and replaces the queue, so a dropped id
   // cannot be counted a second time.
   const needCapHeal = cbExt.codebuddy?.cursorCapHealed !== true;
-  if (cbExt.codebuddy?.stepUsage !== true) {
+  if (!needCapHeal && cbExt.codebuddy?.stepUsage !== true) {
     const existingRows = await loadRecentBuckets(dataDir, collectSince);
-    fullRescan = codebuddyRowsNeedStepMigration(existingRows, collectSince);
-    if (!fullRescan) {
+    cliStepMigration = codebuddyRowsNeedStepMigration(existingRows, collectSince);
+    if (!cliStepMigration) {
       if (!cbExt.codebuddy) cbExt.codebuddy = { seenIds: [], fileOffsets: {} };
       cbExt.codebuddy.stepUsage = true;
       cursorMarkerJustSet = true;
     }
   }
-  if (needCapHeal) fullRescan = true;
 
   const { result, cursors: nextCursors } = await parseCodebuddyIncremental(cursors, collectSince, {
-    fullRescan,
+    fullRescan: needCapHeal,
+    cliStepMigration,
   });
   cursors = nextCursors;
 
@@ -1074,38 +1108,45 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
     };
   }
 
-  if (result.buckets.length === 0) {
-    // Nothing to replay: mark the migration done so later rounds stay
-    // incremental instead of rescanning the same empty window every time.
-    // A cap heal that saw no files must stay unmarked: the parser already
-    // cleared its dedup state, and marking it done would recount when the
-    // files come back.
+  const hasLegacyDeductions = Boolean(
+    !needCapHeal && result.replayedCliTotals && result.replayedCliTotals.size > 0,
+  );
+  const stepMigrationSawCli = !cliStepMigration || (result.cliFilesProcessed ?? 0) > 0;
+
+  if (result.buckets.length === 0 && !hasLegacyDeductions) {
+    // A cap heal or CLI step migration that saw no source files must stay
+    // unmarked and keep its dedup cursors intact; marking it done would
+    // double-count when the files reappear.
     const healSawSource = !needCapHeal || result.filesProcessed > 0;
-    if (cbExt.codebuddy) {
-      cbExt.codebuddy.stepUsage = true;
-      if (needCapHeal && healSawSource) cbExt.codebuddy.cursorCapHealed = true;
-    }
+    const markStepDone = (!needCapHeal || healSawSource) && stepMigrationSawCli;
     const toAppend: QueueBucket[] = [];
     if (needCapHeal && healSawSource) {
-      const existing = await loadBucketsForRange(dataDir, collectSince);
+      const existing = await loadBucketsForRange(
+        dataDir,
+        collectSince,
+        undefined,
+        { includePartialCodebuddy: true },
+      );
       for (const row of existing) {
         if (row.source !== 'codebuddy') continue;
-        if (row.total_tokens === 0 && row.conversation_count === 0) continue;
-        toAppend.push({
-          ...row,
-          input_tokens: 0,
-          output_tokens: 0,
-          cached_input_tokens: 0,
-          cache_creation_input_tokens: 0,
-          reasoning_output_tokens: 0,
-          total_tokens: 0,
-          conversation_count: 0,
-          ...(row.reported_cost_usd != null ? { reported_cost_usd: 0 } : {}),
-        });
+        const zeroed = zeroBucket(row);
+        if (bucketChanged(row, zeroed)) toAppend.push(zeroed);
       }
       if (toAppend.length > 0) await appendBuckets(dataDir, toAppend);
     }
-    if (!shared) await saveCursors(dataDir, cursors);
+    if (cbExt.codebuddy) {
+      if (markStepDone) cbExt.codebuddy.stepUsage = true;
+      if (needCapHeal && healSawSource) cbExt.codebuddy.cursorCapHealed = true;
+    }
+    if (
+      toAppend.length > 0 ||
+      cursorMarkerJustSet ||
+      (needCapHeal && healSawSource) ||
+      (cliStepMigration && stepMigrationSawCli) ||
+      !shared
+    ) {
+      await saveCursors(dataDir, cursors);
+    }
     await setLastSyncAt(dataDir, config);
     return {
       source: 'codebuddy',
@@ -1117,7 +1158,14 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
   }
 
   const touchedMonths = Array.from(
-    new Set(result.buckets.map((bucket) => monthFromHourStart(bucket.hour_start))),
+    new Set([
+      ...result.buckets.map((bucket) => monthFromHourStart(bucket.hour_start)),
+      ...(hasLegacyDeductions
+        ? Array.from(result.replayedCliTotals!.keys()).map((key) =>
+            monthFromHourStart(key.slice(key.lastIndexOf('|') + 1)),
+          )
+        : []),
+    ]),
   );
   // A full rescan is the whole collect window, not only the months this round
   // emitted. A leftover row in another month would otherwise keep counting.
@@ -1125,6 +1173,7 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
     dataDir,
     collectSince,
     result.fullRescan === true ? undefined : touchedMonths,
+    { includePartialCodebuddy: true },
   );
   const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
 
@@ -1132,12 +1181,43 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
 
   const toAppend: QueueBucket[] = [];
   const working = new Map(existingMap);
+  const deductedKeys = new Set<string>();
+  if (hasLegacyDeductions && result.replayedCliTotals) {
+    for (const [key, covered] of result.replayedCliTotals) {
+      const row = working.get(key);
+      if (!row || row.source !== 'codebuddy' || row.project !== 'unknown') continue;
+      const next = subtractCodebuddyCoverage(row, covered);
+      if (bucketChanged(row, next)) {
+        working.set(key, next);
+        deductedKeys.add(key);
+      }
+    }
+  }
+
+  const freshKeys = new Set<string>();
   for (const delta of result.buckets) {
     const key = bucketKey(delta);
+    freshKeys.add(key);
     const prev = working.get(key);
     working.set(key, snapshot ? delta : prev ? mergeBuckets(prev, delta) : delta);
   }
   const touched = new Set(result.buckets.map((bucket) => unknownAlignGroupKey(bucket)));
+  if (snapshot) {
+    // A snapshot already includes the full truth for its touched groups; retract
+    // any stale `unknown` model row that disappeared so `alignUnknownIntoDominant`
+    // does not add its old tokens on top of the replacement bucket.
+    for (const [key, row] of working) {
+      if (
+        row.source === 'codebuddy' &&
+        row.model === UNKNOWN_MODEL &&
+        !freshKeys.has(key) &&
+        touched.has(unknownAlignGroupKey(row)) &&
+        (row.total_tokens > 0 || row.conversation_count > 0)
+      ) {
+        working.set(key, zeroBucket(row));
+      }
+    }
+  }
   const candidates = Array.from(working.values()).filter(
     (row) => row.source === 'codebuddy' && touched.has(unknownAlignGroupKey(row)),
   );
@@ -1154,29 +1234,28 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
     }
   }
 
-  // Retract pre-migration rows: the full rescan re-derives every event from
-  // both channels, so keys it no longer emits (old `unknown` projects,
-  // single-step turn totals) must not keep counting.
-  if (result.fullRescan === true) {
-    const freshKeys = new Set(result.buckets.map((bucket) => bucketKey(bucket)));
+  for (const key of deductedKeys) {
+    const next = working.get(key);
+    if (!next) continue;
+    const prev = existingMap.get(key);
+    if (!prev || bucketChanged(prev, next)) {
+      toAppend.push(next);
+      existingMap.set(key, next);
+    }
+  }
+
+  // Cap heal rebuilds the collect window from the files still on disk, so a
+  // row the rescan no longer emits must stop counting.
+  if (result.fullRescan && needCapHeal) {
     for (const row of existing) {
       if (row.source !== 'codebuddy') continue;
       const key = bucketKey(row);
       if (freshKeys.has(key)) continue;
-      const zeroed: QueueBucket = {
-        ...row,
-        input_tokens: 0,
-        output_tokens: 0,
-        cached_input_tokens: 0,
-        cache_creation_input_tokens: 0,
-        reasoning_output_tokens: 0,
-        total_tokens: 0,
-        conversation_count: 0,
-      };
       const prev = existingMap.get(key);
-      if (!prev || bucketChanged(prev, zeroed)) {
-        toAppend.push(zeroed);
-        existingMap.set(key, zeroed);
+      const next = zeroBucket(prev ?? row);
+      if (!prev || bucketChanged(prev, next)) {
+        toAppend.push(next);
+        existingMap.set(key, next);
       }
     }
   }
@@ -1188,10 +1267,16 @@ export async function syncCodebuddy(dataDir: string, config: TudConfig, opts?: S
   // so the marker and the fresh offsets persist together: a crash before the
   // append retries the rescan instead of freezing the old totals.
   if (cbExt.codebuddy) {
-    cbExt.codebuddy.stepUsage = true;
+    if (stepMigrationSawCli) cbExt.codebuddy.stepUsage = true;
     if (needCapHeal) cbExt.codebuddy.cursorCapHealed = true;
   }
-  if (toAppend.length > 0 || cursorMarkerJustSet || needCapHeal || !shared) {
+  if (
+    toAppend.length > 0 ||
+    cursorMarkerJustSet ||
+    needCapHeal ||
+    (cliStepMigration && stepMigrationSawCli) ||
+    !shared
+  ) {
     await saveCursors(dataDir, cursors);
   }
   await setLastSyncAt(dataDir, config);

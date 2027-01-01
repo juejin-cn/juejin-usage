@@ -261,6 +261,8 @@ export interface CursorsFile {
     >;
   };
   opencode?: {
+    /** Bounded dedup history for messages absent from a complete scan. */
+    recentlyMissing?: Array<[string, { lastTotals: Omit<TokenTotals, 'conversation_count'> }]>;
     /** Per message key (`sessionId|msgId`) last token snapshot for rewrite-safe deltas. */
     messages: Record<
       string,
@@ -553,7 +555,16 @@ export interface CursorsFile {
     seenHashes?: string[];
   };
   codebuddy?: {
+    /** Recent CLI requests and project labels across incremental file reads. */
+    recentTurns?: string[];
+    sessionProjects?: Array<[string, string]>;
     seenIds?: string[];
+    /**
+     * Pre-step-migration CLI message ids whose files were absent during the
+     * initial step-usage pass; matched once if those files later reappear so
+     * their legacy `unknown` bucket coverage is deducted instead of doubled.
+     */
+    legacyCliSeenIds?: string[];
     fileOffsets?: Record<string, { size: number; mtimeMs: number; ino: number }>;
     logModelsByAgent?: Record<string, string>;
     updatedAt?: string;

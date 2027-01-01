@@ -66,13 +66,13 @@ export async function loadBucketsForRange(
   dataDir: string,
   statsSince: string,
   months?: string[],
-  options?: { includePartialCursor?: boolean },
+  options?: { includePartialCursor?: boolean; includePartialCodebuddy?: boolean },
 ): Promise<QueueBucket[]> {
   const monthList = months ?? (await listQueueMonths(dataDir));
   const since = new Date(statsSince).getTime();
-  // Cursor already clipped events to the exact local floor before bucketing.
+  // Only opt in for parsers that clip individual events before bucketing.
   // Keep cloud and calibration ranges strict.
-  const cursorSince = options?.includePartialCursor
+  const partialSince = options?.includePartialCursor || options?.includePartialCodebuddy
     ? Date.parse(toUtcHalfHourStart(statsSince) ?? statsSince)
     : since;
   // Day-granular sources (cindy) bucket a whole UTC day at its midnight; keep
@@ -83,7 +83,11 @@ export async function loadBucketsForRange(
     await visitJsonlFile(
       join(queueDir(dataDir), `${month}.jsonl`),
       (row) => {
-        const rowSince = row.source === 'cursor' ? cursorSince : row.source === 'cindy' ? daySince : since;
+        const clipped = (row.source === 'cursor' && options?.includePartialCursor) ||
+          (row.source === 'codebuddy' && options?.includePartialCodebuddy);
+        const rowSince = clipped
+          ? partialSince
+          : row.source === 'cindy' ? daySince : since;
         if (Date.parse(row.hour_start) < rowSince) return;
         seen.set(bucketKey(row), row);
       },
@@ -97,7 +101,7 @@ export async function loadRecentBuckets(
   statsSince: string,
 ): Promise<QueueBucket[]> {
   // Load every month from the collect floor through now (today/7D/30D/90D).
-  return loadBucketsForRange(dataDir, statsSince, undefined, { includePartialCursor: true });
+  return loadBucketsForRange(dataDir, statsSince, undefined, { includePartialCursor: true, includePartialCodebuddy: true });
 }
 
 export async function clearQueueBuckets(dataDir: string): Promise<void> {

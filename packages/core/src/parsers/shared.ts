@@ -36,13 +36,16 @@ export function bucketStateKey(
 export function pruneUnseenCursorMessages<T>(
   record: Record<string, T>,
   seen: ReadonlySet<string>,
+  onDrop?: (key: string, snapshot: T) => void,
 ): void {
   // An empty live set is not proof the source is gone: a leftover empty
   // directory, a schema mismatch, or a filter that dropped every row would
   // otherwise wipe snapshots and recount on the next successful read.
   if (seen.size === 0 && Object.keys(record).length > 0) return;
   for (const key of Object.keys(record)) {
-    if (!seen.has(key)) delete record[key];
+    if (seen.has(key)) continue;
+    onDrop?.(key, record[key]!);
+    delete record[key];
   }
 }
 

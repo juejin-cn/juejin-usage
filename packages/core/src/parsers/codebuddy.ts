@@ -24,29 +24,20 @@ import { stat } from 'node:fs/promises';
 
 import type { CursorsFile, QueueBucket, TokenTotals } from '../types.js';
 import { resolveProjectName } from '../project-name.js';
-import { toUtcHalfHourStart } from '../queue/keys.js';
+import { bucketKey, toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
   bucketsFromState,
   computeTotalTokens,
   pruneUnseenCursorMessages,
   splitRootsEnv,
+  sumTokenTotals,
   type BucketAccumulator,
 } from './shared.js';
 import { queryDbJson, readSqliteWithSnapshot, sqliteTableExists } from './sqlite.js';
 import { vscodeHostRoots } from './roocode.js';
 
 export const CODEBUDDY_COLLECTOR = 'codebuddy';
-
-type CodebuddyExtCursors = CursorsFile & {
-  codebuddy?: {
-    seenIds?: string[];
-    fileOffsets?: Record<string, { size: number; mtimeMs: number; ino: number }>;
-    extSeenIds?: string[];
-    extFileMtimes?: Record<string, number>;
-    stepUsage?: boolean;
-  };
-};
 
 function expandHome(p: string): string {
   return p.startsWith('~') ? join(homedir(), p.slice(1)) : p;
@@ -565,10 +556,14 @@ export interface ParseCodebuddyResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
+  /** CLI JSONL files read during this pass (excluding extension history files). */
+  cliFilesProcessed?: number;
   skipped?: boolean;
   error?: string;
   /** Both channels were re-read from scratch; `buckets` is a full snapshot. */
   fullRescan?: boolean;
+  /** Legacy unknown-project totals covered by replayed CLI messages, excluding extension rows. */
+  replayedCliTotals?: Map<string, TokenTotals>;
 }
 
 export async function parseCodebuddyIncremental(
@@ -585,41 +580,55 @@ export async function parseCodebuddyIncremental(
     /** Seam for tests: workspace md5 → cwd (plugin history folder name). */
     workspaceCwds?: Map<string, string>;
     /**
-     * Set by sync for the one-shot step-usage migration: drop every dedup and
+     * Set by sync for the one-shot cap-heal rebuild: drop every dedup and
      * offset slot so both channels re-read the whole collect window and the
      * returned buckets are a complete snapshot of it.
      */
     fullRescan?: boolean;
+    /**
+     * Set by sync for the one-shot CLI per-step migration after cap heal has
+     * already run: replay CLI files from byte 0 while keeping extension cursors
+     * incremental and retaining unseen pre-migration CLI ids for later recovery.
+     */
+    cliStepMigration?: boolean;
   },
 ): Promise<{ result: ParseCodebuddyResult; cursors: CursorsFile }> {
   const env = opts?.env ?? process.env;
   const sinceMs = new Date(statsSince).getTime();
-  const ext = cursors as CodebuddyExtCursors;
-  if (!ext.codebuddy) ext.codebuddy = { seenIds: [], fileOffsets: {} };
-  if (!ext.codebuddy.fileOffsets) ext.codebuddy.fileOffsets = {};
-  if (!ext.codebuddy.extSeenIds) ext.codebuddy.extSeenIds = [];
-  if (!ext.codebuddy.extFileMtimes) ext.codebuddy.extFileMtimes = {};
 
   const fullRescan = opts?.fullRescan === true;
-  if (fullRescan) {
-    // Both channels must replay: sync zeroes every stale row after a full
-    // rescan, so a channel left on its old offsets would have its history
-    // dropped instead of refreshed.
-    ext.codebuddy.seenIds = [];
-    ext.codebuddy.fileOffsets = {};
-    ext.codebuddy.extSeenIds = [];
-    ext.codebuddy.extFileMtimes = {};
-  }
+  const cliStepMigration = !fullRescan && opts?.cliStepMigration === true;
 
-  const seenIds = new Set(ext.codebuddy.seenIds ?? []);
-  const fileOffsets = ext.codebuddy.fileOffsets;
+  const existingCodebuddy = cursors.codebuddy;
+  const priorSeenIds = existingCodebuddy?.seenIds ?? [];
+  const priorLegacyCliSeenIds = existingCodebuddy?.legacyCliSeenIds ?? [];
+  const legacyCliSeenIds = fullRescan
+    ? new Set<string>()
+    : cliStepMigration
+      ? new Set([...priorLegacyCliSeenIds, ...priorSeenIds])
+      : new Set(priorLegacyCliSeenIds);
+  const hasLegacySeenIds = legacyCliSeenIds.size > 0;
+
+  // Keep cursor state in local copies until we know at least one file was read,
+  // so a temporarily empty mount/directory cannot wipe dedup cursors.
+  const seenIds = new Set(fullRescan || cliStepMigration ? [] : priorSeenIds);
+  const fileOffsets: Record<string, { size: number; mtimeMs: number; ino: number }> =
+    fullRescan || cliStepMigration
+      ? {}
+      : { ...(existingCodebuddy?.fileOffsets ?? {}) };
   const bucketState: BucketAccumulator = new Map();
   const fallbackModel = opts?.defaultModel ?? resolveCodebuddyDefaultModel(env);
   const files = opts?.projectFiles ?? resolveCodebuddyProjectFiles(env);
   /** `session:request` already counted — one conversation per turn, not per step. */
-  const countedTurns = new Set<string>();
-  /** Last cwd seen per session, for step records that omit it. */
-  const sessionCwds = new Map<string, string>();
+  const countedTurns = new Set(
+    fullRescan || cliStepMigration ? [] : existingCodebuddy?.recentTurns,
+  );
+  // Store project labels only, never the full working directory.
+  const sessionProjects = new Map(
+    fullRescan || cliStepMigration ? [] : existingCodebuddy?.sessionProjects,
+  );
+  const replayedCliTotals = new Map<string, TokenTotals>();
+  const replayedMessages = new Set<string>();
 
   let eventsParsed = 0;
   let filesProcessed = 0;
@@ -687,11 +696,28 @@ export async function parseCodebuddyIncremental(
         (typeof entry.id === 'string' && entry.id) ||
         `${sessionId}:${tsMs}`;
       const seenKey = dedupeKey ?? entryKey;
-      if (seenIds.has(seenKey)) continue;
+      const legacyKeys = [seenKey];
+      if (entry.type === 'message') {
+        if (typeof entry.uuid === 'string' && entry.uuid && !legacyKeys.includes(entry.uuid)) {
+          legacyKeys.push(entry.uuid);
+        }
+        if (typeof entry.id === 'string' && entry.id && !legacyKeys.includes(entry.id)) {
+          legacyKeys.push(entry.id);
+        }
+        if (!legacyKeys.includes(entryKey)) {
+          legacyKeys.push(entryKey);
+        }
+      }
+      const matchedLegacyKeys = legacyKeys.filter((key) => legacyCliSeenIds.has(key));
+      const isPendingLegacy = fullRescan || cliStepMigration || matchedLegacyKeys.length > 0;
+      if (!isPendingLegacy && seenIds.has(seenKey)) continue;
 
       const hourStart = toUtcHalfHourStart(new Date(tsMs).toISOString());
-      if (!hourStart || new Date(hourStart).getTime() < sinceMs) {
+      if (!hourStart || tsMs < sinceMs) {
         seenIds.add(seenKey);
+        if (entry.type === 'message') {
+          for (const key of legacyKeys) legacyCliSeenIds.delete(key);
+        }
         continue;
       }
 
@@ -703,20 +729,53 @@ export async function parseCodebuddyIncremental(
       // Step records do not always repeat `cwd`; keep the session's last one
       // so a turn does not split across projects.
       if (typeof entry.cwd === 'string' && entry.cwd.trim()) {
-        sessionCwds.set(sessionId, entry.cwd.trim());
+        sessionProjects.delete(sessionId);
+        sessionProjects.set(sessionId, projectFromCwd(entry.cwd));
       }
+      const project = sessionProjects.get(sessionId) ?? 'unknown';
+      // Only assistant messages existed in the legacy accounting. Their
+      // step can also occur first as a reasoning record with the same id,
+      // and pre-step cursors recorded `uuid`/`id` rather than the step key.
+      const tracksLegacyReplay = hasLegacySeenIds
+        ? matchedLegacyKeys.length > 0
+        : cliStepMigration;
+      const alreadyReplayed = legacyKeys.some((key) => replayedMessages.has(key));
+      if (
+        !fullRescan &&
+        tracksLegacyReplay &&
+        entry.type === 'message' &&
+        !alreadyReplayed
+      ) {
+        for (const key of legacyKeys) {
+          replayedMessages.add(key);
+          legacyCliSeenIds.delete(key);
+        }
+        const key = bucketKey({
+          source: 'codebuddy',
+          collector: CODEBUDDY_COLLECTOR,
+          model,
+          project: 'unknown',
+          hour_start: hourStart,
+        });
+        const legacyDelta: TokenTotals = { ...delta, conversation_count: 1 };
+        const prev = replayedCliTotals.get(key);
+        replayedCliTotals.set(key, prev ? sumTokenTotals(prev, legacyDelta) : legacyDelta);
+      }
+
+      if (seenIds.has(seenKey)) continue;
 
       // `conversation_count` counts turns: every step of one request is the
       // same conversation.
       const turnKey = requestId ? `${sessionId}:${requestId}` : seenKey;
       const firstStepOfTurn = !countedTurns.has(turnKey);
+      countedTurns.delete(turnKey);
       countedTurns.add(turnKey);
 
       accumulateBucket(
         bucketState,
         'codebuddy',
         model,
-        projectFromCwd(sessionCwds.get(sessionId)),
+        project,
         hourStart,
         { ...delta, conversation_count: firstStepOfTurn ? 1 : 0 },
         CODEBUDDY_COLLECTOR,
@@ -734,14 +793,12 @@ export async function parseCodebuddyIncremental(
     filesProcessed += 1;
   }
 
-  // Keep every seen id. Dropping the oldest ones would recount history that
-  // the queue already holds.
-  ext.codebuddy.seenIds = Array.from(seenIds);
-
   // Channel 2 — App / editor extension history. Where the desktop app and the
   // VSCode / Cursor plugin actually record usage.
-  const extSeenIds = new Set(ext.codebuddy.extSeenIds ?? []);
-  const extFileMtimes = ext.codebuddy.extFileMtimes ?? {};
+  const extSeenIds = new Set(fullRescan ? [] : existingCodebuddy?.extSeenIds ?? []);
+  const extFileMtimes: Record<string, number> = fullRescan
+    ? {}
+    : { ...(existingCodebuddy?.extFileMtimes ?? {}) };
   // An explicit `projectFiles` list scopes the run to the CLI channel (used by
   // tests and by callers that already resolved their own files); the extension
   // channel is only auto-discovered on a normal full parse.
@@ -812,7 +869,7 @@ export async function parseCodebuddyIncremental(
       continue;
     }
     const hourStart = toUtcHalfHourStart(new Date(tsMs).toISOString());
-    if (!hourStart || new Date(hourStart).getTime() < sinceMs) {
+    if (!hourStart || tsMs < sinceMs) {
       extSeenIds.add(messageId);
       continue;
     }
@@ -836,20 +893,54 @@ export async function parseCodebuddyIncremental(
     extEventsParsed += 1;
   }
 
-  // Prune mtime entries only for files that disappeared from disk; never evict
-  // live files with a fixed cap, or untouched history gets re-read and recounted.
-  if (!opts?.extensionFiles && !opts?.projectFiles && presentExtFiles.size > 0) {
-    pruneUnseenCursorMessages(extFileMtimes, presentExtFiles);
+  const totalFilesProcessed = filesProcessed + extFilesProcessed;
+  const persistCliState = fullRescan
+    ? totalFilesProcessed > 0
+    : cliStepMigration
+      ? filesProcessed > 0
+      : true;
+  const persistExtState = fullRescan ? totalFilesProcessed > 0 : true;
+
+  if (!cursors.codebuddy) cursors.codebuddy = { seenIds: [], fileOffsets: {} };
+  if (!cursors.codebuddy.fileOffsets) cursors.codebuddy.fileOffsets = {};
+  if (!cursors.codebuddy.extSeenIds) cursors.codebuddy.extSeenIds = [];
+  if (!cursors.codebuddy.extFileMtimes) cursors.codebuddy.extFileMtimes = {};
+
+  if (persistCliState) {
+    for (const id of legacyCliSeenIds) {
+      if (seenIds.has(id)) legacyCliSeenIds.delete(id);
+    }
+    // Keep every seen id. Dropping the oldest ones would recount history that
+    // the queue already holds.
+    cursors.codebuddy.seenIds = Array.from(seenIds);
+    cursors.codebuddy.fileOffsets = fileOffsets;
+    cursors.codebuddy.recentTurns = Array.from(countedTurns).slice(-2048);
+    cursors.codebuddy.sessionProjects = Array.from(sessionProjects).slice(-2048);
+    if (legacyCliSeenIds.size > 0) {
+      cursors.codebuddy.legacyCliSeenIds = Array.from(legacyCliSeenIds);
+    } else {
+      delete cursors.codebuddy.legacyCliSeenIds;
+    }
   }
-  ext.codebuddy.extSeenIds = Array.from(extSeenIds);
-  ext.codebuddy.extFileMtimes = extFileMtimes;
+
+  if (persistExtState) {
+    // Prune mtime entries only for files that disappeared from disk; never evict
+    // live files with a fixed cap, or untouched history gets re-read and recounted.
+    if (!opts?.extensionFiles && !opts?.projectFiles && presentExtFiles.size > 0) {
+      pruneUnseenCursorMessages(extFileMtimes, presentExtFiles);
+    }
+    cursors.codebuddy.extSeenIds = Array.from(extSeenIds);
+    cursors.codebuddy.extFileMtimes = extFileMtimes;
+  }
 
   return {
     result: {
       buckets: bucketsFromState(bucketState, 'codebuddy'),
       eventsParsed: eventsParsed + extEventsParsed,
-      filesProcessed: filesProcessed + extFilesProcessed,
+      filesProcessed: totalFilesProcessed,
+      cliFilesProcessed: filesProcessed,
       ...(fullRescan ? { fullRescan: true } : {}),
+      ...(replayedCliTotals.size > 0 ? { replayedCliTotals } : {}),
     },
     cursors,
   };
