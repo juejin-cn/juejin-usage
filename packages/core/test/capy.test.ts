@@ -96,11 +96,11 @@ test('Capy usage series maps hourly LLM items and paginates', async () => {
   assert.equal(opus.source, 'capy');
   assert.equal(opus.collector, 'capy');
   assert.equal(opus.hour_start, '2026-12-29T10:00:00.000Z');
-  assert.equal(opus.input_tokens, 100);
+  assert.equal(opus.input_tokens, 45);
   assert.equal(opus.output_tokens, 20);
   assert.equal(opus.cached_input_tokens, 50);
   assert.equal(opus.cache_creation_input_tokens, 5);
-  assert.equal(opus.total_tokens, 175);
+  assert.equal(opus.total_tokens, 120);
   assert.equal(opus.reported_cost_usd, 1.25);
   assert.equal(opus.conversation_count, 0);
 
@@ -140,7 +140,18 @@ test('Capy sync replaces the snapshot and drops stale buckets', async (t) => {
       tokens: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 },
     },
   ];
-  globalThis.fetch = (async () => jsonResponse({ currency: 'USD', items, cursor: null })) as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    const granularity = url.searchParams.get('granularity');
+    const fromMs = Date.parse(url.searchParams.get('from') ?? '');
+    const toMs = Date.parse(url.searchParams.get('to') ?? '');
+    const visible = items.filter((item) => {
+      const startMs = Date.parse(item.start);
+      if (granularity === 'day') return startMs >= fromMs && startMs < toMs;
+      return granularity === 'hour' && startMs >= fromMs && startMs < toMs;
+    });
+    return jsonResponse({ currency: 'USD', items: visible, cursor: null });
+  }) as typeof fetch;
   const first = await syncCapy(dir, config);
   assert.equal(first.bucketsWritten, 1);
   assert.equal(first.eventsParsed, 1);
@@ -165,4 +176,65 @@ test('Capy sync replaces the snapshot and drops stale buckets', async (t) => {
   assert.equal(oldRow?.total_tokens, 0);
   const newRow = capyRows.find((r) => r.hour_start === '2026-12-29T11:00:00.000Z');
   assert.equal(newRow?.total_tokens, 10);
+});
+
+test('Capy splits a 90-day window into day and hour requests', async () => {
+  const urls: string[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    urls.push(String(input));
+    return jsonResponse({ currency: 'USD', items: [], cursor: null });
+  }) as typeof fetch;
+  await fetchCapyUsageBuckets({
+    apiKey: 'capy_test_key',
+    sinceIso: '2026-09-30T12:00:00.000Z',
+    now: NOW,
+    baseUrl: 'https://mock.capy.local/api/v1',
+    fetchImpl,
+  });
+  assert.equal(urls.length, 2);
+  const dayUrl = new URL(urls[0]!);
+  const hourUrl = new URL(urls[1]!);
+  assert.equal(dayUrl.searchParams.get('granularity'), 'day');
+  assert.equal(hourUrl.searchParams.get('granularity'), 'hour');
+  const hourFrom = Date.parse(hourUrl.searchParams.get('from') ?? '');
+  assert.ok(NOW.getTime() - hourFrom <= 31 * 24 * 60 * 60 * 1000);
+  assert.equal(dayUrl.searchParams.get('to'), hourUrl.searchParams.get('from'));
+});
+
+test('Capy day buckets keep the official input-plus-output total', async () => {
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const granularity = new URL(String(input)).searchParams.get('granularity');
+    if (granularity !== 'day') return jsonResponse({ currency: 'USD', items: [], cursor: null });
+    return jsonResponse({
+      currency: 'USD',
+      items: [
+        {
+          start: '2026-10-14T00:00:00.000Z',
+          end: '2026-10-15T00:00:00.000Z',
+          dimensions: { itemType: 'llm', model: 'anthropic/claude-opus-5-5' },
+          billedDollars: 41.53,
+          llmDollars: 41.22,
+          tokens: {
+            inputTokens: 9120455,
+            outputTokens: 84210,
+            cacheReadTokens: 8811020,
+            cacheWriteTokens: 301877,
+          },
+        },
+      ],
+      cursor: null,
+    });
+  }) as typeof fetch;
+  const result = await fetchCapyUsageBuckets({
+    apiKey: 'capy_test_key',
+    sinceIso: '2026-09-30T00:00:00.000Z',
+    now: NOW,
+    baseUrl: 'https://mock.capy.local/api/v1',
+    fetchImpl,
+  });
+  assert.equal(result.buckets.length, 1);
+  assert.equal(result.buckets[0]?.total_tokens, 9204665);
+  assert.equal(result.buckets[0]?.input_tokens, 9120455 - 8811020 - 301877);
+  assert.equal(result.buckets[0]?.reported_cost_usd, 41.53);
+  assert.equal(result.buckets[0]?.hour_start, '2026-10-14T12:00:00.000Z');
 });

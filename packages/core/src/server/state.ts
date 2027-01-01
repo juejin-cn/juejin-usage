@@ -311,7 +311,7 @@ export function buildSyncStatus(
       ),
       devin: poll(
         'devin',
-        'Devin 读取 %APPDATA%/Devin/cli/sessions.db 的 message_nodes.metadata.metrics，定时轮询同步',
+        'Devin 读取 ~/.local/share/devin/cli/sessions.db 的 message_nodes.metadata.metrics，定时轮询同步',
         countDevinRows(rows),
       ),
       capy: poll(

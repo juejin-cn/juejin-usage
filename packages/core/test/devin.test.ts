@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 
+import { homedir } from 'node:os';
+
 import { findEnabledTool } from '../src/tool-catalog.js';
-import { parseDevinIncremental } from '../src/parsers/devin.js';
+import { devinCliDbCandidates, parseDevinIncremental } from '../src/parsers/devin.js';
 import { normalizeSyncSource } from '../src/sync/index.js';
 import { bucketToIngestEvent } from '../src/upload/events.js';
 
@@ -207,4 +209,110 @@ test('Devin parser skips cleanly when sessions.db is absent', async (t) => {
   const parsed = await parseDevinIncremental({}, SINCE);
   assert.equal(parsed.result.skipped, true);
   assert.equal(parsed.result.buckets.length, 0);
+});
+
+test('Devin default candidates include the XDG data directory', (t) => {
+  overrideEnv(t, {
+    DEVIN_CLI_DB: undefined,
+    DEVIN_SESSIONS_DIR: undefined,
+    DEVIN_DATA_DIR: undefined,
+    XDG_DATA_HOME: undefined,
+  });
+  const candidates = devinCliDbCandidates();
+  assert.ok(candidates.includes(join(homedir(), '.local', 'share', 'devin', 'cli', 'sessions.db')));
+});
+
+test('Devin counts a forked request once and keeps the generation model', async (t) => {
+  const { db } = await fixture(t);
+  db.prepare(
+    'INSERT INTO sessions (id, working_directory, backend_type, model, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run('s1', '/work/alpha', 'windsurf', 'swe-2', 1785000000);
+  db.prepare(
+    'INSERT INTO sessions (id, working_directory, backend_type, model, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run('s2', '/work/alpha', 'windsurf', 'swe-2-high', 1785000000);
+  const message = assistantMessage('m1', 'fork-1', {
+    input_tokens: 10,
+    output_tokens: 2,
+    cache_read_tokens: 0,
+    cache_creation_tokens: 0,
+  });
+  (message.metadata as Record<string, unknown>).generation_model = 'compactor';
+  insertNode(db, 's1', 1, message);
+  insertNode(db, 's2', 1, message);
+
+  const parsed = await parseDevinIncremental({}, SINCE);
+  assert.equal(parsed.result.eventsParsed, 1);
+  assert.equal(parsed.result.buckets.length, 1);
+  assert.equal(parsed.result.buckets[0]?.model, 'compactor');
+  assert.equal(parsed.result.buckets[0]?.total_tokens, 12);
+});
+
+test('Devin skips a malformed row and counts metrics filled in later', async (t) => {
+  const { db } = await fixture(t);
+  db.prepare(
+    'INSERT INTO sessions (id, working_directory, backend_type, model, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run('s1', '/work/alpha', 'windsurf', 'swe-2', 1785000000);
+  db.prepare(
+    'INSERT INTO message_nodes (session_id, node_id, chat_message, created_at) VALUES (?, ?, ?, ?)',
+  ).run('s1', 1, '{not json', Date.parse('2026-07-25T09:00:00.000Z'));
+  insertNode(db, 's1', 2, {
+    message_id: 'pending',
+    role: 'assistant',
+    metadata: { request_id: 'pending-1', metrics: null, created_at: '2026-07-25T09:00:00.000Z' },
+  });
+
+  const first = await parseDevinIncremental({}, SINCE);
+  assert.equal(first.result.skipped, undefined);
+  assert.equal(first.result.eventsParsed, 0);
+
+  db.prepare('UPDATE message_nodes SET chat_message = ? WHERE node_id = 2').run(
+    JSON.stringify(
+      assistantMessage('pending', 'pending-1', {
+        input_tokens: 4,
+        output_tokens: 1,
+        cache_read_tokens: 0,
+        cache_creation_tokens: 0,
+      }),
+    ),
+  );
+  const second = await parseDevinIncremental(first.cursors, SINCE);
+  assert.equal(second.result.eventsParsed, 1);
+  assert.equal(second.result.buckets[0]?.total_tokens, 5);
+});
+
+test('Devin does not recount retained requests after the database shrinks', async (t) => {
+  const { db, dbPath } = await fixture(t);
+  db.prepare(
+    'INSERT INTO sessions (id, working_directory, backend_type, model, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run('s1', '/work/alpha', 'windsurf', 'swe-2', 1785000000);
+  insertNode(
+    db,
+    's1',
+    1,
+    assistantMessage('m1', 'keep-1', {
+      input_tokens: 8,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+    }),
+  );
+  const first = await parseDevinIncremental({}, SINCE);
+  assert.equal(first.result.buckets[0]?.total_tokens, 8);
+
+  db.exec('DELETE FROM message_nodes');
+  insertNode(
+    db,
+    's1',
+    1,
+    assistantMessage('m1', 'keep-1', {
+      input_tokens: 8,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+    }),
+  );
+  const second = await parseDevinIncremental(first.cursors, SINCE);
+  assert.equal(second.result.eventsParsed, 0);
+  assert.equal(second.result.buckets.length, 0);
+  assert.ok(dbPath);
 });

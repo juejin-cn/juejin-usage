@@ -1,20 +1,14 @@
 /**
- * Devin CLI / Desktop passive reader — source devin, collector devin.
+ * Devin CLI passive reader — source devin, collector devin.
  *
- * Data source: Devin CLI's SQLite `sessions.db` (Windows
- * `%APPDATA%/Devin/cli/sessions.db`, macOS
- * `~/Library/Application Support/Devin/cli/sessions.db`). Each assistant
- * `message_nodes.chat_message` JSON carries `metadata.metrics` with
- * `input_tokens`, `output_tokens`, `cache_read_tokens` and
- * `cache_creation_tokens`; the model and working directory live on `sessions`.
- *
- * The same assistant message can appear as multiple tree nodes (same
- * message_id / request_id), so requests are deduped. Rows are scanned by the
- * autoincrement `row_id` in small chunks and only rows with metrics are
- * returned from SQLite, keeping the multi-GB database from being loaded into
- * JS memory at once.
+ * Mainstream local collectors (TokenTracker, tokscale, codeburn, vibe-usage)
+ * read Devin CLI's SQLite history at `$XDG_DATA_HOME/devin/cli/sessions.db`
+ * (default `~/.local/share/devin/cli/sessions.db`). Each assistant
+ * `message_nodes.chat_message` carries `metadata.metrics`; `input_tokens`
+ * already excludes cache reads and writes. The same request is copied across
+ * tree nodes and session forks, so usage is keyed by `metadata.request_id`.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,12 +20,15 @@ import {
   bucketsFromState,
   type BucketAccumulator,
 } from './shared.js';
-import { isSqliteLockError, openSqliteReadOnly } from './sqlite.js';
+import {
+  isSqliteLockError,
+  queryDbJson,
+  readSqliteWithSnapshot,
+} from './sqlite.js';
 
 export const DEVIN_COLLECTOR = 'devin';
 
 const ROW_CHUNK = 2000;
-const MAX_SEEN_REQUESTS = 5000;
 
 function expandHome(value: string): string {
   if (value === '~') return homedir();
@@ -39,18 +36,38 @@ function expandHome(value: string): string {
   return value;
 }
 
+function sessionsDbFromDir(dir: string): string {
+  const trimmed = dir.replace(/[\\/]+$/, '');
+  if (trimmed.endsWith('sessions.db')) return trimmed;
+  return join(trimmed, 'sessions.db');
+}
+
 export function devinCliDbCandidates(): string[] {
   const explicit = process.env.DEVIN_CLI_DB?.trim();
   if (explicit) return [expandHome(explicit)];
+
+  const sessionsDir = process.env.DEVIN_SESSIONS_DIR?.trim();
+  if (sessionsDir) return [sessionsDbFromDir(expandHome(sessionsDir))];
+
+  const dataDir = process.env.DEVIN_DATA_DIR?.trim();
+  if (dataDir) {
+    const resolved = expandHome(dataDir);
+    return [sessionsDbFromDir(resolved.endsWith('sessions.db') ? resolved : join(resolved, 'cli'))];
+  }
+
   const home = homedir();
   const appData = process.env.APPDATA?.trim() || join(home, 'AppData', 'Roaming');
-  const xdg = process.env.XDG_CONFIG_HOME?.trim() || join(home, '.config');
+  const xdgData = process.env.XDG_DATA_HOME?.trim() || join(home, '.local', 'share');
+  const xdgConfig = process.env.XDG_CONFIG_HOME?.trim() || join(home, '.config');
   return [
-    join(appData, 'Devin', 'cli', 'sessions.db'),
+    join(xdgData, 'devin', 'cli', 'sessions.db'),
+    join(home, '.local', 'share', 'devin', 'cli', 'sessions.db'),
     join(appData, 'devin', 'cli', 'sessions.db'),
+    join(appData, 'Devin', 'cli', 'sessions.db'),
+    join(home, 'Library', 'Application Support', 'devin', 'cli', 'sessions.db'),
     join(home, 'Library', 'Application Support', 'Devin', 'cli', 'sessions.db'),
-    join(xdg, 'Devin', 'cli', 'sessions.db'),
-    join(xdg, 'devin', 'cli', 'sessions.db'),
+    join(xdgConfig, 'devin', 'cli', 'sessions.db'),
+    join(xdgConfig, 'Devin', 'cli', 'sessions.db'),
     join(home, '.devin', 'cli', 'sessions.db'),
   ];
 }
@@ -82,16 +99,21 @@ function nonNegative(value: unknown): number {
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
 }
 
-function parseMetrics(raw: unknown): TokenTotals | null {
+function asMetrics(raw: unknown): Record<string, unknown> | null {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>;
   if (typeof raw !== 'string' || !raw.trim()) return null;
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
   } catch {
     return null;
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  const metrics = parsed as Record<string, unknown>;
+}
+
+function parseMetrics(raw: unknown): TokenTotals | null {
+  const metrics = asMetrics(raw);
+  if (!metrics) return null;
   const input_tokens = nonNegative(metrics.input_tokens);
   const output_tokens = nonNegative(metrics.output_tokens);
   const cached_input_tokens = nonNegative(metrics.cache_read_tokens);
@@ -116,13 +138,10 @@ interface DevinSession {
   createdAtMs: number | null;
 }
 
-function loadSessions(db: ReturnType<typeof openSqliteReadOnly>): Map<string, DevinSession> {
+function loadSessions(dbPath: string): Map<string, DevinSession> {
   const sessions = new Map<string, DevinSession>();
-  if (!db) return sessions;
   try {
-    const rows = db
-      .prepare('SELECT id, model, working_directory, created_at FROM sessions')
-      .all();
+    const rows = queryDbJson(dbPath, 'SELECT id, model, working_directory, created_at FROM sessions');
     for (const row of rows) {
       const id = typeof row.id === 'string' ? row.id : '';
       if (!id) continue;
@@ -138,6 +157,39 @@ function loadSessions(db: ReturnType<typeof openSqliteReadOnly>): Map<string, De
     // A newer / partial schema can miss optional columns; usage still reads.
   }
   return sessions;
+}
+
+function textField(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function rememberSeen(seen: Set<string>, key: string): void {
+  seen.add(key);
+  const split = key.indexOf('|');
+  if (split >= 0) seen.add(key.slice(split + 1));
+}
+
+function alreadySeen(seen: Set<string>, key: string): boolean {
+  if (seen.has(key)) return true;
+  const split = key.indexOf('|');
+  return split >= 0 && seen.has(key.slice(split + 1));
+}
+
+function nodeQuery(fromRow: number, toRow: number): string {
+  return `SELECT row_id, session_id, node_id,
+      CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.message_id') END AS message_id,
+      CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.request_id') END AS request_id,
+      CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.metrics') END AS metrics,
+      CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.generation_model') END AS generation_model,
+      CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.started_generation_at') END AS started_generation_at,
+      CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.created_at') END AS created_at,
+      created_at AS node_created_at
+    FROM message_nodes
+    WHERE row_id > ${fromRow} AND row_id <= ${toRow}
+      AND json_valid(chat_message)
+      AND json_extract(chat_message, '$.role') = 'assistant'
+      AND json_extract(chat_message, '$.metadata.metrics') IS NOT NULL
+    ORDER BY row_id`;
 }
 
 export async function parseDevinIncremental(
@@ -167,136 +219,107 @@ export async function parseDevinIncremental(
     };
   }
 
-  let db: ReturnType<typeof openSqliteReadOnly>;
   try {
-    db = openSqliteReadOnly(dbPath);
-  } catch (err) {
-    if (isSqliteLockError(err)) {
+    statSync(dbPath);
+  } catch {
+    return {
+      result: {
+        buckets: [],
+        eventsParsed: 0,
+        filesProcessed: 0,
+        skipped: true,
+        error: 'not installed / no local data',
+      },
+      cursors,
+    };
+  }
+
+  try {
+    return await readSqliteWithSnapshot(dbPath, async (snap) => {
+      const maxRowRaw = queryDbJson(snap, 'SELECT max(row_id) AS maxRow FROM message_nodes')[0]?.maxRow;
+      const maxRow = Number.isFinite(Number(maxRowRaw)) ? Math.max(0, Math.floor(Number(maxRowRaw))) : 0;
+      const previous = cursors.devin;
+      const seenOrder = Array.isArray(previous?.seenRequests)
+        ? previous.seenRequests.filter((key): key is string => typeof key === 'string')
+        : [];
+      const seen = new Set<string>();
+      for (const key of seenOrder) rememberSeen(seen, key);
+      const sessions = loadSessions(snap);
+      const sinceMs = Date.parse(statsSince);
+      const bucketState: BucketAccumulator = new Map();
+      let eventsParsed = 0;
+
+      // Rescan retained rows and skip request ids already counted. A row_id
+      // watermark misses metrics written onto an existing node, and resetting
+      // the watermark after a smaller replacement database would count the
+      // retained history again.
+      for (let fromRow = 0; fromRow < maxRow; fromRow += ROW_CHUNK) {
+        const toRow = Math.min(maxRow, fromRow + ROW_CHUNK);
+        const rows = queryDbJson(snap, nodeQuery(fromRow, toRow));
+        for (const row of rows) {
+          const metrics = parseMetrics(row.metrics);
+          if (!metrics) continue;
+          const sessionId = typeof row.session_id === 'string' ? row.session_id : '';
+          const dedupeKey =
+            textField(row.request_id) ||
+            textField(row.message_id) ||
+            `node:${sessionId}:${String(row.node_id ?? '')}`;
+          if (alreadySeen(seen, dedupeKey)) continue;
+          rememberSeen(seen, dedupeKey);
+          seenOrder.push(dedupeKey);
+
+          const session = sessions.get(sessionId);
+          const timestampMs =
+            coerceEpochMs(row.started_generation_at) ??
+            coerceEpochMs(row.created_at) ??
+            coerceEpochMs(row.node_created_at) ??
+            session?.createdAtMs ??
+            null;
+          if (timestampMs == null) continue;
+          if (Number.isFinite(sinceMs) && timestampMs < sinceMs) continue;
+          const hourStart = toUtcHalfHourStart(new Date(timestampMs).toISOString());
+          if (!hourStart) continue;
+
+          const model = textField(row.generation_model) || session?.model || 'unknown';
+          accumulateBucket(
+            bucketState,
+            'devin',
+            model,
+            session?.project ?? 'unknown',
+            hourStart,
+            metrics,
+            DEVIN_COLLECTOR,
+          );
+          eventsParsed += 1;
+        }
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+
+      const nextCursors: CursorsFile = {
+        ...cursors,
+        devin: { lastRowId: maxRow, seenRequests: seenOrder },
+      };
       return {
         result: {
-          buckets: [],
-          eventsParsed: 0,
-          filesProcessed: 0,
-          skipped: true,
-          error: 'sessions.db is locked by another process',
+          buckets: bucketsFromState(bucketState, 'devin'),
+          eventsParsed,
+          filesProcessed: 1,
         },
-        cursors,
+        cursors: nextCursors,
       };
-    }
-    throw err;
-  }
-  if (!db) {
-    return {
-      result: {
-        buckets: [],
-        eventsParsed: 0,
-        filesProcessed: 0,
-        skipped: true,
-        error: 'node:sqlite unavailable',
-      },
-      cursors,
-    };
-  }
-
-  try {
-    const maxRowRaw = db.prepare('SELECT max(row_id) AS maxRow FROM message_nodes').all()[0]?.maxRow;
-    const maxRow = Number.isFinite(Number(maxRowRaw)) ? Math.max(0, Math.floor(Number(maxRowRaw))) : 0;
-    const previous = cursors.devin;
-    let lastRowId = Number.isFinite(Number(previous?.lastRowId))
-      ? Math.max(0, Math.floor(Number(previous?.lastRowId)))
-      : 0;
-    let seenOrder = Array.isArray(previous?.seenRequests)
-      ? previous.seenRequests.filter((key): key is string => typeof key === 'string')
-      : [];
-    if (maxRow < lastRowId) {
-      lastRowId = 0;
-      seenOrder = [];
-    }
-    const seen = new Set(seenOrder);
-    const sessions = loadSessions(db);
-    const sinceMs = Date.parse(statsSince);
-    const bucketState: BucketAccumulator = new Map();
-
-    const stmt = db.prepare(`SELECT row_id, session_id, node_id,
-      json_extract(chat_message, '$.message_id') AS message_id,
-      json_extract(chat_message, '$.metadata.request_id') AS request_id,
-      json_extract(chat_message, '$.metadata.metrics') AS metrics,
-      json_extract(chat_message, '$.metadata.created_at') AS created_at,
-      created_at AS node_created_at
-    FROM message_nodes
-    WHERE row_id > ? AND row_id <= ?
-      AND json_extract(chat_message, '$.metadata.metrics') IS NOT NULL
-    ORDER BY row_id`);
-
-    let eventsParsed = 0;
-    let processedRowId = lastRowId;
-    while (processedRowId < maxRow) {
-      const next = Math.min(maxRow, processedRowId + ROW_CHUNK);
-      const rows = stmt.all(processedRowId, next);
-      for (const row of rows) {
-        const metrics = parseMetrics(row.metrics);
-        if (!metrics) continue;
-        const sessionId = typeof row.session_id === 'string' ? row.session_id : '';
-        const dedupeBase =
-          (typeof row.request_id === 'string' && row.request_id.trim()) ||
-          (typeof row.message_id === 'string' && row.message_id.trim()) ||
-          `node:${String(row.node_id ?? '')}`;
-        const dedupeKey = `${sessionId}|${dedupeBase}`;
-        if (seen.has(dedupeKey)) continue;
-        seen.add(dedupeKey);
-        seenOrder.push(dedupeKey);
-
-        const session = sessions.get(sessionId);
-        const timestampMs =
-          coerceEpochMs(row.created_at) ??
-          coerceEpochMs(row.node_created_at) ??
-          session?.createdAtMs ??
-          null;
-        if (timestampMs == null) continue;
-        if (Number.isFinite(sinceMs) && timestampMs < sinceMs) continue;
-        const hourStart = toUtcHalfHourStart(new Date(timestampMs).toISOString());
-        if (!hourStart) continue;
-
-        accumulateBucket(
-          bucketState,
-          'devin',
-          session?.model ?? 'unknown',
-          session?.project ?? 'unknown',
-          hourStart,
-          metrics,
-          DEVIN_COLLECTOR,
-        );
-        eventsParsed += 1;
-      }
-      processedRowId = next;
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
-
-    const recentSeen = seenOrder.slice(-MAX_SEEN_REQUESTS);
-    const nextCursors: CursorsFile = {
-      ...cursors,
-      devin: { lastRowId: processedRowId, seenRequests: recentSeen },
-    };
-    return {
-      result: {
-        buckets: bucketsFromState(bucketState, 'devin'),
-        eventsParsed,
-        filesProcessed: 1,
-      },
-      cursors: nextCursors,
-    };
+    });
   } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const locked = isSqliteLockError(err);
     return {
       result: {
         buckets: [],
         eventsParsed: 0,
         filesProcessed: 0,
         skipped: true,
-        error: err instanceof Error ? err.message : String(err),
+        error: locked ? 'sessions.db is locked by another process' : message,
       },
       cursors,
     };
-  } finally {
-    db.close();
   }
 }

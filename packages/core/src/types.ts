@@ -492,7 +492,7 @@ export interface CursorsFile {
   devin?: {
     /** Highest message_nodes.row_id already scanned. */
     lastRowId?: number;
-    /** Bounded recent request keys used to ignore duplicate tree nodes. */
+    /** Request ids already counted, including copies kept after a fork. */
     seenRequests?: string[];
   };
   kimi?: {
