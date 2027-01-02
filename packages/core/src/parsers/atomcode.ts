@@ -25,7 +25,7 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { createJsonlLineReader } from './jsonl-tail.js';
 
@@ -44,6 +44,8 @@ export const ATOMCODE_COLLECTOR = 'atomcode';
 
 /** Keep the per-file round→model map bounded; old rounds resolve via `lastModel`. */
 const MAX_ROUND_MODELS = 256;
+/** Cap fallback dedup keys for rare usage lines that omit a numeric `seq`. */
+const MAX_SEEN_NO_SEQ = 10_000;
 
 export interface AtomCodeFileCursor {
   inode: number;
@@ -52,6 +54,8 @@ export interface AtomCodeFileCursor {
   eventsSeen: number;
   /** Header `inherited`: leading event records that belong to a parent session. */
   inherited: number;
+  /** Stable session id from `header.id`, falling back to filename without `.events`. */
+  sessionId?: string;
   project?: string;
   createdAtMs?: number;
   lastModel?: string;
@@ -62,6 +66,10 @@ export interface AtomCodeFileCursor {
 
 export interface AtomCodeCursors {
   files: Record<string, AtomCodeFileCursor>;
+  /** Highest counted usage event `seq` per session id (retained across truncation / inode replacement). */
+  sessionMaxSeq?: Record<string, number>;
+  /** Fallback dedup keys (`<sessionId>#<eventIndex>`) for usage lines missing a numeric `seq`. */
+  seenNoSeq?: string[];
 }
 
 function expandHome(value: string): string {
@@ -134,6 +142,16 @@ function roundKey(turn: unknown, round: unknown): string | null {
   return t && r ? `${t}:${r}` : null;
 }
 
+function sessionIdFromPath(filePath: string): string {
+  const name = basename(filePath);
+  return name.endsWith('.events') ? name.slice(0, -'.events'.length) : name;
+}
+
+function eventSeq(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return null;
+  return value;
+}
+
 /**
  * Map AtomCode's `TokenUsage` to the dashboard's token breakdown.
  * `prompt` already includes the cached prefix, so `cached` is carved out.
@@ -183,7 +201,14 @@ export async function parseAtomCodeIncremental(
   const ext = cursors as CursorsFile & { atomcode?: AtomCodeCursors };
   if (!ext.atomcode) ext.atomcode = { files: {} };
   if (!ext.atomcode.files) ext.atomcode.files = {};
+  if (!ext.atomcode.sessionMaxSeq) ext.atomcode.sessionMaxSeq = {};
   const fileCursors = ext.atomcode.files;
+  const sessionMaxSeq = ext.atomcode.sessionMaxSeq;
+  const seenNoSeq = new Set(
+    Array.isArray(ext.atomcode.seenNoSeq)
+      ? ext.atomcode.seenNoSeq.filter((k): k is string => typeof k === 'string')
+      : [],
+  );
   const bucketState: BucketAccumulator = new Map();
 
   let eventsParsed = 0;
@@ -200,19 +225,28 @@ export async function parseAtomCodeIncremental(
     const startOffset = sameInode && !truncated ? (prev.offset ?? 0) : 0;
     if (sameInode && !truncated && startOffset >= st.size) continue;
 
+    const fallbackSessionId = sessionIdFromPath(filePath);
     const cursor: AtomCodeFileCursor = sameInode && !truncated
       ? {
           inode,
           offset: prev.offset,
           eventsSeen: prev.eventsSeen ?? 0,
           inherited: prev.inherited ?? 0,
+          sessionId: prev.sessionId || fallbackSessionId,
           project: prev.project,
           createdAtMs: prev.createdAtMs,
           lastModel: prev.lastModel,
           lastAt: prev.lastAt,
           roundModels: prev.roundModels ? { ...prev.roundModels } : {},
         }
-      : { inode, offset: 0, eventsSeen: 0, inherited: 0, roundModels: {} };
+      : {
+          inode,
+          offset: 0,
+          eventsSeen: 0,
+          inherited: 0,
+          sessionId: fallbackSessionId,
+          roundModels: {},
+        };
 
     const reader = createJsonlLineReader(filePath, startOffset);
     let sawHeader = false;
@@ -233,6 +267,8 @@ export async function parseAtomCodeIncremental(
       if (!sawHeader && cursor.eventsSeen === 0 && record.header != null) {
         const header = asObject(record.header);
         if (header) {
+          const headerId = typeof header.id === 'string' ? header.id.trim() : '';
+          if (headerId) cursor.sessionId = headerId;
           cursor.inherited = Math.max(0, nonNeg(header.inherited));
           const cwd = typeof header.cwd === 'string' ? header.cwd.trim() : '';
           cursor.project = cwd ? resolveProjectName(cwd) : 'unknown';
@@ -267,6 +303,18 @@ export async function parseAtomCodeIncremental(
       // counted when the parent session was scanned.
       if (eventIndex < cursor.inherited) continue;
 
+      const sessionId = cursor.sessionId || fallbackSessionId;
+      const seq = eventSeq(record.seq);
+      const noSeqKey = seq === null ? `${sessionId}#${eventIndex}` : null;
+      if (seq !== null) {
+        const prevMax = sessionMaxSeq[sessionId];
+        if (typeof prevMax === 'number' && Number.isFinite(prevMax) && seq <= prevMax) {
+          continue;
+        }
+      } else if (noSeqKey && seenNoSeq.has(noSeqKey)) {
+        continue;
+      }
+
       const usage = asObject(event.usage);
       if (!usage) continue;
       const delta = normalizeAtomCodeUsage(usage);
@@ -279,6 +327,12 @@ export async function parseAtomCodeIncremental(
       const hourStart = toUtcHalfHourStart(new Date(tsMs).toISOString());
       if (!hourStart) continue;
       if (new Date(hourStart).getTime() < sinceMs) continue;
+
+      if (seq !== null) {
+        sessionMaxSeq[sessionId] = seq;
+      } else if (noSeqKey) {
+        seenNoSeq.add(noSeqKey);
+      }
 
       accumulateBucket(
         bucketState,
@@ -295,6 +349,12 @@ export async function parseAtomCodeIncremental(
     cursor.offset = reader.nextOffset;
     fileCursors[filePath] = cursor;
     filesProcessed += 1;
+  }
+
+  if (seenNoSeq.size > 0) {
+    ext.atomcode.seenNoSeq = Array.from(seenNoSeq).slice(-MAX_SEEN_NO_SEQ);
+  } else if (ext.atomcode.seenNoSeq !== undefined) {
+    delete ext.atomcode.seenNoSeq;
   }
 
   return {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -37,25 +37,44 @@ function headerLine(overrides: Json = {}): Json {
   };
 }
 
-function requestHeader(turn: number, round: number, model: string, at = AT_MS): Json {
+function requestHeader(
+  seq: number,
+  turn: number,
+  round: number,
+  model: string,
+  at = AT_MS,
+): Json {
   return {
-    seq: 1,
+    seq,
     at,
     event: { kind: 'request_header', turn, round, model, reason: 'append' },
   };
 }
 
 function usageEvent(
+  seq: number,
   turn: number,
   round: number,
   usage: { prompt: number; completion: number; cached: number },
   at: number | undefined = AT_MS,
 ): Json {
   return {
-    seq: 2,
+    seq,
     at,
     event: { kind: 'usage', turn, round, usage },
   };
+}
+
+function assistantMessage(seq: number, content: string, at = AT_MS): Json {
+  return {
+    seq,
+    at,
+    event: { kind: 'assistant_message', content },
+  };
+}
+
+function formatRecords(records: Json[]): string {
+  return `${records.map((r) => JSON.stringify(r)).join('\n')}\n`;
 }
 
 async function seedEventsFile(
@@ -67,8 +86,36 @@ async function seedEventsFile(
   const dir = join(home, '.atomcode', 'sessions', bucket);
   await mkdir(dir, { recursive: true });
   const filePath = join(dir, `${id}.events`);
-  await writeFile(filePath, `${records.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');
+  await writeFile(filePath, formatRecords(records), 'utf8');
   return filePath;
+}
+
+async function atomCodeTotalTokens(dataDir: string): Promise<number> {
+  const buckets = await loadRecentBuckets(dataDir, SINCE);
+  return buckets
+    .filter((b) => b.source === 'atomcode')
+    .reduce((sum, b) => sum + b.total_tokens, 0);
+}
+
+async function withSyncEnv(
+  fn: (ctx: { home: string; dataDir: string; config: Awaited<ReturnType<typeof loadConfig>>['config'] }) => Promise<void>,
+): Promise<void> {
+  const home = await mkdtemp(join(tmpdir(), 'tud-atomcode-sync-'));
+  const restore = isolateAgentHome(home);
+  const previousConfigHome = process.env.JUSAGE_CONFIG_HOME;
+  process.env.JUSAGE_CONFIG_HOME = join(home, 'config');
+  try {
+    const dataDir = join(home, 'data');
+    const { config } = await loadConfig(dataDir);
+    config.statsSince = SINCE;
+    config.localCollectSince = SINCE;
+    await fn({ home, dataDir, config });
+  } finally {
+    if (previousConfigHome === undefined) delete process.env.JUSAGE_CONFIG_HOME;
+    else process.env.JUSAGE_CONFIG_HOME = previousConfigHome;
+    restore();
+    await rm(home, { recursive: true, force: true });
+  }
 }
 
 test('parseAtomCodeIncremental collects usage with model, project and cached split', async () => {
@@ -77,8 +124,8 @@ test('parseAtomCodeIncremental collects usage with model, project and cached spl
   try {
     await seedEventsFile(home, '0123456789abcdef', 'sess-1', [
       headerLine(),
-      requestHeader(1, 1, 'claude-sonnet-4-5'),
-      usageEvent(1, 1, { prompt: 1000, completion: 200, cached: 400 }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 1000, completion: 200, cached: 400 }),
     ]);
 
     const cursors: CursorsFile = {};
@@ -110,8 +157,8 @@ test('parseAtomCodeIncremental is incremental across runs and counts appended us
   try {
     const filePath = await seedEventsFile(home, 'bucket-a', 'sess-1', [
       headerLine(),
-      requestHeader(1, 1, 'gpt-5-codex'),
-      usageEvent(1, 1, { prompt: 100, completion: 20, cached: 0 }),
+      requestHeader(1, 1, 1, 'gpt-5-codex'),
+      usageEvent(2, 1, 1, { prompt: 100, completion: 20, cached: 0 }),
     ]);
 
     const cursors: CursorsFile = {};
@@ -123,10 +170,10 @@ test('parseAtomCodeIncremental is incremental across runs and counts appended us
     assert.equal(second.result.buckets.length, 0);
 
     const appended = [
-      requestHeader(2, 1, 'gpt-5-codex', AT_MS + 600_000),
-      usageEvent(2, 1, { prompt: 50, completion: 10, cached: 5 }, AT_MS + 600_000),
+      requestHeader(3, 2, 1, 'gpt-5-codex', AT_MS + 600_000),
+      usageEvent(4, 2, 1, { prompt: 50, completion: 10, cached: 5 }, AT_MS + 600_000),
     ];
-    await appendFile(filePath, `${appended.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');
+    await appendFile(filePath, formatRecords(appended), 'utf8');
 
     const third = await parseAtomCodeIncremental(cursors, SINCE);
     assert.equal(third.result.eventsParsed, 1);
@@ -145,7 +192,7 @@ test('parseAtomCodeIncremental remembers the model when usage lands in a later r
   try {
     const filePath = await seedEventsFile(home, 'bucket-a', 'sess-1', [
       headerLine(),
-      requestHeader(1, 1, 'deepseek-v3.2'),
+      requestHeader(1, 1, 1, 'deepseek-v3.2'),
     ]);
 
     const cursors: CursorsFile = {};
@@ -154,7 +201,7 @@ test('parseAtomCodeIncremental remembers the model when usage lands in a later r
 
     await appendFile(
       filePath,
-      `${JSON.stringify(usageEvent(1, 1, { prompt: 30, completion: 5, cached: 0 }))}\n`,
+      `${JSON.stringify(usageEvent(2, 1, 1, { prompt: 30, completion: 5, cached: 0 }))}\n`,
       'utf8',
     );
     const second = await parseAtomCodeIncremental(cursors, SINCE);
@@ -172,16 +219,16 @@ test('parseAtomCodeIncremental skips inherited leading records of a forked sessi
   try {
     await seedEventsFile(home, 'bucket-a', 'parent', [
       headerLine({ id: 'parent' }),
-      requestHeader(1, 1, 'claude-sonnet-4-5'),
-      usageEvent(1, 1, { prompt: 1000, completion: 100, cached: 0 }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 1000, completion: 100, cached: 0 }),
     ]);
     await seedEventsFile(home, 'bucket-a', 'fork', [
       headerLine({ id: 'fork', parent: 'parent', inherited: 2 }),
       // Two leading records inherited from the parent log (header + usage).
-      requestHeader(1, 1, 'claude-sonnet-4-5'),
-      usageEvent(1, 1, { prompt: 1000, completion: 100, cached: 0 }),
-      requestHeader(2, 1, 'claude-sonnet-4-5'),
-      usageEvent(2, 1, { prompt: 200, completion: 50, cached: 20 }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 1000, completion: 100, cached: 0 }),
+      requestHeader(3, 2, 1, 'claude-sonnet-4-5'),
+      usageEvent(4, 2, 1, { prompt: 200, completion: 50, cached: 20 }),
     ]);
 
     const cursors: CursorsFile = {};
@@ -201,11 +248,11 @@ test('parseAtomCodeIncremental uses each round model and falls back to the last 
   try {
     await seedEventsFile(home, 'bucket-a', 'sess-1', [
       headerLine(),
-      requestHeader(1, 1, 'glm-4.6'),
-      usageEvent(1, 1, { prompt: 100, completion: 10, cached: 0 }),
-      requestHeader(2, 1, 'kimi-k2'),
-      usageEvent(2, 1, { prompt: 200, completion: 20, cached: 0 }),
-      usageEvent(3, 1, { prompt: 300, completion: 30, cached: 0 }),
+      requestHeader(1, 1, 1, 'glm-4.6'),
+      usageEvent(2, 1, 1, { prompt: 100, completion: 10, cached: 0 }),
+      requestHeader(3, 2, 1, 'kimi-k2'),
+      usageEvent(4, 2, 1, { prompt: 200, completion: 20, cached: 0 }),
+      usageEvent(5, 3, 1, { prompt: 300, completion: 30, cached: 0 }),
     ]);
 
     const cursors: CursorsFile = {};
@@ -228,8 +275,8 @@ test('parseAtomCodeIncremental falls back to the last known model without a roun
   try {
     await seedEventsFile(home, 'bucket-a', 'sess-1', [
       headerLine(),
-      requestHeader(1, 1, 'qwen3-coder'),
-      usageEvent(9, 9, { prompt: 10, completion: 2, cached: 0 }),
+      requestHeader(1, 1, 1, 'qwen3-coder'),
+      usageEvent(2, 9, 9, { prompt: 10, completion: 2, cached: 0 }),
     ]);
 
     const cursors: CursorsFile = {};
@@ -247,7 +294,7 @@ test('parseAtomCodeIncremental reports unknown when no request header was logged
   try {
     await seedEventsFile(home, 'bucket-a', 'sess-1', [
       headerLine(),
-      usageEvent(1, 1, { prompt: 10, completion: 5, cached: 0 }),
+      usageEvent(1, 1, 1, { prompt: 10, completion: 5, cached: 0 }),
     ]);
 
     const cursors: CursorsFile = {};
@@ -266,9 +313,9 @@ test('parseAtomCodeIncremental skips zero-usage events and events older than sta
   try {
     await seedEventsFile(home, 'bucket-a', 'sess-1', [
       headerLine(),
-      requestHeader(1, 1, 'claude-sonnet-4-5'),
-      usageEvent(1, 1, { prompt: 0, completion: 0, cached: 0 }),
-      usageEvent(1, 2, { prompt: 10, completion: 5, cached: 0 }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 0, completion: 0, cached: 0 }),
+      usageEvent(3, 1, 2, { prompt: 10, completion: 5, cached: 0 }),
     ]);
 
     const cursors: CursorsFile = {};
@@ -290,8 +337,8 @@ test('parseAtomCodeIncremental falls back to header created_at when at is 0', as
   try {
     await seedEventsFile(home, 'bucket-a', 'sess-1', [
       headerLine(),
-      requestHeader(1, 1, 'claude-sonnet-4-5', 0),
-      usageEvent(1, 1, { prompt: 10, completion: 5, cached: 0 }, 0),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5', 0),
+      usageEvent(2, 1, 1, { prompt: 10, completion: 5, cached: 0 }, 0),
     ]);
 
     const cursors: CursorsFile = {};
@@ -313,8 +360,8 @@ test('parseAtomCodeIncremental attributes unknown project when the header has no
   try {
     await seedEventsFile(home, 'bucket-a', 'sess-1', [
       headerLine({ cwd: undefined }),
-      requestHeader(1, 1, 'claude-sonnet-4-5'),
-      usageEvent(1, 1, { prompt: 10, completion: 5, cached: 0 }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 10, completion: 5, cached: 0 }),
     ]);
 
     const cursors: CursorsFile = {};
@@ -326,28 +373,166 @@ test('parseAtomCodeIncremental attributes unknown project when the header has no
   }
 });
 
-test('parseAtomCodeIncremental handles truncated files without double counting', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'tud-atomcode-'));
-  const restore = isolateAgentHome(home);
-  try {
-    const filePath = await seedEventsFile(home, 'bucket-a', 'sess-1', [
+test('syncAll atomcode does not double-count on same-inode truncation that preserves usage, and still counts appended usage', async () => {
+  await withSyncEnv(async ({ home, dataDir, config }) => {
+    const baseRecords = [
       headerLine(),
-      requestHeader(1, 1, 'claude-sonnet-4-5'),
-      usageEvent(1, 1, { prompt: 100, completion: 20, cached: 0 }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 100, completion: 20, cached: 0 }),
+    ];
+    const filePath = await seedEventsFile(home, 'bucket-a', 'sess-1', [
+      ...baseRecords,
+      assistantMessage(3, 'x'.repeat(200), AT_MS + 1000),
     ]);
 
-    const cursors: CursorsFile = {};
-    const first = await parseAtomCodeIncremental(cursors, SINCE);
-    assert.equal(first.result.eventsParsed, 1);
+    const initialStat = await stat(filePath);
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 120);
 
-    // Simulate rotation/rewrite: the same path now holds a shorter log.
-    await writeFile(filePath, `${JSON.stringify(headerLine({ created_at: CREATED_MS + 60_000 }))}\n`, 'utf8');
-    const second = await parseAtomCodeIncremental(cursors, SINCE);
-    assert.equal(second.result.eventsParsed, 0);
-  } finally {
-    restore();
-    await rm(home, { recursive: true, force: true });
-  }
+    // Unchanged file remains idempotent.
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 120);
+
+    // Same-inode truncate removes the trailing non-usage record while keeping usage seq=2.
+    const truncatedBytes = Buffer.byteLength(formatRecords(baseRecords), 'utf8');
+    await truncate(filePath, truncatedBytes);
+    const afterTruncate = await stat(filePath);
+    assert.equal(afterTruncate.ino, initialStat.ino);
+    assert.ok(afterTruncate.size < initialStat.size);
+
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 120);
+
+    // Appending a higher-seq usage after truncation adds only the new delta.
+    await appendFile(
+      filePath,
+      formatRecords([
+        requestHeader(3, 2, 1, 'claude-sonnet-4-5', AT_MS + 2000),
+        usageEvent(4, 2, 1, { prompt: 50, completion: 10, cached: 0 }, AT_MS + 2000),
+      ]),
+      'utf8',
+    );
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 180);
+  });
+});
+
+test('syncAll atomcode does not double-count on rename to a new inode (including identical bytes), and still counts appended usage', async () => {
+  await withSyncEnv(async ({ home, dataDir, config }) => {
+    const baseRecords = [
+      headerLine(),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 100, completion: 20, cached: 0 }),
+    ];
+    const baseContent = formatRecords(baseRecords);
+    const filePath = await seedEventsFile(home, 'bucket-a', 'sess-1', baseRecords);
+    const firstStat = await stat(filePath);
+
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 120);
+
+    // Atomic tmp + rename with identical bytes produces a new inode.
+    const tmpPath = `${filePath}.tmp`;
+    await writeFile(tmpPath, baseContent, 'utf8');
+    await rename(tmpPath, filePath);
+    const secondStat = await stat(filePath);
+    assert.notEqual(secondStat.ino, firstStat.ino);
+    assert.equal(secondStat.size, firstStat.size);
+
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 120);
+
+    // Appending a new usage after the inode swap adds only the new usage.
+    await appendFile(
+      filePath,
+      formatRecords([
+        requestHeader(3, 2, 1, 'claude-sonnet-4-5', AT_MS + 2000),
+        usageEvent(4, 2, 1, { prompt: 30, completion: 10, cached: 0 }, AT_MS + 2000),
+      ]),
+      'utf8',
+    );
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 160);
+  });
+});
+
+test('syncAll atomcode counts retries in the same turn:round with distinct seq and scopes dedup by session id', async () => {
+  await withSyncEnv(async ({ home, dataDir, config }) => {
+    const filePath = await seedEventsFile(home, 'bucket-a', 'sess-1', [
+      headerLine({ id: 'sess-1' }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 100, completion: 20, cached: 0 }),
+      // Retry on the same (turn=1, round=1) gets a higher monotonic seq.
+      usageEvent(3, 1, 1, { prompt: 50, completion: 10, cached: 0 }),
+    ]);
+
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 180);
+
+    // Replacing the same path with a new session id must not be blocked by sess-1's dedup state.
+    const tmpPath = `${filePath}.tmp`;
+    await writeFile(
+      tmpPath,
+      formatRecords([
+        headerLine({ id: 'sess-2' }),
+        requestHeader(1, 1, 1, 'claude-sonnet-4-5', AT_MS + 5000),
+        usageEvent(2, 1, 1, { prompt: 80, completion: 20, cached: 0 }, AT_MS + 5000),
+      ]),
+      'utf8',
+    );
+    await rename(tmpPath, filePath);
+
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 280);
+  });
+});
+
+test('syncAll atomcode preserves fork inherited dedup across truncation, inode replacement and appends', async () => {
+  await withSyncEnv(async ({ home, dataDir, config }) => {
+    await seedEventsFile(home, 'bucket-a', 'parent', [
+      headerLine({ id: 'parent' }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 1000, completion: 100, cached: 0 }),
+    ]);
+    const forkBase = [
+      headerLine({ id: 'fork', parent: 'parent', inherited: 2 }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 1000, completion: 100, cached: 0 }),
+      requestHeader(3, 2, 1, 'claude-sonnet-4-5'),
+      usageEvent(4, 2, 1, { prompt: 200, completion: 50, cached: 20 }),
+    ];
+    const forkPath = await seedEventsFile(home, 'bucket-a', 'fork', [
+      ...forkBase,
+      assistantMessage(5, 'y'.repeat(200), AT_MS + 1000),
+    ]);
+
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 1350);
+
+    // Same-inode truncate on fork log: neither inherited prefix nor fork's seq=4 re-counts.
+    await truncate(forkPath, Buffer.byteLength(formatRecords(forkBase), 'utf8'));
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 1350);
+
+    // New inode replacement on fork log: still 1350.
+    const tmpPath = `${forkPath}.tmp`;
+    await writeFile(tmpPath, formatRecords(forkBase), 'utf8');
+    await rename(tmpPath, forkPath);
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 1350);
+
+    // New fork usage appended after truncation + rename adds only the new delta.
+    await appendFile(
+      forkPath,
+      formatRecords([
+        requestHeader(5, 3, 1, 'claude-sonnet-4-5', AT_MS + 2000),
+        usageEvent(6, 3, 1, { prompt: 40, completion: 10, cached: 0 }, AT_MS + 2000),
+      ]),
+      'utf8',
+    );
+    await syncAll(dataDir, config, 'atomcode');
+    assert.equal(await atomCodeTotalTokens(dataDir), 1400);
+  });
 });
 
 test('findAtomCodeSessionFiles walks nested buckets and respects ATOMCODE_HOME', async () => {
@@ -423,21 +608,12 @@ test('bucketToIngestEvent maps atomcode source and collector', () => {
 });
 
 test('syncAll atomcode persists queue buckets and is idempotent', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'tud-atomcode-sync-'));
-  const restore = isolateAgentHome(home);
-  const previousConfigHome = process.env.JUSAGE_CONFIG_HOME;
-  process.env.JUSAGE_CONFIG_HOME = join(home, 'config');
-  try {
+  await withSyncEnv(async ({ home, dataDir, config }) => {
     await seedEventsFile(home, 'bucket-a', 'sess-1', [
       headerLine(),
-      requestHeader(1, 1, 'claude-sonnet-4-5'),
-      usageEvent(1, 1, { prompt: 1000, completion: 200, cached: 400 }),
+      requestHeader(1, 1, 1, 'claude-sonnet-4-5'),
+      usageEvent(2, 1, 1, { prompt: 1000, completion: 200, cached: 400 }),
     ]);
-
-    const dataDir = join(home, 'data');
-    const { config } = await loadConfig(dataDir);
-    config.statsSince = SINCE;
-    config.localCollectSince = SINCE;
 
     await syncAll(dataDir, config, 'atomcode');
     let buckets = await loadRecentBuckets(dataDir, SINCE);
@@ -458,10 +634,5 @@ test('syncAll atomcode persists queue buckets and is idempotent', async () => {
     buckets = await loadRecentBuckets(dataDir, SINCE);
     assert.equal(buckets.length, 1);
     assert.equal(buckets[0]!.total_tokens, 1200);
-  } finally {
-    if (previousConfigHome === undefined) delete process.env.JUSAGE_CONFIG_HOME;
-    else process.env.JUSAGE_CONFIG_HOME = previousConfigHome;
-    restore();
-    await rm(home, { recursive: true, force: true });
-  }
+  });
 });
