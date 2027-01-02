@@ -438,7 +438,7 @@ export function roundCostUsd(n: number): number {
 export function computeRowCost(row: QueueBucket): number {
   const reportedTrae = row.collector === 'trae-global-api' || row.collector === 'trae-cn-api';
   if (
-    (row.source === 'cursor' || reportedTrae) &&
+    (row.source === 'cursor' || row.source === 'capy' || reportedTrae) &&
     row.reported_cost_usd != null &&
     Number.isFinite(row.reported_cost_usd) &&
     (reportedTrae ? row.reported_cost_usd >= 0 : row.reported_cost_usd > 0)

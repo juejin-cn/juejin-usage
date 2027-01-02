@@ -50,6 +50,8 @@ export * from './parsers/kilo-cli.js';
 export * from './parsers/kilocode.js';
 export * from './parsers/codearts-agent.js';
 export * from './parsers/cindy.js';
+export * from './parsers/devin.js';
+export * from './parsers/capy.js';
 export * from './parsers/goose.js';
 export * from './parsers/zed.js';
 export * from './parsers/warp.js';

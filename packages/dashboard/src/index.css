@@ -84,6 +84,8 @@
   --source-kinetaios: #7c5cff;
   --source-codearts-agent: #e60012;
   --source-cindy: #ff6b9d;
+  --source-devin: #4f46e5;
+  --source-capy: #0ea5e9;
   /* Blue heatmap scale (empty → peak), aligned with Web. */
   --heatmap-0: #eee;
   --heatmap-1: #bfdbfe;
@@ -144,6 +146,8 @@
   --source-kinetaios: #9d85ff;
   --source-codearts-agent: #ff4d4d;
   --source-cindy: #ff8fb3;
+  --source-devin: #818cf8;
+  --source-capy: #38bdf8;
   --heatmap-0: #303030;
   --heatmap-1: #0c2d4d;
   --heatmap-2: #0f4d82;

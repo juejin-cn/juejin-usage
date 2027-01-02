@@ -642,6 +642,18 @@ test('every-code row bills reasoning at the output rate', () => {
   assert.equal(roundCostUsd(computeRowCost(row) - withoutReasoning), 7.5);
 });
 
+test('capy row prefers reported_cost_usd over pricing table', () => {
+  const row = makeRow({
+    source: 'capy',
+    model: 'claude-4-sonnet',
+    input_tokens: 1_000_000,
+    output_tokens: 1_000_000,
+    total_tokens: 2_000_000,
+    reported_cost_usd: 1.25,
+  });
+  assert.equal(computeRowCost(row), 1.25);
+});
+
 test('cursor row prefers reported_cost_usd over pricing table', () => {
   const row = makeRow({
     source: 'cursor',
