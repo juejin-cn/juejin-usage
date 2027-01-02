@@ -65,6 +65,7 @@ export const SUPPORTED_TOOLS: readonly SupportedToolLine[] = [
   { name: 'Cindy', source: 'cindy' },
   { name: 'Devin', source: 'devin' },
   { name: 'Capy', source: 'capy' },
+  { name: 'AtomCode', source: 'atomcode' },
 ] as const;
 
 export function formatSupportedTool(line: SupportedToolLine): string {

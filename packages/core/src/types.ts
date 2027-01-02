@@ -665,6 +665,32 @@ export interface CursorsFile {
     /** Assistant entry ids already counted (`<fileName>:<entryId>`). */
     seenIds?: string[];
   };
+  atomcode?: {
+    /** Per `.events` session log: inode/offset cursor + header/model cache. */
+    files?: Record<
+      string,
+      {
+        inode: number;
+        offset: number;
+        /** Event records consumed so far, including inherited ones. */
+        eventsSeen: number;
+        /** Header `inherited`: leading records copied from a forked parent. */
+        inherited: number;
+        /** Stable session id from `header.id`, falling back to filename without `.events`. */
+        sessionId?: string;
+        project?: string;
+        createdAtMs?: number;
+        lastModel?: string;
+        lastAt?: number;
+        /** `${turn}:${round}` → model from `request_header`. */
+        roundModels?: Record<string, string>;
+      }
+    >;
+    /** Highest counted usage event `seq` per session id (retained across truncation / inode replacement). */
+    sessionMaxSeq?: Record<string, number>;
+    /** Fallback dedup keys (`<sessionId>#<eventIndex>`) for usage lines missing a numeric `seq`. */
+    seenNoSeq?: string[];
+  };
   teleagent?: {
     /** Per super-agent-server-*.log byte cursors. */
     files?: Record<

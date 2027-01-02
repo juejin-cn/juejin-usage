@@ -125,6 +125,7 @@ export const TOOL_CATALOG: readonly ToolMetadata[] = [
   { key: 'cindy', displayName: 'Cindy', sortOrder: 360, costStrategy: 'estimated', costSupported: true, enabled: true },
   { key: 'devin', displayName: 'Devin', sortOrder: 370, costStrategy: 'estimated', costSupported: false, enabled: true },
   { key: 'capy', displayName: 'Capy', sortOrder: 380, costStrategy: 'reported-first', costSupported: true, enabled: true },
+  { key: 'atomcode', displayName: 'AtomCode', sortOrder: 390, costStrategy: 'estimated', costSupported: true, enabled: true },
 ] as const;
 
 export function getEnabledTools(
