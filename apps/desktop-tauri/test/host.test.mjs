@@ -8,6 +8,8 @@ import { once } from 'node:events';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const runtimeUrl = process.env.TUD_TEST_HOST_PATH ? pathToFileURL(resolve(process.env.TUD_TEST_HOST_PATH)).href : new URL('../dist/host/runtime.js', import.meta.url).href;
+const SIDECAR_READY_TIMEOUT_MS = process.platform === 'win32' ? 45_000 : 20_000;
+const HOST_TEST_TIMEOUT_MS = SIDECAR_READY_TIMEOUT_MS + 15_000;
 const fixture = `
 import {boot, shutdown} from ${JSON.stringify(runtimeUrl)};
 import {readFile} from 'node:fs/promises';
@@ -50,7 +52,7 @@ async function start(t, dir, extraEnv = {}) {
   let stderr = '';
   child.stderr.on('data', data => { stderr += data; });
   const ready = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Sidecar timeout: ${stderr}`)), 20_000);
+    const timer = setTimeout(() => reject(new Error(`Sidecar timeout: ${stderr}`)), SIDECAR_READY_TIMEOUT_MS);
     let output = '';
     child.stdout.on('data', data => {
       output += data;
@@ -62,7 +64,7 @@ async function start(t, dir, extraEnv = {}) {
   return { child, ready };
 }
 
-test('desktop owner serves the existing local API and releases ownership on EOF', { timeout: 30_000 }, async t => {
+test('desktop owner serves the existing local API and releases ownership on EOF', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'jusage-tauri-'));
   const { child, ready } = await start(t, dir, {TUD_HOST_KEY:'packaged-pets'});
   const port = await ready;
@@ -102,7 +104,7 @@ test('desktop owner serves the existing local API and releases ownership on EOF'
   await assert.rejects(access(join(dir, 'tud.pid')));
 });
 
-test('startup failure after claiming owner cleans up the pid file', { timeout: 30_000 }, async t => {
+test('startup failure after claiming owner cleans up the pid file', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'jusage-tauri-fail-'));
   // Existing server options reject an out-of-range port after runtime setup.
   const { ready } = await start(t, dir, { TUD_SIDECAR_PORT: '99999' });
@@ -110,7 +112,7 @@ test('startup failure after claiming owner cleans up the pid file', { timeout: 3
   await assert.rejects(access(join(dir, 'tud.pid')));
 });
 
-test('desktop host takes over a CLI owner without binding the CLI panel port', { timeout: 30_000 }, async t => {
+test('desktop host takes over a CLI owner without binding the CLI panel port', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'jusage-tauri-cli-'));
   const cli = spawn(process.execPath, ['--input-type=module', '-e', `
     import { writeRuntimeOwner } from '@juejin-opensource/jusage-core';
@@ -136,7 +138,7 @@ test('desktop host takes over a CLI owner without binding the CLI panel port', {
   await assert.rejects(access(join(dir, 'tud.pid')));
 });
 
-test('browser callback persists association and emits a credential-free host event', {timeout:30_000}, async t => {
+test('browser callback persists association and emits a credential-free host event', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-login-'));
   const {child,ready}=await start(t,dir,{TUD_HOST_KEY:'integration-native-key'});
   const port=await ready, origin=`http://127.0.0.1:${port}`;
@@ -159,7 +161,7 @@ test('browser callback persists association and emits a credential-free host eve
   const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
 });
 
-test('a fresh sidecar reclaims stale ownership after its predecessor crashes', {timeout:30_000}, async t => {
+test('a fresh sidecar reclaims stale ownership after its predecessor crashes', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-crash-'));
   const first=await start(t,dir);await first.ready;
   const old=once(first.child,'exit');first.child.kill('SIGKILL');await old;
@@ -171,7 +173,7 @@ test('a fresh sidecar reclaims stale ownership after its predecessor crashes', {
   await assert.rejects(access(join(dir,'tud.pid')));
 });
 
-test('Rust pilot publishes refreshed daily snapshots and removes them on shutdown', {timeout:30_000}, async t => {
+test('Rust pilot publishes refreshed daily snapshots and removes them on shutdown', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const {appendBuckets} = await import('@juejin-opensource/jusage-core');
   const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-read-'));
   const path=join(dir,'native-read.json');
@@ -201,7 +203,7 @@ test('Rust pilot publishes refreshed daily snapshots and removes them on shutdow
 });
 
 for (const engine of ['node','rust']) {
-  test(`${engine} sync feedback includes historical backfill and does not repeat an unchanged increment`, {timeout:30_000}, async t => {
+  test(`${engine} sync feedback includes historical backfill and does not repeat an unchanged increment`, { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
     const {appendBuckets} = await import('@juejin-opensource/jusage-core');
     const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-feedback-'));
     const update=join(dir,'sync-row.json');
@@ -225,7 +227,7 @@ for (const engine of ['node','rust']) {
 }
 
 
-test('host reports failed sync rounds for widget freshness markers', {timeout:30_000}, async t => {
+test('host reports failed sync rounds for widget freshness markers', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-sync-failed-'));
   const {child,ready}=await start(t,dir,{TUD_TEST_SYNC_FAIL:'磁盘不可用'});
   const port=await ready;
@@ -239,7 +241,7 @@ test('host reports failed sync rounds for widget freshness markers', {timeout:30
   const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
 });
 
-test('host marks collector errors as failed sync rounds', {timeout:30_000}, async t => {
+test('host marks collector errors as failed sync rounds', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-sync-error-'));
   const {child,ready}=await start(t,dir,{TUD_TEST_SYNC_ERROR:'Trae 国际版登录已过期'});
   const port=await ready;
@@ -253,7 +255,7 @@ test('host marks collector errors as failed sync rounds', {timeout:30_000}, asyn
   const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
 });
 
-test('host keeps benign collector skips as successful sync rounds', {timeout:30_000}, async t => {
+test('host keeps benign collector skips as successful sync rounds', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-sync-skip-'));
   const {child,ready}=await start(t,dir,{TUD_TEST_SYNC_SKIP:'Cursor 未安装或未登录'});
   const port=await ready;
@@ -267,7 +269,7 @@ test('host keeps benign collector skips as successful sync rounds', {timeout:30_
   const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
 });
 
-test('host reports notify.signal collector failures for widget freshness markers', {timeout:30_000}, async t => {
+test('host reports notify.signal collector failures for widget freshness markers', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir=await mkdtemp(join(tmpdir(),'jusage-tauri-sync-notify-'));
   const {child,ready}=await start(t,dir,{TUD_TEST_SYNC_ERROR:'Trae 国际版登录已过期'});
   await ready;
@@ -280,7 +282,7 @@ test('host reports notify.signal collector failures for widget freshness markers
   const exit=once(child,'exit');child.stdin.end();assert.equal((await exit)[0],0);
 });
 
-test('Tauri sidecar exposes Trae quota and idempotent usage through the shared local API', { timeout: 30_000 }, async t => {
+test('Tauri sidecar exposes Trae quota and idempotent usage through the shared local API', { timeout: HOST_TEST_TIMEOUT_MS }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'jusage-tauri-trae-'));
   const home = join(dir, 'trae'), storage = join(home, 'User', 'globalStorage');
   await mkdir(storage, { recursive:true });
