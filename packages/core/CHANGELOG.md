@@ -1,5 +1,23 @@
 # @juejin-opensource/jusage-core
 
+## 1.5.0
+
+### Minor Changes
+
+- 5f1c067: 新增 AtomCode 数据源：读取 `~/.atomcode/sessions/<project>/<session>.events` 事件日志中的每轮 usage 记录统计 token 用量（按 `request_header` 的模型、header 的 `cwd` 归属项目，跳过 fork 继承的历史记录），CLI 与本地面板同步支持。
+- 410ad1f: 新增 Devin 用量渠道：读取 Devin CLI 的 `sessions.db`（默认 `~/.local/share/devin/cli/sessions.db`），按 `request_id` 统计 `message_nodes.metadata.metrics` 中的输入、输出、缓存读写 Token，并按生成模型和项目归入半小时桶。
+
+  新增 Capy 用量渠道：配置 `CAPY_API_KEY`（或 `~/.ai-usage/capy-api-key`）后，从 Capy 公共 API 的 `/usage/series` 读取按模型拆分的 Token 用量与计费美元。`inputTokens` 含缓存读写，入库前会拆开；超过 30 天的历史改走按天窗口。
+
+### Patch Changes
+
+- 19103b2: 新增 Cindy 用量渠道：读取国内版 / 国际版桌面端（`Cindy` / `CindyGlobal`）与 Cindy Host（`CindyHost/{cn,global}`）的 `cindy-*.db` 账户库 `daily_token_attribution` 聚合账本，统计 Cindy 内通过 Codex / pi / 插件模型产生的 token 用量；`claude-code` 与迁移前的 `unknown` harness 仍由 Claude Code 等原有渠道统计，避免重复计数。
+- 6be74d0: 修复 ZCode、Trae、Kiro、Goose、Warp、Zed 与 CodeBuddy 在历史记录超出游标上限后重复统计并上报虚增用量的问题；升级后会按当前本地记录把已虚增的用量纠正回来。同时上报真实客户端版本号。
+- 9d61d2a: 修复 Agent 网关转发 Chat Completions 流式请求时未补 `stream_options.include_usage` 的问题：同协议 chat → chat 的流式请求（如 Trae CN 自定义 OpenAI 模型）会向上游请求尾部用量分片，并保留客户端已有的其它 `stream_options` 字段，避免网关拿不到用量（#422）。
+- 601323b: 同步 models.dev 最新官方模型价格：新增 Claude Opus 5.6 / Sonnet 5.6、Kimi K3.2 Flash、MindLab Macaron V1.1 Venti、Doubao Seed Character、Coze 2.2 Turbo、Gemini Helium 等模型计价，并按 models.dev 调整 Gemini Flash 系列与 Gemini 2.5 Pro 的价格。
+- b7b9a0a: 新增 Trae 国内版（Trae CN）官网用量采集：复用本地登录态，按国内版 `usage_type: [7]` 读取旧逐条接口，并补齐 2026-12-11 之后的新用量接口与会话 Token。结果写入独立的 `trae-cn-api` collector，仅本地展示不上报云端。官网快照成功后才停止解析国内版 SQLCipher 数据库；`dollar_float` 为 0 时回退模型价格表，不把人民币费用当成美元。
+- 04230a5: 修复 CodeBuddy 历史重算误清用量、跨次采集重复计算对话和起始半小时漏计的问题。OpenCode 最近移走的消息恢复时只计新增用量。
+
 ## 1.4.0
 
 ### Minor Changes

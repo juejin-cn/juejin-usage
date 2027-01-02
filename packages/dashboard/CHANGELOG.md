@@ -1,5 +1,29 @@
 # @juejin-opensource/jusage-dashboard
 
+## 1.5.0
+
+### Minor Changes
+
+- 5f1c067: 新增 AtomCode 数据源：读取 `~/.atomcode/sessions/<project>/<session>.events` 事件日志中的每轮 usage 记录统计 token 用量（按 `request_header` 的模型、header 的 `cwd` 归属项目，跳过 fork 继承的历史记录），CLI 与本地面板同步支持。
+- 410ad1f: 新增 Devin 用量渠道：读取 Devin CLI 的 `sessions.db`（默认 `~/.local/share/devin/cli/sessions.db`），按 `request_id` 统计 `message_nodes.metadata.metrics` 中的输入、输出、缓存读写 Token，并按生成模型和项目归入半小时桶。
+
+  新增 Capy 用量渠道：配置 `CAPY_API_KEY`（或 `~/.ai-usage/capy-api-key`）后，从 Capy 公共 API 的 `/usage/series` 读取按模型拆分的 Token 用量与计费美元。`inputTokens` 含缓存读写，入库前会拆开；超过 30 天的历史改走按天窗口。
+
+### Patch Changes
+
+- 19103b2: 新增 Cindy 用量渠道：读取国内版 / 国际版桌面端（`Cindy` / `CindyGlobal`）与 Cindy Host（`CindyHost/{cn,global}`）的 `cindy-*.db` 账户库 `daily_token_attribution` 聚合账本，统计 Cindy 内通过 Codex / pi / 插件模型产生的 token 用量；`claude-code` 与迁移前的 `unknown` harness 仍由 Claude Code 等原有渠道统计，避免重复计数。
+- 0f7920c: 补齐 macOS 桌面端小卡片与小组件（#383）：同步失败时保留上次数据，并在桌面卡片和系统小组件上显示失败状态；桌面卡片支持收起为单行紧凑条（与隐藏区分，状态持久化）；macOS 系统小组件新增「7 日消耗趋势」。
+- 0c95d8d: 桌面端和 CLI 面板的订阅额度卡片现在显示距重置的实际剩余时间，并在倒计时结束时刷新额度。悬停仍可查看具体重置时间。
+- Updated dependencies [5f1c067]
+- Updated dependencies [19103b2]
+- Updated dependencies [410ad1f]
+- Updated dependencies [6be74d0]
+- Updated dependencies [9d61d2a]
+- Updated dependencies [601323b]
+- Updated dependencies [b7b9a0a]
+- Updated dependencies [04230a5]
+  - @juejin-opensource/jusage-core@1.5.0
+
 ## 1.4.0
 
 ### Minor Changes

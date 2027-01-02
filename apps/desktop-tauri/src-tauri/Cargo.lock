@@ -2181,7 +2181,7 @@ dependencies = [
 
 [[package]]
 name = "jusage-desktop-tauri"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",

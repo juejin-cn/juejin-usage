@@ -1,5 +1,20 @@
 # @juejin-opensource/jusage-desktop-tauri
 
+## 1.4.1
+
+### Patch Changes
+
+- 0f7920c: 补齐 macOS 桌面端小卡片与小组件（#383）：同步失败时保留上次数据，并在桌面卡片和系统小组件上显示失败状态；桌面卡片支持收起为单行紧凑条（与隐藏区分，状态持久化）；macOS 系统小组件新增「7 日消耗趋势」。
+- Updated dependencies [5f1c067]
+- Updated dependencies [19103b2]
+- Updated dependencies [410ad1f]
+- Updated dependencies [6be74d0]
+- Updated dependencies [9d61d2a]
+- Updated dependencies [601323b]
+- Updated dependencies [b7b9a0a]
+- Updated dependencies [04230a5]
+  - @juejin-opensource/jusage-core@1.5.0
+
 ## 1.4.0
 
 ### Minor Changes

@@ -1,5 +1,23 @@
 # @juejin-opensource/jusage
 
+## 1.5.0
+
+### Minor Changes
+
+- 5f1c067: 新增 AtomCode 数据源：读取 `~/.atomcode/sessions/<project>/<session>.events` 事件日志中的每轮 usage 记录统计 token 用量（按 `request_header` 的模型、header 的 `cwd` 归属项目，跳过 fork 继承的历史记录），CLI 与本地面板同步支持。
+
+### Patch Changes
+
+- Updated dependencies [5f1c067]
+- Updated dependencies [19103b2]
+- Updated dependencies [410ad1f]
+- Updated dependencies [6be74d0]
+- Updated dependencies [9d61d2a]
+- Updated dependencies [601323b]
+- Updated dependencies [b7b9a0a]
+- Updated dependencies [04230a5]
+  - @juejin-opensource/jusage-core@1.5.0
+
 ## 1.4.1
 
 ### Patch Changes

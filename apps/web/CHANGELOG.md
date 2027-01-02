@@ -1,5 +1,25 @@
 # @juejin-opensource/jusage-web
 
+## 1.4.2
+
+### Patch Changes
+
+- 42d306d: 2026 年度总结末页新增「分享领好礼」按钮直达 `/aiusage/activity/2026-summary` 活动落地页，并将落地页奖励文案由「掘金币」统一更新为「领好礼」；优化像素礼品与刷新图标显示比例；适配微信 H5 环境（保存海报改为长按预览保存弹窗，且在微信 H5 内隐藏复制海报按钮）。
+- 365f41e: 新增 `/aiusage/activity/2026-summary` 像素游戏风格 2026 年度总结活动分享页，支持一键复制带活动链接与 `#AI用量排行榜#` 话题的分享文案，并快速前往稀土掘金沸点话题页、小红书、微博与 X 发布打卡。
+- afb4882: 为 `/aiusage/2026` 2026 年度总结页补充静态 HTML 元信息（描述为「稀土掘金-ai 用量 2026 年度总结」），优化企业微信、飞书等聊天软件的链接预览卡片展示。
+- Updated dependencies [5f1c067]
+- Updated dependencies [19103b2]
+- Updated dependencies [0f7920c]
+- Updated dependencies [410ad1f]
+- Updated dependencies [6be74d0]
+- Updated dependencies [9d61d2a]
+- Updated dependencies [601323b]
+- Updated dependencies [b7b9a0a]
+- Updated dependencies [0c95d8d]
+- Updated dependencies [04230a5]
+  - @juejin-opensource/jusage-core@1.5.0
+  - @juejin-opensource/jusage-dashboard@1.5.0
+
 ## 1.4.1
 
 ### Patch Changes
