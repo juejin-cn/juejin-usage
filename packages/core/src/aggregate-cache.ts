@@ -37,8 +37,11 @@ import type {
 /**
  * v7: sealed daily/summary rows gain optional localMetrics + daily.sources.
  * Bump required so pre-v7 seals (missing fields) are not read as requestCount=0.
+ * v8: LocalUsageMetrics gains measured speed fields (measuredRequestCount /
+ * measuredOutputTokens / measuredDurationMs / outputTokensPerSecond); v7 seals
+ * lack them, so they are rebuilt to carry speed evidence.
  */
-const CACHE_VERSION = 7;
+const CACHE_VERSION = 8;
 /** Epoch lower bound so single-day aggregates are not clipped by statsSince. */
 const EPOCH_SINCE = '1970-01-01T00:00:00.000Z';
 

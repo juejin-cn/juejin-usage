@@ -162,6 +162,8 @@ export interface ModelBreakdownRow {
   tokens: number;
   costUsd: number;
   pct: number;
+  /** Local-only evidence (requests/cache/speed); absent on server payloads. */
+  localMetrics?: LocalUsageMetrics;
 }
 
 export interface ProjectModelBreakdownRow {
@@ -170,6 +172,7 @@ export interface ProjectModelBreakdownRow {
   tokens: number;
   costUsd: number;
   pct: number;
+  localMetrics?: LocalUsageMetrics;
 }
 
 export interface ProjectBreakdownRow {
